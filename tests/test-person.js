@@ -15,7 +15,7 @@ test('الشيت القديم: صفوف حسن العربية بتتوحد وق�
   repo.append(['2026-10-28', 2000, 'EGP', 'loan_in_off', 'حسن', 'دين قديم', 'raw', 9401, new Date()]);
   repo.append(['2026-10-28', 500, 'EGP', 'loan_in', 'حسن', 'شغل', 'raw', 9402, new Date()]);
   repo.append(['2026-11-03', 500, 'EGP', 'repay_out', 'Hassan', 'سداد لحسن', 'raw', 9403, new Date()]);
-  repo._memo = null;   // الصفوف الخام اتكتبت على طول — لازم نفضّ الميمو
+  repo._memo = null;   // الصفوف الخام اتكتبت على طول، لازم نفضّ الميمو
 
   const rows = repo.getAll().filter(function (t) {
     return Number(t.messageId) >= 9401 && Number(t.messageId) <= 9403;
@@ -26,7 +26,7 @@ test('الشيت القديم: صفوف حسن العربية بتتوحد وق�
 
 test('الدفتر: سداد 500 بيرجّع الرصيد الصح (2,000) ومفيش شخص منفصل', function () {
   const repo = AppContext.txRepo();
-  // الشيت مشترك بين التيستات — ننضّف صفوف التيست اللي فات الأول
+  // الشيت مشترك بين التيستات، ننضّف صفوف التيست اللي فات الأول
   [9401, 9402, 9403].forEach(function (mid) {
     const found = repo.findByMessageId(mid);
     if (found.length) repo.deleteRows(found);
@@ -55,7 +55,7 @@ test('حفظ جديد: AI رجّع «حسن» عربي → الصف بيتكتب
 });
 
 test('البرومبت: قايمة الناس بتمشي حتى لو الرسالة فيها أرقام', function () {
-  // دي حالة السداد بالظبط — الرسالة فيها 500 فالسياق كله كان بيتشال قبل كده
+  // دي حالة السداد بالظبط، الرسالة فيها 500 فالسياق كله كان بيتشال قبل كده
   const line = AppContext.ai().contextLine('وريدت 500ج لحسن', false);
   expect(String(line).indexOf('People already in the debt book')).not.toBe(-1);
   expect(String(line).indexOf('Hassan')).not.toBe(-1);
@@ -74,7 +74,7 @@ test('knownPeopleLine: بترجع string دايماً ومن غير ما تتك�
 test('مسح السداد بالريبلاي بعد التوحيد: رصيد حسن بيرجع 2,500', function () {
   const repo = AppContext.txRepo();
   const d = AppContext.dispatcher();
-  // الرسالة الأصلية بتاعة السداد — مجموعة واحدة تحت msg 9431
+  // الرسالة الأصلية بتاعة السداد، مجموعة واحدة تحت msg 9431
   d.persistAndReply({ chat: { id: 'test' }, message_id: 9431, text: 'وريدت 500ج لحسن' },
     { transactions: [new Transaction({ date: '2026-11-03', amount: 500, kind: 'repay_out',
                                        category: 'حسن', note: 'سداد لحسن', messageId: 9431 })] });
