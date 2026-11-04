@@ -76,7 +76,7 @@ test('يفك: "اكل 25 جنيه"', function() {
   expect(r.transactions[0].category).toBe('Food');
 });
 
-test('يفك: "٤٨٠ج" متصلة (يوم الدروس)', function() {
+test('يفك: "٤٨٠ج" متصلة (رقم ملتصق بالوحدة)', function() {
   var r = router.try('دفعت ٤٨٠ج');
   // "دفعت 480 ج" → number + verb = مفهومة... بس مفيش تصنيف!
   // مفروض ترجع null (تصنيف مفقود) → تروح للـ AI
