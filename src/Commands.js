@@ -94,7 +94,7 @@ function registerCommands(registry) {
     .register('getprompt', (d, m, a) => {
       const key = (a || '').trim() || CONFIG.PROMPT_KEY;
       let body = d.prompts.get(key, 'not found');
-      if (body.length > 2500) body = body.slice(0, 2500) + '\n…';
+      if (body.length > 3000) body = body.slice(0, 3000) + '\n…';
       send(d, m, '📝 Prompt for <b>' + TextUtils.esc(key) + '</b>:\n\n<pre>' + TextUtils.esc(body) + '</pre>', HTML);
     })
     .register('setprompt', (d, m, a) => {

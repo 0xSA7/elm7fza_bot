@@ -3,7 +3,7 @@
 test('needsSlowAi: الأوامر والإدخال السريع والتحيات محليين (مفيش حجز)', function () {
   const d = AppContext.dispatcher();
   const chatId = d.deps.chatId;
-  const mk = function (msg) { return { update_id: 500001, message: msg }; };
+  const mk = function (msg) { return { update_id: 700001, message: msg }; };
   expect(d.needsSlowAi(mk({ chat: { id: chatId }, message_id: 1, text: '/ping' }))).toBe(false);
   expect(d.needsSlowAi(mk({ chat: { id: chatId }, message_id: 1, text: '50 مواصلات' }))).toBe(false);
   expect(d.needsSlowAi(mk({ chat: { id: chatId }, message_id: 1, text: 'شكرا' }))).toBe(false);
@@ -13,7 +13,7 @@ test('needsSlowAi: الأوامر والإدخال السريع والتحيات
 test('needsSlowAi: السردية المتعددة والصوت والصورة بيدوا AI (حجز)', function () {
   const d = AppContext.dispatcher();
   const chatId = d.deps.chatId;
-  const mk = function (msg) { return { update_id: 500002, message: msg }; };
+  const mk = function (msg) { return { update_id: 700002, message: msg }; };
   expect(d.needsSlowAi(mk({ chat: { id: chatId }, message_id: 1,
     text: 'يوم 28/10 صرفت 20ج تصليح ماسورة و 30ج مواصلات للبيت' }))).toBe(true);
   expect(d.needsSlowAi(mk({ chat: { id: chatId }, message_id: 1, voice: { file_id: 'v' } }))).toBe(true);
