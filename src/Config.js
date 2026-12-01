@@ -1,7 +1,7 @@
 // ═══════════════ الإعدادات ═══════════════
 // الطبقة: Config · ثوابت التشغيل: تابات، تصنيفات، عقل محلي، أنواع حركات، سحب ومحاولات
 const CONFIG = {
-  VERSION: 44,
+  VERSION: 45,
   MODEL: 'gemini-3.8-flash',
   SHEETS: {
     TX: 'Transactions', CATEGORIES: 'Categories', BUDGETS: 'Budgets',

@@ -63,6 +63,7 @@ declaring its layer and its one responsibility:
 | DashboardService.js | Reports | builds the Dashboard tab with charts |
 | Repositories.js | Data | sheet access layer for all 8 tabs |
 | BackupService.js | Data | Drive folder backup: jsonl, meta, log archives |
+| GitHubWatcher.js | Ops | deploy safety net: GitHub webhook (`?token=`), one-shot check after 20 min, fallback deploy with Drive snapshot, daily heartbeat |
 | PollingEngine.js | Engine | locked poll loop, offset ack, error triage |
 | RetryQueue.js | Reliability | write-ahead reservation + retries up to 12h |
 | Core.js | Kernel | errors, date/text utils, language, dedup, version notice |

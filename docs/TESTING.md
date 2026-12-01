@@ -1,4 +1,4 @@
-# TESTING · 80 tests against a fake Apps Script
+# TESTING · 96 tests against a fake Apps Script
 
 ## The problem
 
@@ -47,7 +47,7 @@ A tiny in-context framework (`test()`, `expect()` with `toBe/toEqual/toContain/
 toBeTruthy/not`) runs the suites and exits 1 on any failure. That exit code is
 the deploy gate, locally (`deploy.sh` Gate 1) and in CI (workflow stage 2).
 
-## What the 80 tests cover
+## What the 96 tests cover
 
 | Suite | Focus |
 | --- | --- |
@@ -58,6 +58,7 @@ the deploy gate, locally (`deploy.sh` Gate 1) and in CI (workflow stage 2).
 | `test-intent.js` | the local brain: quick formats, greetings, question routing |
 | `test-config.js` | version parsing, i18n templates, `shortDate`, and the **repo-wide guards** |
 | `test-dedup.js` | update_id dedup, mark-after-success semantics |
+| `test-watcher.js` | the deploy Watcher: bad token, docs-only push ignored, `src/` push schedules a one-shot check, check outcomes (success silent, no run → fallback deploy, failed-after-tests → fallback, red tests → alert only, still running → recheck), heartbeat (in sync, silent record, alert once, bootstrap), status text |
 | `test-queue`/others | save guarantees, notification behavior |
 
 ### The guard tests (the ones that keep past mistakes dead)

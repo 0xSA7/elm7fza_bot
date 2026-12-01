@@ -34,6 +34,13 @@ The webhook entry (`doPost`) is gated twice: a `WEBHOOK_SECRET` parameter
 check, then the same chat-id gate inside `process()`. There is no path to the
 database that skips `MY_CHAT_ID`.
 
+`doPost` has a second door for the deploy Watcher (`?token=GH_WEBHOOK_TOKEN`).
+It never touches the ledger: it can only schedule a deploy check, and that check
+never deploys code whose tests are red. Apps Script does not expose request
+headers to `doPost`, so GitHub's HMAC signature cannot be verified; the URL
+token is the gate. The fallback deploy needs one scope the bot did not use
+before (`script.projects`), declared explicitly in the manifest.
+
 So: **publishing the code, and even the bot's username, is fine.** The bot is
 a locked door that only opens for one chat id.
 

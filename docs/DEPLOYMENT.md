@@ -51,19 +51,53 @@ and production is ever allowed.
 
 ## The report on Telegram
 
+One step, always last, `if: always()`, so it fires on success, failure and
+cancellation alike. It collects its own context (bot name via `getMe`, commit
+message, version from `Config.js`, file count) instead of relying on earlier
+steps, retries three times, and only claims «اتبعت» when Telegram answered
+`ok:true`. A successful deploy whose bot does not answer `getMe` turns the run
+red, exactly like the old health-check step did.
+
 Success:
 
 ```
-✅ Deploy ناجح · Version 41
+✅ Deploy ناجح · Version 45
 
-📦 9f5c76f · v41: calm runway line + no em dashes
-☁️ Google Apps Script: 17 ملف وصلوا ومطابقين 100%
+📦 a1b2c3d · v45: ...
+☁️ Google Apps Script: 22 ملف وصلوا ومطابقين 100%
 🤖 البوت @elm7fza_bot: حي وشغال
 🔗 https://github.com/.../actions/runs/...
 ```
 
 Failure says so loudly, with the hint that the code on Google may be stale,
 plus the run link. The deploy is over when Telegram says so.
+
+The workflow only runs when something effective changes (`src/**`, `tests/**`,
+`.ci/**`, `.clasp.json`, the workflow itself). Editing `docs/` or the README
+no longer burns a deploy. Every network call in the pipeline retries three
+times before failing, so one transient 5xx does not paint a run red.
+
+## The Watcher: coverage when the pipeline itself fails
+
+`src/GitHubWatcher.js` is a safety net on top of CI, shaped around bursts of
+work followed by silence. GitHub calls the script's `doPost` (webhook, `?token=`)
+on every push. If the push touched `src/`, the watcher waits 20 minutes, then
+asks the GitHub API what happened to that sha's run:
+
+| Situation | Action |
+| --- | --- |
+| run succeeded | record the sha silently |
+| no run at all (workflow disabled, GitHub down) | fallback deploy from GAS |
+| run failed after tests passed (auth, push, verify) | fallback deploy from GAS |
+| tests failed | alert only, never deploy |
+| docs/tests/README-only push | ignored, nothing scheduled |
+
+The fallback deploy snapshots the current code on Google to a Drive folder
+(`GHD snapshots`), downloads `src/` at that sha from GitHub, pushes it with the
+same Script API the pipeline uses, and verifies byte for byte. A daily
+heartbeat (`ghdHeartbeat`) compares GitHub `HEAD` with the last deployed sha and
+alerts once per commit if they drift. Setup lives in
+[SETUP.md, Part G](SETUP.md).
 
 ## Secrets
 
@@ -74,9 +108,12 @@ plus the run link. The deploy is over when Telegram says so.
 | `CLASPRC_JSON` | CI secret only | push access to the Apps Script project | **the big one**: whoever holds it can deploy arbitrary code to your project; rotate with `clasp logout && clasp login` |
 | `MY_CHAT_ID` | Script Properties + CI secret | the allowlist + reports | low risk on its own; pairs badly with a leaked token |
 | `WEBHOOK_SECRET` | Script Properties (optional) | guards `doPost` | rotate by changing the property |
+| `GH_PAT` | Script Properties (optional, watcher) | read-only GitHub API: runs, jobs, `src/` contents | can read the repo (public anyway) and run metadata; revoke at github.com/settings/tokens |
+| `GH_WEBHOOK_TOKEN` | Script Properties (optional, watcher) | authenticates the GitHub webhook URL | anyone with it can make the watcher schedule a check (it still refuses to deploy red code); rotate the property and the webhook URL |
 
 Runtime properties that are state, not secrets: `POLL_OFFSET`,
-`LAST_UPDATE_ID`, `STORED_VERSION`, `USER_LANG`, `DB_FOLDER_ID`.
+`LAST_UPDATE_ID`, `STORED_VERSION`, `USER_LANG`, `DB_FOLDER_ID`, plus the
+watcher's `ghd_pending_sha`, `ghd_pending_at`, `ghd_deployed_sha`, `ghd_alerted_sha`.
 
 ## Local development loop
 
@@ -119,6 +156,8 @@ repo with a follow-up commit.
 - The Log tab: `MSG_*`, `TX_SAVED`, `TX_EDIT`, `TX_EDIT_DELETE`, `COMMAND`,
   `BACKUP`, `RETRY_*` events, capped at 2000 rows and auto-trimmed to 1500.
 - GitHub Actions history for the pipeline itself.
+- `ghdStatus` from the editor: watcher state (pending sha, deployed sha, PAT and
+  token present, triggers), also sent to Telegram.
 
 ## Deploy etiquette that grew out of scars
 

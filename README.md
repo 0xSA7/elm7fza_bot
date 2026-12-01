@@ -5,7 +5,7 @@
 > chat, thinks with Gemini, keeps its books in Google Sheets, and runs for $0/month
 > on Google Apps Script.
 
-**Bot:** @elm7fza_bot · **Stack:** Google Apps Script + Google Sheets + Gemini + Telegram Bot API + GitHub Actions · **Tests:** 78, all green · **Released versions:** 42 · **License:** MIT
+**Bot:** @elm7fza_bot · **Stack:** Google Apps Script + Google Sheets + Gemini + Telegram Bot API + GitHub Actions · **Tests:** 96, all green · **Released versions:** 45 · **License:** MIT
 
 This repo is fully documented: what the system is, how to use it, how every
 piece works, and how to build your own from zero.
@@ -34,6 +34,7 @@ piece works, and how to build your own from zero.
 | Reliability | Global poll lock, ack-before-process, write-ahead retry queue (12h), dedup by update id |
 | Ops | `/doctor` self-heals triggers and menus, `/status`, `/debug`, Drive backups, CSV export |
 | Deploy | One command: tests, version bump, commit, push, CI ships to Google and reports on Telegram |
+| Watcher | GitHub webhook + one-shot check: if Actions never ran or failed after green tests, GAS deploys the code itself (snapshot first); daily heartbeat alerts once per undeployed commit |
 
 ## Documentation index
 
@@ -43,15 +44,16 @@ piece works, and how to build your own from zero.
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Every file, the message lifecycle, idempotency design, data model, runway math |
 | [docs/USAGE.md](docs/USAGE.md) | The full user manual with Egyptian Arabic examples for every command |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | deploy.sh gates, the GitHub Actions pipeline, secrets, rollback |
-| [docs/TESTING.md](docs/TESTING.md) | The vm-based test harness, the 80 tests, how to add your own |
+| [docs/TESTING.md](docs/TESTING.md) | The vm-based test harness, the 96 tests, how to add your own |
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model, what is secret and where it lives, going-public checklist |
 
 ## Repository map
 
 ```
 elm7fza_bot/
-├── src/                       the bot: 20 modules + manifest, exactly what lands on Google
-│   ├── App.js                 entry points: pollUpdates, doPost, setup, doctor
+├── src/                       the bot: 21 modules + manifest, exactly what lands on Google
+│   ├── App.js                 entry points: pollUpdates, doPost (Telegram + GitHub webhook), setup, doctor
+│   ├── GitHubWatcher.js       deploy safety net: webhook, one-shot check, fallback deploy, heartbeat
 │   ├── Migrations.js          one-time data migrations, run manually from the editor
 │   ├── AppContext.js          composition root: lazy singletons, secrets()
 │   ├── Router.js              message gateway + reply-to-edit/delete engine
@@ -71,12 +73,12 @@ elm7fza_bot/
 │   ├── Config.js              runtime constants: sheets, categories, intents, kinds
 │   ├── Strings.js             every sentence the bot says: STR, MESSAGES, KEYBOARD, I18n
 │   ├── Changelog.js           per-version welcome messages
-│   └── appsscript.json        the manifest (Africa/Cairo, V8)
+│   └── appsscript.json        the manifest (Africa/Cairo, V8, explicit oauth scopes)
 ├── deploy.sh                  TESTS → BUMP → COMMIT → PUSH gate script
 ├── docs/                      this documentation set
-├── tests/                     run.js harness + 8 suites (80 tests)
+├── tests/                     run.js harness + 9 suites (96 tests)
 ├── .ci/                       auth.sh, build-payload.py, push.sh, verify.sh, notify.sh
-└── .github/workflows/         deploy.yml: the 7-stage pipeline
+└── .github/workflows/         deploy.yml: the 7-step pipeline (paths-filtered, least-privilege)
 ```
 
 The layout note: GAS itself has no folders, so CI sends each file to Google by

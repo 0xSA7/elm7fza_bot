@@ -126,14 +126,28 @@ const mocks = {
 
   ScriptApp: {
     getProjectTriggers: () => [],
-    newTrigger: () => ({ timeBased: () => ({ everyMinutes: () => ({ create: () => ({}) }) }) }),
-    deleteTrigger: () => {}
+    // سلسلة مرنة: أي ميثود بترجع نفسها و create بترجع تريجر وهمي (زي GAS)
+    newTrigger: (fn) => {
+      const chain = {
+        timeBased: () => chain, afterDuration: () => chain, everyMinutes: () => chain,
+        everyDays: () => chain, atHour: () => chain, nearMinute: () => chain,
+        create: () => ({ getHandlerFunction: () => fn })
+      };
+      return chain;
+    },
+    deleteTrigger: () => {},
+    getScriptId: () => 'mock-script-id',
+    getOAuthToken: () => 'mock-google-token'
   },
 
   DriveApp: {
     getFoldersByName: () => ({ hasNext: () => false }),
-    createFolder: () => ({ getId: () => 'mock-folder', getFiles: () => ({ hasNext: () => false }) }),
-    getFolderById: () => ({ getFiles: () => ({ hasNext: () => false }) })
+    createFolder: () => ({
+      getId: () => 'mock-folder',
+      getFiles: () => ({ hasNext: () => false }),
+      createFile: (name) => ({ getName: () => name })
+    }),
+    getFolderById: () => ({ getFiles: () => ({ hasNext: () => false }), createFile: (name) => ({ getName: () => name }) })
   },
 
   UrlFetchApp: {
@@ -156,7 +170,7 @@ const loadOrder = [
   'src/Repositories.js', 'src/IntentRouter.js', 'src/FinanceService.js', 'src/IntelligenceService.js',
   'src/TelegramClient.js', 'src/GeminiClient.js', 'src/Router.js', 'src/Commands.js',
   'src/RetryQueue.js', 'src/PollingEngine.js', 'src/DashboardService.js',
-  'src/BackupService.js', 'src/Migrations.js', 'src/AppContext.js', 'src/App.js'
+  'src/BackupService.js', 'src/GitHubWatcher.js', 'src/Migrations.js', 'src/AppContext.js', 'src/App.js'
 ];
 
 for (const file of loadOrder) {

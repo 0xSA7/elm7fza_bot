@@ -3,6 +3,8 @@
 function pollUpdates() { AppContext.polling().poll(); }
 
 function doPost(e) {
+  // 👁 ويبهوك GitHub (الـ Watcher): بييجي بـ ?token= ، والبوت العادي بـ ?secret=
+  if (e && e.parameter && e.parameter.token) return GitHubWatcher.handlePost(e);
   try {
     if (!e || !e.postData || !e.postData.contents) return ContentService.createTextOutput('ok');
     const s = AppContext.secrets().secret;

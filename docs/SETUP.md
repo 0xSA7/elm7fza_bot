@@ -88,6 +88,8 @@ In the Apps Script editor: **Project Settings → Script Properties**, add:
 | `MY_CHAT_ID` | your numeric chat id | required, the allowlist |
 | `GEMINI_API_KEY` | the AI Studio key | required |
 | `WEBHOOK_SECRET` | any random string | optional, only if you use the webhook entry point |
+| `GH_PAT` | fine-grained GitHub token, read-only Contents + Actions, 1-year expiry | optional, for the Watcher (Part G) |
+| `GH_WEBHOOK_TOKEN` | any long random string | optional, authenticates the Watcher's webhook URL |
 
 Or set them from the editor's console once:
 
@@ -99,8 +101,8 @@ PropertiesService.getScriptProperties().setProperties({
 });
 ```
 
-Nothing secret ever goes into the repo. The code reads all four at runtime via
-`AppContext.secrets()`.
+Nothing secret ever goes into the repo. The code reads them all at runtime via
+`AppContext.secrets()` and `PropertiesService`.
 
 ## Part D · first run, from the Apps Script editor
 
@@ -126,7 +128,7 @@ cd elm7fza_bot
 node tests/run.js
 ```
 
-Expected: `78 passed | 0 failed`. If you changed nothing and something is red,
+Expected: `96 passed | 0 failed`. If you changed nothing and something is red,
 stop and fix before deploying: the deploy pipeline hard-stops on red tests.
 
 ## Part F · GitHub + CI deployment
@@ -141,9 +143,10 @@ stop and fix before deploying: the deploy pipeline hard-stops on red tests.
    | `MY_CHAT_ID` | your chat id |
 
 3. Push to `main`. The workflow (`.github/workflows/deploy.yml`) runs: tests →
-   auth → build payload → push to Google → verify byte-for-byte → bot health
-   check → Telegram report. You should get a “✅ Deploy ناجح” message on
-   Telegram within a couple of minutes.
+   auth → build payload → push to Google → verify byte-for-byte → Telegram report
+   (always, and it confirms the bot is alive). You should get a “✅ Deploy ناجح”
+   message on Telegram within a couple of minutes. Docs-only pushes do not
+   trigger a run: the workflow has a `paths` filter.
 
 From now on the loop is: edit code → `./deploy.sh "what changed"` → wait for
 the Telegram confirmation. Details in [DEPLOYMENT.md](DEPLOYMENT.md).
@@ -154,6 +157,56 @@ After `clasp login`, your machine holds `~/.clasprc.json` with an OAuth refresh
 token. The CI's `auth.sh` exchanges it for a short-lived access token and
 pushes with the Apps Script API. To rotate it: `clasp logout && clasp login`
 on a trusted machine, then update the secret.
+
+## Part G · the Watcher (optional safety net)
+
+The CI pipeline is the primary deploy path. The Watcher (`src/GitHubWatcher.js`)
+is a safety net on top of it, built around how you actually work: in bursts of a
+few days, then silence for months. Nothing polls while you are away. GitHub
+calls the script when `src/` changes, and the script checks once, 20 minutes
+later:
+
+| What happened on GitHub | What the Watcher does |
+| --- | --- |
+| Actions run succeeded | nothing, records the sha silently |
+| No run at all (workflow disabled, GitHub hiccup) | deploy from GAS: snapshot current code to Drive, download `src/` at that sha, push, verify byte-for-byte, report |
+| Run failed after tests passed (auth, push, verify) | same fallback deploy |
+| Tests themselves failed | alert only, never deploys (same rule as CI) |
+| Change touched only `docs/`, `tests/`, `README` | ignored, not even a check |
+
+Plus a daily heartbeat (one API call): if GitHub `HEAD` differs from the last
+deployed sha it alerts once per commit. No spam.
+
+### Setup (about 10 minutes)
+
+1. **Script Properties** (Part C): add `GH_PAT` (fine-grained token, read-only
+   *Contents* and *Actions* on this repo, expiry 1 year so it survives the quiet
+   months) and `GH_WEBHOOK_TOKEN` (any long random string).
+2. Push this version. In the editor, run **`ghdStatus`** once: Google asks you to
+   approve the new `script.projects` scope (needed for the fallback deploy).
+   The state report arrives on Telegram.
+3. Run **`ghdSetup`**: creates the daily `ghdHeartbeat` trigger (10:00).
+4. **Deploy → New deployment → Web app**: Execute as *Me*, access *Anyone*.
+   Copy the `/exec` URL.
+5. GitHub → repo **Settings → Webhooks → Add webhook**: Payload URL =
+   `<exec-url>?token=<GH_WEBHOOK_TOKEN>`, content type JSON, event *Just the push
+   event*.
+6. Test: the webhook page → **Recent Deliveries** shows `200` with
+   `{"ok":true,...}`. A push touching `src/` returns `action: scheduled`; a
+   docs-only push returns `action: ignored`.
+
+### The safety rules
+
+- No HMAC: Apps Script does not expose request headers to `doPost`, so the secret
+  lives in the URL token. Treat the URL like a password (anyone with admin access
+  to the repo can see it).
+- Before any fallback deploy the current code on Google is saved to a Drive
+  folder `GHD snapshots`. Restore by copying the JSON back if anything looks wrong.
+- Tests stay the gate: the Watcher reads the failed run's *Run tests* step and
+  never deploys red code. The normal deploy keeps running in Actions; the
+  Watcher is coverage, not a competitor.
+- `GHD_CFG.AUTO_DEPLOY_ON_HEARTBEAT` is `false` by default: the daily check only
+  alerts. Flip it to let the heartbeat deploy too.
 
 ## Troubleshooting
 
