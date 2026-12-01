@@ -3,11 +3,22 @@ name: Deploy to Google + Telegram report
 on:
   push:
     branches: [main]
+    # الـ deploy بيحصل بس لما الكود الفعّال يتغير: docs والـ README مش بيهدرّوا تشغيلة
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - '.ci/**'
+      - '.clasp.json'
+      - '.github/workflows/deploy.yml'
   workflow_dispatch:
 
 concurrency:
   group: deploy
   cancel-in-progress: false
+
+# الوظيفة محتاجة قراءة الريبو بس
+permissions:
+  contents: read
 
 jobs:
   deploy:
@@ -18,9 +29,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Make CI scripts executable
-        run: chmod +x .ci/*.sh .ci/*.py
-        
+      # ── الحارس: التيستز حمراء = مفيش deploy ──
       - name: Run tests
         run: |
           echo "🧪 Running tests before deploy..."
@@ -47,32 +56,11 @@ jobs:
       - name: Verify Google received exact code
         run: .ci/verify.sh
 
-      # ── المرحلة 5: فحص البوت ──
-      - name: Telegram health check
-        env:
-          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-        run: |
-          ME=$(curl -s "https://api.telegram.org/bot${BOT_TOKEN}/getMe")
-          echo "$ME" | grep -q '"ok":true' || { echo "::error::getMe فشل: $ME"; exit 1; }
-          echo "BOT_NAME=$(echo "$ME" | grep -o '"username":"[^"]*"' | head -1 | cut -d'"' -f4)" >> "$GITHUB_ENV"
-          echo "✓ البوت حي"
-
-      # ── المرحلة 6: معلومات الـ commit ──
-      - name: Extract commit info
-        run: |
-          echo "COMMIT_MSG=$(git log -1 --pretty=%s | tr '\n' ' ')" >> "$GITHUB_ENV"
-          echo "APP_VERSION=$(grep -oE 'VERSION:[[:space:]]*[0-9]+' src/Config.js | head -1 | grep -oE '[0-9]+')" >> "$GITHUB_ENV"
-      # ── المرحلة 7: التقرير ──
-      - name: Notify (success report)
-        if: success()
+      # ── المرحلة 5: التقرير (دائماً: نجاح أو فشل أو إلغاء) ──
+      # اسم البوت + رسالة الكوميت + رقم النسخة بيتجابوا جوه السكريبت
+      - name: Report on Telegram (always)
+        if: always()
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           MY_CHAT_ID: ${{ secrets.MY_CHAT_ID }}
-        run: .ci/notify.sh success
-
-      - name: Notify (failure alert)
-        if: failure()
-        env:
-          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-          MY_CHAT_ID: ${{ secrets.MY_CHAT_ID }}
-        run: .ci/notify.sh failure
+        run: .ci/notify.sh "${{ job.status }}"

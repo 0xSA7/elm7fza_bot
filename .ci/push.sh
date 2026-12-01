@@ -15,11 +15,15 @@ test -f /tmp/payload.json || { echo "::error::/tmp/payload.json مش موجود�
 FILES_COUNT=$(jq '.files | length' /tmp/payload.json)
 echo "→ Pushing ${FILES_COUNT} files to Google..."
 
-RESPONSE=$(curl -s -X PUT \
+RESPONSE=$(curl -sS --fail-with-body --retry 3 --retry-delay 2 --max-time 120 -X PUT \
   "https://script.googleapis.com/v1/projects/${SCRIPT_ID}/content" \
   -H "Authorization: Bearer ${ACCESS_TOKEN}" \
   -H "Content-Type: application/json" \
-  -d @/tmp/payload.json)
+  -d @/tmp/payload.json) || {
+  echo "::error::API push فشل (بعد 3 محاولات)، الرد من جوجل:"
+  echo "${RESPONSE:-}" | jq . 2>/dev/null || echo "${RESPONSE:-}"
+  exit 1
+}
 
 if echo "$RESPONSE" | jq -e '.error' > /dev/null 2>&1; then
   echo "::error::API push فشل، الرد من جوجل:"

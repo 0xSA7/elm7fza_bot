@@ -38,8 +38,12 @@ if [ -z "$REFRESH_TOKEN" ] || [ -z "$CLIENT_ID" ] || [ -z "$CLIENT_SECRET" ]; th
   exit 1
 fi
 
+# ── تنكير الأسرار في سجل الـ CI (لو أي خطأ طبع الهيدر أو الرد) ──
+echo "::add-mask::${REFRESH_TOKEN}"
+echo "::add-mask::${CLIENT_SECRET}"
+
 # ── تبديل refresh token بـ access token ──
-RESPONSE=$(curl -s -X POST https://oauth2.googleapis.com/token \
+RESPONSE=$(curl -sS --retry 3 --retry-delay 2 --max-time 30 -X POST https://oauth2.googleapis.com/token \
   -d "client_id=${CLIENT_ID}" \
   -d "client_secret=${CLIENT_SECRET}" \
   -d "refresh_token=${REFRESH_TOKEN}" \
@@ -51,6 +55,7 @@ test -n "$ACCESS_TOKEN" || {
   echo "$RESPONSE" | jq . 2>/dev/null || echo "$RESPONSE"
   exit 1
 }
+echo "::add-mask::${ACCESS_TOKEN}"
 
 # ── الـ Script ID من .clasp.json ──
 test -f .clasp.json || { echo "::error::.clasp.json مش في الريبو"; exit 1; }

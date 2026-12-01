@@ -9,10 +9,14 @@ require() {
 require ACCESS_TOKEN
 require SCRIPT_ID
 
-# ── 1) ننزل المحتوى الحالي من جوجل ──
-curl -s \
+# ── 1) ننزل المحتوى الحالي من جوجل (مع محاولات: أي 5xx عابر مش بيحرّق التشغيلة) ──
+curl -sS --fail-with-body --retry 3 --retry-delay 2 --max-time 60 \
   "https://script.googleapis.com/v1/projects/${SCRIPT_ID}/content" \
-  -H "Authorization: Bearer ${ACCESS_TOKEN}" > /tmp/verify_response.json
+  -H "Authorization: Bearer ${ACCESS_TOKEN}" -o /tmp/verify_response.json || {
+  echo "::error::فشل pull للتحقق (بعد 3 محاولات):"
+  jq . /tmp/verify_response.json 2>/dev/null || cat /tmp/verify_response.json
+  exit 1
+}
 
 if jq -e '.error' /tmp/verify_response.json > /dev/null 2>&1; then
   echo "::error::فشل pull للتحقق"
