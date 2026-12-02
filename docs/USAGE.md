@@ -154,7 +154,7 @@ debt book already has is shown to the AI on every message, so it reuses your
 exact spelling. Nothing about your actual friends ever lands in the repo.
 
 Debts keep their currency (v47): borrow 28.66 USD from someone who also
-lent you EGP and `/debts` shows «2,000 EGP + 28.66 USD» side by side, never
+lent you EGP and `/debts` shows «2,150 EGP + 28.66 USD» side by side, never
 mixed into one number and never converted.
 
 ## Holds and earmarks (أمانات ومخصصات) (v47)

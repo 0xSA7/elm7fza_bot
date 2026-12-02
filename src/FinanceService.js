@@ -95,7 +95,7 @@ class FinanceService {
            tx.currency + ' · ' + tx.category + (tx.note ? ' (' + tx.note + ')' : '');
   }
 
-  // 💱 v47: رصيد شخص بأكثر من عملة: «2,000 EGP + 28.66 USD» · كل عملة لوحدها ومفيش تحويل
+  // 💱 v47: رصيد شخص بأكثر من عملة: «2,150 EGP + 28.66 USD» · كل عملة لوحدها ومفيش تحويل
   curLine(bal) {
     return Object.keys(bal)
       .filter(c => Math.abs(bal[c]) >= 0.5)
