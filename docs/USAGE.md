@@ -153,6 +153,40 @@ Script Properties). Beyond that the bot learns on its own: every name the
 debt book already has is shown to the AI on every message, so it reuses your
 exact spelling. Nothing about your actual friends ever lands in the repo.
 
+Debts keep their currency (v47): borrow 28.66 USD from someone who also
+lent you EGP and `/debts` shows «2,000 EGP + 28.66 USD» side by side, never
+mixed into one number and never converted.
+
+## Holds and earmarks (أمانات ومخصصات) (v47)
+
+Money in your pocket that your daily allowance must not touch:
+
+- **Someone left money with you** (not a loan! you owe nothing, you just keep
+  it safe): `/hold حسن 500`, or simply say «حسن ساب عندي ٥٠٠ج امانة».
+  Hand it back with `/unhold حسن 500` or «سلمت حسن الأمانة ٥٠٠».
+- **Your own money reserved for a purpose**: `/aside موبايل 1000` (or
+  «خصصت ١٠٠٠ للموبايل»). Spend on the purpose as a normal expense, then
+  release what's left with `/unaside موبايل 700`.
+
+`/holds` shows both books, per person and per purpose, each currency on its
+own. Holds are never income, never debt; EGP holds and earmarks are
+subtracted from the runway's spendable money (visible in `/runway` as
+«✋ محجوز»).
+
+## The salary runway and the spending plan (v47)
+
+When income lands and no runway is active (or the old one expired), a fresh
+one-month runway opens automatically from the income date: no more stale
+November numbers in December, no more counting as if you were never paid.
+Income inside a live runway simply tops it up.
+
+Each new runway also splits the income into a **spending plan** over five
+buckets (أساسيات / صحة / مواصلات / شخصي / خروجات), default 55/5/10/15/15.
+`/plan` shows live plan vs actual, `/plan 55 5 10 15 15` changes the split
+(stored in the `RUNWAY_PLAN` Script Property), `/plan reset` returns the
+default. The daily digest stays calm and only warns when a bucket goes over
+its share.
+
 ## Commands reference
 
 **Money views**
@@ -171,12 +205,18 @@ exact spelling. Nothing about your actual friends ever lands in the repo.
 | `/dashboard` | rebuilds and links the charts sheet |
 | `/export` | CSV of everything |
 
-**Runway and debts**
+**Runway, debts, holds and plan**
 
 | Command | What it does |
 | --- | --- |
-| `/runway [start] [end]` | full report, or set the counter |
-| `/debts` | the debt book |
+| `/runway [start] [end]` | full report (with reserved money + spending plan), or set the counter |
+| `/debts` | the debt book, each currency on its own line |
+| `/holds` | 🤝 holds & earmarks book |
+| `/hold اسم 500` | someone left money with you (not a loan, not income) |
+| `/unhold اسم 200` | you handed held money back |
+| `/aside غرض 1000` | earmark your own money for a purpose |
+| `/unaside غرض 300` | release an earmark back to spendable |
+| `/plan [55 5 10 15 15]` | view the spending plan, or change the percentages (`reset` for default) |
 
 **Editing**
 

@@ -125,19 +125,21 @@ test('runwayStatus: القبض والصرف والبداية راجعين صح',
   const fin = AppContext.finance();
   const rw = AppContext.runwayRepo();
 
-  rw.set('2026-10-28', '2026-11-30', 0);
-  repo.add(new Transaction({ date: '2026-10-28', amount: 5000, kind: 'income',
+  // ⏳ v47: تواريخ نسبية لليوم، عشان التيست مايبطليش مع مرور الوقت
+  const start = DateUtils.today(-5), end = DateUtils.today(+25);
+  rw.set(start, end, 0);
+  repo.add(new Transaction({ date: start, amount: 5000, kind: 'income',
                              category: 'Salary', messageId: 9120 }));
-  repo.add(new Transaction({ date: '2026-10-29', amount: 200, kind: 'expense',
+  repo.add(new Transaction({ date: DateUtils.today(-4), amount: 200, kind: 'expense',
                              category: 'Health', messageId: 9121 }));
 
   const st = fin.runwayStatus();
   expect(st).not.toBeNull();
-  expect(st.start).toBe('2026-10-28');
-  expect(st.end).toBe('2026-11-30');
+  expect(st.start).toBe(start);
+  expect(st.end).toBe(end);
   expect(st.inSince).toBe(5000);         // 💵 القبض في الفترة
   expect(st.spentSince >= 200).toBe(true);
-  expect(st.remaining).toBe(5000 - st.spentSince);
+  expect(st.remaining).toBe(5000 - st.spentSince - st.reserved);
 });
 
 test('RunwayRepository.refreshAmount بيكتب القبض الفعلي في عمود Amount', function () {
@@ -162,10 +164,10 @@ test('runwayLine: سطر هادي من غير قبضت ومن غير سنة', fu
   const line = String(AppContext.finance().runwayLine());
   expect(line.indexOf('باقي')).not.toBe(-1);
   expect(line.indexOf('سماحك')).not.toBe(-1);
-  expect(line.indexOf('لحد 11-30')).not.toBe(-1);   // 📅 التاريخ من غير سنة
+  expect(line.indexOf('لحد ' + DateUtils.shortDate(DateUtils.today(+25)))).not.toBe(-1);   // 📅 التاريخ من غير سنة
   expect(line.indexOf('قبضت')).toBe(-1);            // ✈️ القبض بقى في /runway بس
   expect(line.indexOf(EMDASH)).toBe(-1);            // مفيش شرطة طويلة في السطر
-  expect(line.indexOf('2026')).toBe(-1);            // مفيش سنة خالص
+  expect(line.indexOf(String(new Date().getFullYear()))).toBe(-1);   // مفيش سنة خالص
 });
 
 test('isDeleteIntent: كلمات المسح بتتعرف صح ومش بتشتغل بالغلط', function () {

@@ -194,3 +194,17 @@ function setPersonAliases() {
     'PERSON_ALIASES', JSON.stringify(aliases));
   Logger.log('PERSON_ALIASES saved: ' + Object.keys(aliases).length + ' spellings');
 }
+
+// 🤝 v47: شغّلها مرة بعد التحديث، بتمسح البرومبت المخزن عشان يتولد
+//    بقواعد الأمانات والمخصصات الجديدة (hold_in / earmark)
+function migrateToV47() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const pr = ss.getSheetByName('Prompts');
+  if (pr && pr.getLastRow() >= 2) {
+    const data = pr.getRange(2, 1, pr.getLastRow() - 1, 2).getValues();
+    for (let i = 0; i < data.length; i++) {
+      if (String(data[i][0]).trim() === CONFIG.PROMPT_KEY) { pr.deleteRow(i + 2); break; }
+    }
+  }
+  Logger.log('V47 done: برومبت الأمانات والمخصصات هيتولد مع أول رسالة ✅');
+}

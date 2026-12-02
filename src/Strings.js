@@ -59,6 +59,28 @@ const STR = {
   debtCmdUsage: { ar: '⚠️ الصيغة: {cmd} <الاسم> <المبلغ> [التاريخ YYYY-MM-DD]\nمثال: <code>{cmd} صاحبي 200 2026-08-28</code>', en: '⚠️ Usage: {cmd} <name> <amount> [date YYYY-MM-DD]\nExample: <code>{cmd} John 200 2026-08-28</code>' },
   kLoanOutOff: { ar: 'سلفة قديمة (فلوس خارج التتبع)', en: 'off-book loan (old untracked cash)' },
   kLoanInOff:  { ar: 'دين قديم (من قبل التتبع)', en: 'off-book debt (pre-tracking)' },
+  // 🤝✋ الأمانات والمخصصات (v47)
+  kHoldIn:      { ar: 'أمانة معايا (مش بتاعتي)', en: 'holding (not his money)' },
+  kHoldOut:     { ar: 'سلمت أمانة', en: 'handed back' },
+  kEarmark:     { ar: 'مخصص لغرض', en: 'earmarked' },
+  kEarmarkOut:  { ar: 'فك تخصيص', en: 'earmark released' },
+  holdsTitle:   { ar: '🤝 أمانات (فلوس معايا مش بتاعتي):', en: '🤝 Holding for others:' },
+  marksTitle:   { ar: '✋ مخصصات (فلوسي محجوزة لغرض):', en: '✋ Earmarked (mine, reserved):' },
+  holdsNone:    { ar: 'مفيش أمانات ولا مخصصات مسجلة 🎉', en: 'No holds or earmarks 🎉' },
+  asideCmdUsage:{ ar: '⚠️ الصيغة: {cmd} <الغرض> <المبلغ>\nمثال: <code>{cmd} موبايل 1000</code>', en: '⚠️ Usage: {cmd} <purpose> <amount>\nExample: <code>{cmd} phone 1000</code>' },
+  // 🛫 العداد من المرتب (v47)
+  runwayAuto:   { ar: '🛫 <b>العداد فتح لوحده من الدخل</b> · من {start} لحد {end}', en: '🛫 <b>Runway opened from income</b> · {start} to {end}' },
+  runwayHold:   { ar: '✋ محجوز (أمانات ومخصصات): {v}ج', en: '✋ Reserved (holds/earmarks): {v}' },
+  dRunwayWait:  { ar: '⏳ العداد القديم خلص؛ أول ما ينزل دخل أو مرتب هيتفتح لوحده', en: '⏳ Runway over; it reopens by itself when income lands' },
+  // 📋 خطة الصرف (v47)
+  planTitle:    { ar: '📋 خطة الصرف من قبض {in}ج:', en: '📋 Spending plan from {in}:' },
+  planBucket:   { ar: '• {label} {pct}%: {budget}ج → صرفت {spent}ج', en: '• {label} {pct}%: {budget} → spent {spent}' },
+  planOver:     { ar: '🚨 عدّيت الخطة', en: '🚨 over plan' },
+  planSet:      { ar: '✅ الخطة اتعدلت: {pcts}', en: '✅ Plan updated: {pcts}' },
+  planBad:      { ar: '⚠️ اكتب {n} نسب كلها أكبر من صفر ومجموعها 100، مثال: /plan 55 5 10 15 15', en: '⚠️ Give {n} positive percentages summing to 100, e.g. /plan 55 5 10 15 15' },
+  planReset:    { ar: '↩️ رجعت الخطة الافتراضية', en: '↩️ Plan reset to default' },
+  planNoRunway: { ar: 'مفيش عداد شغال، مفيش خطة. أول دخل بيفتح عداد لوحده ومعاه الخطة.', en: 'No active runway, no plan yet. First income opens one automatically.' },
+  planHint:     { ar: 'للتعديل: /plan 55 5 10 15 15 · للافتراضي: /plan reset', en: 'Edit: /plan 55 5 10 15 15 · Default: /plan reset' },
   debtCmdUsage: { ar: '⚠️ الصيغة: {cmd} &lt;الاسم&gt; &lt;المبلغ&gt; [التاريخ YYYY-MM-DD]\nمثال: <code>{cmd} صاحبي 200 2026-08-28</code>', en: '⚠️ Usage: {cmd} &lt;name&gt; &lt;amount&gt; [date YYYY-MM-DD]\nExample: <code>{cmd} John 200 2026-08-28</code>' },
   runwaySet:    { ar: 'العداد اشتغل · فلوسك محسوبة لحد {end}', en: 'Runway set until {end}' },
   runwayNone:   { ar: 'مفيش عداد شغال. شغّله: <code>/runway 2026-10-28 2026-11-30</code>', en: 'No active runway. Try <code>/runway 2026-10-28 2026-11-30</code>' },
@@ -105,7 +127,9 @@ const MESSAGES = {
         '♻️ <b>عدّل أي حركة:</b> اعمل Reply على رسالتك القديمة واكتب التصحيح\n«كشف امي كان ب ٦٠٠ مش ٢٠٠» أو «امسح» لو عايز تشيلها\n\n' +
         'ابعتلي مصاريفك بأي لغة، وسلفك وسدادك كمان:\n"استلفت ٥٠٠ من صاحبي" · "سددت ١٠٠٠ لبويا" · "سلفت عمي ٢٠٠"'+
         '💳 تسجيل يدوي دقيق (بدون AI):\n/lent صاحبي 200 [2026-08-28] · سلفت لحد\n/borrowed اسم 500 · استلفت\n/repaid اسم 200 · سددت دين\n/collected اسم 200 · استردت سلفة\n'+
-        '🔷 سلفة قديمة من فلوس خارج التتبع: /lentold صاحبي 200 2026-08-28\n🔶 دين قديم عليك: /borrowedold اسم 500\n',
+        '🔷 سلفة قديمة من فلوس خارج التتبع: /lentold صاحبي 200 2026-08-28\n🔶 دين قديم عليك: /borrowedold اسم 500\n\n' +
+        '🤝 أمانات ومخصصات (مش من ميزانية اليوم):\n/hold اسم 500 · حد ساب عندي فلوس\n/unhold اسم 200 · سلمت الأمانة\n/aside غرض 1000 · خصصت من فلوسي\n/unaside غرض 300 · فكيت التخصيص\n/holds · الدفتر كامل\n\n' +
+        '✈️ أول دخل ينزل والعداد مقفول: عداد شهر بيتفتح لوحده ومعاه خطة صرف (/plan 55 5 10 15 15)\n',
     en: '🤖 <b>Wallet commands:</b>\n\n' +
         '/today · today\n/month · this month\n/stats · statistics\n/top · top categories\n' +
         '/debts · 💳 debt book (owed by/to me)\n/budget · budgets\n' +
@@ -114,7 +138,9 @@ const MESSAGES = {
         '/status & /debug · system\n/lang ar|en · language\n\n' +
         '♻️ <b>Edit any entry:</b> Reply to your own old message with the fix\n"doctor was 600 not 200" or "delete" to remove it\n\n' +
         'Send expenses in any language, loans too:\n"borrowed 500 from a friend" · "repaid dad 1000"'+
-        '💳 Manual debt entry (no AI):\n/lent John 200 [2026-08-28]\n/borrowed John 500\n/repaid John 200\n/collected John 200\n'
+        '💳 Manual debt entry (no AI):\n/lent John 200 [2026-08-28]\n/borrowed John 500\n/repaid John 200\n/collected John 200\n\n' +
+        '🤝 Holds & earmarks (never in your daily budget):\n/hold John 500 · someone left money with you\n/unhold John 200 · handed it back\n/aside phone 1000 · reserved your own money\n/unaside phone 300 · released it\n/holds · the full book\n\n' +
+        '✈️ First income with no active runway opens a fresh monthly runway + spending plan (/plan 55 5 10 15 15)\n'
   }
 };
 

@@ -128,7 +128,7 @@ cd elm7fza_bot
 node tests/run.js
 ```
 
-Expected: `96 passed | 0 failed`. If you changed nothing and something is red,
+Expected: `123 passed | 0 failed`. If you changed nothing and something is red,
 stop and fix before deploying: the deploy pipeline hard-stops on red tests.
 
 ## Part F · GitHub + CI deployment

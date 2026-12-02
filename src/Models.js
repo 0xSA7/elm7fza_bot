@@ -8,7 +8,9 @@ class Transaction {
     this.kind = CONFIG.KINDS[f.kind] ? f.kind : 'expense';   // أي قيمة غريبة → expense
     this.person = canonicalPerson(f.person);                 // ✅ f.person مش rawPerson
     this.category = f.category || 'Other';
-    if (this.kind.indexOf('loan') !== -1 || this.kind.indexOf('repay') !== -1) {
+    // 🤝✋ v47: الأمانات كمان ليها اسم شخص، والمخصصات الغرض بيعدي زي ما هو
+    if (this.kind.indexOf('loan') !== -1 || this.kind.indexOf('repay') !== -1 ||
+        this.kind.indexOf('hold') !== -1 || this.kind.indexOf('earmark') !== -1) {
       this.category = canonicalPerson(this.category);        // ✅ أي casing + أي مكان للـ PERSON_MAP
     }
     this.note = f.note || '';

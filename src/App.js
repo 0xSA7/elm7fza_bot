@@ -164,6 +164,18 @@ function doctor() {
     const v = AppContext.runwayRepo().refreshAmount(AppContext.txRepo());
     if (v === undefined) throw new Error('refreshAmount ناقصة، شغّل آخر نسخة من الكود');
   });
+  check('الأمانات: KINDS + holdsBook', function () {
+    // 🤝✋ v47: فلوس الناس اللي معايا ومخصصاتي، من غير ما تختلط بالديون ولا الدخل
+    if (!CONFIG.KINDS.hold_in || !CONFIG.KINDS.earmark)
+      throw new Error('أنواع الأمانات ناقصة، شغّل آخر نسخة من الكود');
+    AppContext.finance().holdsBook();
+  });
+  check('الخطة: RUNWAY_PLAN + runwayPlanStatus', function () {
+    // 📋 v47: خطة الصرف اللي بتيجي مع كل عداد جديد
+    if (!CONFIG.RUNWAY_PLAN || !CONFIG.RUNWAY_PLAN.length)
+      throw new Error('بلوك RUNWAY_PLAN ناقص، شغّل آخر نسخة من الكود');
+    AppContext.finance().runwayPlanStatus();
+  });
   check('تليجرام: إرسال رسالة', function () {
     AppContext.telegram().api('sendMessage', { chat_id: AppContext.secrets().chatId, text: '🔧 Doctor: send test' });
   });

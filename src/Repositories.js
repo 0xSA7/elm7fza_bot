@@ -116,10 +116,17 @@ class PromptRepository extends SheetRepository {
 class RunwayRepository extends SheetRepository {
   constructor() { super(CONFIG.SHEETS.RUNWAY, CONFIG.RUNWAY_HEADERS); }
 
+  // ⏳ v47: العداد اللي يومه عدّى مش عداد شغال، حتى لو الصف لسه مكتوب «active»
+  _rowActive(row) {
+    if (String(row[0]) !== 'active') return false;
+    const end = DateUtils.normalizeIso(DateUtils.normalizeCell(row[2]));
+    return end >= DateUtils.today();
+  }
+
   getActive() {
     const rows = this.readAll();
     for (let i = rows.length - 1; i >= 0; i--) {
-      if (String(rows[i][0]) === 'active') {
+      if (this._rowActive(rows[i])) {
         return {
           start: DateUtils.normalizeIso(DateUtils.normalizeCell(rows[i][1])),
           end:   DateUtils.normalizeIso(DateUtils.normalizeCell(rows[i][2])),
@@ -130,9 +137,30 @@ class RunwayRepository extends SheetRepository {
     return null;
   }
 
+  // هل فيه صفوف عداد أصلًا؟ (عشان نفرّق «القديم خلص» عن «عمره ما اشتغل»)
+  hasAny() { return this.readAll().length > 0; }
+
   set(start, end, amount) {
     this.closeAll();
     this.append(['active', start, end, amount, new Date()]);
+  }
+
+  // 🛫 v47: عداد شهر جديد من تاريخ القبض لنفس يوم الشهر الجاي
+  openFromIncome(date, amount) {
+    const end = DateUtils.addMonthsIso(date, 1);
+    this.set(date, end, amount);
+    return { start: date, end: end, amount: amount };
+  }
+
+  // 🛫 بيتنادى من FinanceService.save مع كل دخل:
+  //    مفيش عداد شغال → افتح واحد جديد من الدخل ده. عداد شغال → الدخل بيتحسب جواه عادي
+  maybeOpenFromIncome(incomes) {
+    if (!incomes || !incomes.length) return null;
+    if (this.getActive()) return null;
+    let first = incomes[0].date || DateUtils.today();
+    incomes.forEach(function (t) { if (t.date && t.date < first) first = t.date; });
+    const total = incomes.reduce(function (s, t) { return s + (Number(t.amount) || 0); }, 0);
+    return this.openFromIncome(first, total);
   }
 
   // 💵 القبض الصح: عمود Amount بيتحسب من شيت المعاملات نفسه، مش رقم جامد.
@@ -141,7 +169,7 @@ class RunwayRepository extends SheetRepository {
     try {
       const rows = this.readAll();
       for (let i = rows.length - 1; i >= 0; i--) {
-        if (String(rows[i][0]) !== 'active') continue;
+        if (!this._rowActive(rows[i])) continue;   // ⏳ المنتهي مش بيتحدث
         const start = DateUtils.normalizeIso(DateUtils.normalizeCell(rows[i][1]));
         const end   = DateUtils.normalizeIso(DateUtils.normalizeCell(rows[i][2]));
         let inSince = 0;

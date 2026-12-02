@@ -1,7 +1,7 @@
 // ═══════════════ الإعدادات ═══════════════
 // الطبقة: Config · ثوابت التشغيل: تابات، تصنيفات، عقل محلي، أنواع حركات، سحب ومحاولات
 const CONFIG = {
-  VERSION: 46,
+  VERSION: 47,
   MODEL: 'gemini-3.8-flash',
   SHEETS: {
     TX: 'Transactions', CATEGORIES: 'Categories', BUDGETS: 'Budgets',
@@ -86,10 +86,27 @@ const CONFIG = {
     expense:      { sign: '−', icon: '🔴', strKey: 'kExpense',    cash: -1 },
     repay_out:    { sign: '−', icon: '🟠', strKey: 'kRepayOut',   cash: -1 },
     loan_out:     { sign: '−', icon: '🔵', strKey: 'kLoanOut',    cash: -1 },
-    loan_out_off: { sign: '',  icon: '🔷', strKey: 'kLoanOutOff', cash: 0 }
+    loan_out_off: { sign: '',  icon: '🔷', strKey: 'kLoanOutOff', cash: 0 },
+    // 🤝✋ v47: فلوس في الجيب مش بتتحسب دخل ولا دين ولا بتتصرف من العداد
+    hold_in:      { sign: '',  icon: '🤝', strKey: 'kHoldIn',     cash: 0 },
+    hold_out:     { sign: '',  icon: '🤝', strKey: 'kHoldOut',    cash: 0 },
+    earmark:      { sign: '',  icon: '✋', strKey: 'kEarmark',    cash: 0 },
+    earmark_out:  { sign: '',  icon: '✋', strKey: 'kEarmarkOut', cash: 0 }
   },
   DEBT_KINDS: ['loan_in', 'repay_out'],   // حركات الدين اللي عليا
   LOAN_KINDS: ['loan_out', 'repay_in'],   // حركات السلف اللي ليا
+  HOLD_KINDS: ['hold_in', 'hold_out'],       // 🤝 أمانات: فلوس معايا مش بتاعتي
+  EARMARK_KINDS: ['earmark', 'earmark_out'], // ✋ مخصصات: فلوسي المحجوزة لغرض
+
+  // 📋 v47 خطة الصرف: كل ما عداد جديد يفتح من دخل، القبض بيتقسم على المجموعات دي
+  //    النسب تتعدل بـ /plan 55 5 10 15 15 (بنفس الترتيب) وبتتحفظ في RUNWAY_PLAN property
+  RUNWAY_PLAN: [
+    { key: 'basics',    label: 'أساسيات', pct: 55, cats: ['Food', 'Groceries', 'Utilities', 'Home', 'Other'] },
+    { key: 'health',    label: 'صحة',     pct: 5,  cats: ['Health'] },
+    { key: 'transport', label: 'مواصلات', pct: 10, cats: ['Transport'] },
+    { key: 'personal',  label: 'شخصي',    pct: 15, cats: ['Personal', 'Clothes', 'Gifts', 'Education'] },
+    { key: 'outings',   label: 'خروجات',  pct: 15, cats: ['Outings', 'Entertainment'] }
+  ],
 
   GEMINI: { TEMPERATURE: 0.2, RETRIES: 1, RETRY_DELAY_MS: 3000, MAX_OUTPUT_TOKENS: 1500,FALLBACK_MODELS: [ 'gemini-flash-latest', 'gemini-3.5-flash' ] },
   POLLING: { LIMIT: 50, LONG_POLL_SEC: 20, MAX_SESSION_MS: 50000 },
@@ -126,6 +143,12 @@ const CONFIG = {
     { command: 'collected',    description: 'استردت سلفة: /collected اسم 200' },
     { command: 'lentold',      description: 'سلفة قديمة: /lentold اسم 200' },
     { command: 'borrowedold',  description: 'دين قديم: /borrowedold اسم 500' },
+    { command: 'holds',        description: '🤝 الأمانات والمخصصات' },
+    { command: 'hold',         description: 'استلمت أمانة: /hold اسم 500' },
+    { command: 'unhold',       description: 'سلمت أمانة: /unhold اسم 500' },
+    { command: 'aside',        description: 'خصصت لغرض: /aside غرض 1000' },
+    { command: 'unaside',      description: 'فك تخصيص: /unaside غرض 1000' },
+    { command: 'plan',         description: '📋 خطة الصرف: /plan 55 5 10 15 15' },
     { command: 'getprompt',    description: 'اعرض البرومبت' },
     { command: 'setprompt',    description: 'عدّل البرومبت' }
   ],

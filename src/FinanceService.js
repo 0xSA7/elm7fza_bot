@@ -8,10 +8,21 @@ class FinanceService {
 
   save(transactions) {
     transactions.forEach(t => this.tx.add(t));
+    // 🛫 v47: دخل والعداد مقفول/خلص → عداد شهر جديد يفتح لوحده من تاريخ القبض
+    const opened = this.runway ? this.runway.maybeOpenFromIncome(
+      transactions.filter(t => t.kind === 'income' && t.currency === 'EGP')) : null;
     const lang = this.i18n.get();
     const head = transactions.length === 1
       ? this.t('savedOne') : this.t('savedMany', { n: transactions.length });
     let text = '✅ ' + head + ':\n' + transactions.map(t => t.displayLine(lang)).join('\n');
+    if (opened) {
+      let banner = this.t('runwayAuto', { start: DateUtils.shortDate(opened.start),
+                                         end: DateUtils.shortDate(opened.end) });
+      const plan = this.runwayPlanStatus();
+      const pl = this.planShortLine(plan && plan.buckets);
+      if (pl) banner += '\n📋 ' + pl;
+      text = banner + '\n\n' + text;
+    }
     const warn = this.budgetWarnings(transactions);
     // ← الميثود الجاهزة اللي بترجع سطر العداد كامل (أو '' لو مفيش عداد)
     const rw = this.runwayLine();
@@ -45,13 +56,19 @@ class FinanceService {
   runwayStatus() {
     const rw = this.runway ? this.runway.getActive() : null;
     if (!rw) return null;
-    let inSince = 0, spentSince = 0;
+    let inSince = 0, spentSince = 0, holdNet = 0, markNet = 0;
     this.tx.getAll().forEach(t => {
       if (t.date < rw.start || t.date > rw.end) return;
       if (t.kind === 'income') inSince += t.amount;
       else if (t.kind === 'expense') spentSince += t.amount;
+      // 🤝✋ v47: الأمانات والمخصصات بالجنيه بتتخصم من المتبقي (اللي مش بتاعك ماتصرفهوش)
+      else if (t.kind === 'hold_in' && t.currency === 'EGP') holdNet += t.amount;
+      else if (t.kind === 'hold_out' && t.currency === 'EGP') holdNet -= t.amount;
+      else if (t.kind === 'earmark' && t.currency === 'EGP') markNet += t.amount;
+      else if (t.kind === 'earmark_out' && t.currency === 'EGP') markNet -= t.amount;
     });
-    const remaining = inSince - spentSince;
+    const reserved = Math.max(0, holdNet) + Math.max(0, markNet);
+    const remaining = inSince - spentSince - reserved;
     const today = DateUtils.today();
     const daysLeft = Math.max(0, Math.round((new Date(rw.end) - new Date(today)) / 86400000) + 1);
     const elapsed = Math.max(1, Math.round((new Date(today) - new Date(rw.start)) / 86400000) + 1);
@@ -59,7 +76,7 @@ class FinanceService {
     const burn = spentSince / elapsed;
     return { remaining: remaining, daysLeft: daysLeft, allowed: allowed, burn: burn,
              icon: burn <= allowed ? '🟢' : '🔴', end: rw.end, start: rw.start,
-             inSince: inSince, spentSince: spentSince };   // 💵 القبض والصرف مرجعين للفحص والعرض
+             inSince: inSince, spentSince: spentSince, reserved: reserved };   // 💵 القبض والصرف والمحجوز مرجعين
   }
 
   runwayLine() {
@@ -78,14 +95,27 @@ class FinanceService {
            tx.currency + ' · ' + tx.category + (tx.note ? ' (' + tx.note + ')' : '');
   }
 
-  // 💳 دفتر الديون: رصيد لكل شخص
+  // 💱 v47: رصيد شخص بأكثر من عملة: «2,000 EGP + 28.66 USD» · كل عملة لوحدها ومفيش تحويل
+  curLine(bal) {
+    return Object.keys(bal)
+      .filter(c => Math.abs(bal[c]) >= 0.5)
+      .map(c => TextUtils.fmt(bal[c]) + ' ' + c)
+      .join(' + ');
+  }
+
+  // 💳 دفتر الديون: رصيد لكل شخص، وكل عملة بتتحسب لوحدها
   debtBook() {
     const owed = {}, due = {};
     this.tx.getAll().forEach(t => {
-      if (t.kind === 'loan_in' || t.kind === 'loan_in_off') owed[t.category] = (owed[t.category] || 0) + t.amount;
-      if (t.kind === 'repay_out') owed[t.category] = (owed[t.category] || 0) - t.amount;
-      if (t.kind === 'loan_out' || t.kind === 'loan_out_off') due[t.category] = (due[t.category] || 0) + t.amount;
-      if (t.kind === 'repay_in') due[t.category] = (due[t.category] || 0) - t.amount;
+      const cur = t.currency || 'EGP';
+      const put = (obj, delta) => {
+        obj[t.category] = obj[t.category] || {};
+        obj[t.category][cur] = (obj[t.category][cur] || 0) + delta;
+      };
+      if (t.kind === 'loan_in' || t.kind === 'loan_in_off') put(owed, t.amount);
+      if (t.kind === 'repay_out') put(owed, -t.amount);
+      if (t.kind === 'loan_out' || t.kind === 'loan_out_off') put(due, t.amount);
+      if (t.kind === 'repay_in') put(due, -t.amount);
     });
     return { owed: owed, due: due };
   }
@@ -93,30 +123,115 @@ class FinanceService {
   debtsReport() {
     const book = this.debtBook();
     const fmtSide = (obj) => Object.keys(obj)
-      .map(p => ({ p: p, v: obj[p] }))
-      .filter(x => Math.abs(x.v) >= 0.5)
-      .map(x => x.v <= 0
+      .map(p => ({ p: p, bal: obj[p] }))
+      .filter(x => Object.keys(x.bal).some(c => Math.abs(x.bal[c]) >= 0.5))
+      .map(x => Object.keys(x.bal).every(c => x.bal[c] <= 0.5)
         ? '• ' + TextUtils.esc(x.p) + ': ' + this.t('settledMark')
-        : '• ' + TextUtils.esc(x.p) + ': ' + TextUtils.fmt(x.v) + ' EGP')
+        : '• ' + TextUtils.esc(x.p) + ': ' + this.curLine(x.bal))
       .join('\n');
     const owedLines = fmtSide(book.owed);
     const dueLines = fmtSide(book.due);
     if (!owedLines && !dueLines) return this.t('noDebts');
 
-    const owedTotal = Object.keys(book.owed).reduce((s, p) => s + Math.max(0, book.owed[p]), 0);
-    const dueTotal  = Object.keys(book.due).reduce((s, p) => s + Math.max(0, book.due[p]), 0);
+    // ⚖️ الفرق بيتحسب لكل عملة لوحدها (من غير خلط جنيه بدولار)
+    const nets = {};
+    const collect = (obj, side) => Object.keys(obj).forEach(p => Object.keys(obj[p]).forEach(c => {
+      const v = obj[p][c];
+      if (!(v >= 0.5)) return;
+      nets[c] = nets[c] || { owed: 0, due: 0 };
+      nets[c][side] += v;
+    }));
+    collect(book.owed, 'owed');
+    collect(book.due, 'due');
+    const netLines = Object.keys(nets).map(c => {
+      if (nets[c].owed > nets[c].due)
+        return this.t('netOwedMore') + ' ' + TextUtils.fmt(nets[c].owed - nets[c].due) + ' ' + c;
+      if (nets[c].due > nets[c].owed)
+        return this.t('netDueMore') + ' ' + TextUtils.fmt(nets[c].due - nets[c].owed) + ' ' + c;
+      return null;
+    }).filter(Boolean);
 
     let text = '💳 <b>Debt Book · ' +
       (this.i18n.get() === 'ar' ? 'دفتر الديون' : 'All time') + '</b>\n\n';
     text += this.t('owedTitle') + '\n' + (owedLines || '-') + '\n\n';
     text += this.t('dueTitle') + '\n' + (dueLines || '-') + '\n\n';
-    if (owedTotal > dueTotal)
-      text += this.t('netOwedMore') + ' ' + TextUtils.fmt(owedTotal - dueTotal) + ' EGP';
-    else if (dueTotal > owedTotal)
-      text += this.t('netDueMore') + ' ' + TextUtils.fmt(dueTotal - owedTotal) + ' EGP';
-    else
-      text += this.t('netBalanced');
+    if (netLines.length) text += netLines.join('\n');
+    else text += this.t('netBalanced');
     return text;
+  }
+
+  // 🤝✋ v47: الأمانات (فلوس الناس معايا) والمخصصات (فلوسي المحجوزة لغرض)
+  holdsBook() {
+    const holds = {}, marks = {};
+    this.tx.getAll().forEach(t => {
+      const cur = t.currency || 'EGP';
+      if (t.kind === 'hold_in' || t.kind === 'hold_out') {
+        holds[t.category] = holds[t.category] || {};
+        holds[t.category][cur] = (holds[t.category][cur] || 0) + (t.kind === 'hold_in' ? t.amount : -t.amount);
+      } else if (t.kind === 'earmark' || t.kind === 'earmark_out') {
+        marks[t.category] = marks[t.category] || {};
+        marks[t.category][cur] = (marks[t.category][cur] || 0) + (t.kind === 'earmark' ? t.amount : -t.amount);
+      }
+    });
+    return { holds: holds, marks: marks };
+  }
+
+  holdsReport() {
+    const book = this.holdsBook();
+    const side = (obj, title) => {
+      const lines = Object.keys(obj)
+        .map(p => ({ p: p, bal: obj[p] }))
+        .filter(x => Object.keys(x.bal).some(c => x.bal[c] >= 0.5))
+        .map(x => '• ' + TextUtils.esc(x.p) + ': ' + this.curLine(x.bal))
+        .join('\n');
+      return lines ? title + '\n' + lines : '';
+    };
+    const h = side(book.holds, this.t('holdsTitle'));
+    const mk = side(book.marks, this.t('marksTitle'));
+    if (!h && !mk) return this.t('holdsNone');
+    return (h ? h + '\n\n' : '') + mk;
+  }
+
+  // 📋 v47: نسب الخطة من RUNWAY_PLAN property لو محفوظة صح، وإلا افتراض CONFIG
+  runwayPlan() {
+    let pcts = null;
+    try {
+      pcts = JSON.parse(PropertiesService.getScriptProperties().getProperty('RUNWAY_PLAN') || 'null');
+    } catch (e) { pcts = null; }
+    const base = CONFIG.RUNWAY_PLAN || [];
+    if (Array.isArray(pcts) && pcts.length === base.length &&
+        pcts.every(n => Number(n) > 0) &&
+        Math.abs(pcts.reduce((s, n) => s + Number(n), 0) - 100) < 0.01) {
+      return base.map((b, i) => Object.assign({}, b, { pct: Number(pcts[i]) }));
+    }
+    return base;
+  }
+
+  // 📋 خطة الصرف للعداد الشغال: ميزانية كل مجموعة + المصروف الفعلي عليها
+  runwayPlanStatus() {
+    const rw = this.runway ? this.runway.getActive() : null;
+    if (!rw) return null;
+    const st = this.runwayStatus();
+    if (!st || st.inSince <= 0) return null;
+    const spentByCat = {};
+    this.tx.getAll().forEach(t => {
+      if (t.kind !== 'expense' || t.date < rw.start || t.date > rw.end) return;
+      if (t.currency !== 'EGP') return;          // الخطة بالجنيه
+      spentByCat[t.category] = (spentByCat[t.category] || 0) + t.amount;
+    });
+    const buckets = this.runwayPlan().map(b => {
+      const budget = st.inSince * b.pct / 100;
+      const spent = b.cats.reduce((s, c) => s + (spentByCat[c] || 0), 0);
+      return { key: b.key, label: b.label, pct: b.pct, budget: budget, spent: spent,
+               over: budget > 0 && spent > budget };
+    });
+    return { income: st.inSince, buckets: buckets };
+  }
+
+  // 📋 سطر الخطة المختصر اللي بيظهر مع فتح العداد: «أساسيات 8,250 · صحة 750 · ...»
+  planShortLine(buckets) {
+    if (!buckets || !buckets.length) return '';
+    return buckets.map(b => b.label + ' ' + TextUtils.fmt(b.budget)).join(' · ');
   }
 
   // التقرير العام: دخل حقيقي وصرف حقيقي، والديون حركة منفصلة
@@ -194,7 +309,17 @@ class FinanceService {
           L.push(rw.burn <= rw.allowed ? this.t('dOnTrack') : this.t('dOverBurn', { v: TextUtils.fmt(rw.burn) }));
       } else {
           L.push('');
-          L.push(this.t('dNoRunway', { today: t0 }));
+          // ⏳ v47: القديم خلص ≠ عمره ما اشتغل: الأول بينتظر المرتب، التاني بيعلّم على الأمر
+          L.push(this.runway && this.runway.hasAny && this.runway.hasAny()
+            ? this.t('dRunwayWait')
+            : this.t('dNoRunway', { today: t0 }));
+      }
+      // 📋 v47: سطر واحد بس لو مجموعة عدّت نصيبها من الخطة
+      const plan = this.runwayPlanStatus();
+      if (plan) {
+        const overs = plan.buckets.filter(b => b.over);
+        if (overs.length) L.push(this.t('planOver') + ': ' +
+          overs.map(b => b.label + ' +' + TextUtils.fmt(b.spent - b.budget) + 'ج').join(' · '));
       }
       return L.join('\n');
   }
@@ -327,14 +452,27 @@ class FinanceService {
       });
     }
 
-    // الديون
+    // الديون (كل عملة لوحدها) + الأمانات والمخصصات
     const book = this.debtBook();
-    const owed = Object.keys(book.owed).filter(p => book.owed[p] >= 0.5)
-      .map(p => p + ' ' + TextUtils.fmt(book.owed[p])).join(', ');
-    const due = Object.keys(book.due).filter(p => book.due[p] >= 0.5)
-      .map(p => p + ' ' + TextUtils.fmt(book.due[p])).join(', ');
+    const owed = Object.keys(book.owed)
+      .filter(p => Object.keys(book.owed[p]).some(c => book.owed[p][c] >= 0.5))
+      .map(p => p + ' ' + this.curLine(book.owed[p])).join(', ');
+    const due = Object.keys(book.due)
+      .filter(p => Object.keys(book.due[p]).some(c => book.due[p][c] >= 0.5))
+      .map(p => p + ' ' + this.curLine(book.due[p])).join(', ');
     if (owed) s += '\nHe owes: ' + owed;
     if (due) s += '\nOwed to him: ' + due;
+
+    // 🤝✋ v47: عشان الـ AI يعرف الفرق بين «استلفت منه» و«ساب عندي امانة»
+    const hb = this.holdsBook();
+    const hl = Object.keys(hb.holds)
+      .filter(p => Object.keys(hb.holds[p]).some(c => hb.holds[p][c] >= 0.5))
+      .map(p => p + ' ' + this.curLine(hb.holds[p])).join(', ');
+    const ml = Object.keys(hb.marks)
+      .filter(p => Object.keys(hb.marks[p]).some(c => hb.marks[p][c] >= 0.5))
+      .map(p => p + ' ' + this.curLine(hb.marks[p])).join(', ');
+    if (hl) s += '\nHolding for others (not his money): ' + hl;
+    if (ml) s += '\nEarmarked (his money, reserved): ' + ml;
 
     return s + '.';
   }

@@ -5,7 +5,7 @@
 > chat, thinks with Gemini, keeps its books in Google Sheets, and runs for $0/month
 > on Google Apps Script.
 
-**Bot:** @elm7fza_bot · **Stack:** Google Apps Script + Google Sheets + Gemini + Telegram Bot API + GitHub Actions · **Tests:** 96, all green · **Released versions:** 45 · **License:** MIT
+**Bot:** @elm7fza_bot · **Stack:** Google Apps Script + Google Sheets + Gemini + Telegram Bot API + GitHub Actions · **Tests:** 123, all green · **Released versions:** 47 · **License:** MIT
 
 This repo is fully documented: what the system is, how to use it, how every
 piece works, and how to build your own from zero.
@@ -28,8 +28,9 @@ piece works, and how to build your own from zero.
 | Local brain | Common phrases and simple expenses parse instantly with zero AI calls |
 | AI parsing | Gemini turns messy Egyptian Arabic into structured transactions |
 | Correction | Reply to any old message to edit it, or say «امسح» to delete it and get your money back in the totals |
-| Runway | «فلوسي لازم تكفيني لحد آخر الشهر»: live daily allowance and burn tracking |
-| Debt book | What I owe, what I'm owed, repayments that actually reduce balances |
+| Runway | «فلوسي لازم تكفيني لحد آخر الشهر»: live daily allowance and burn tracking; salary-anchored: first income after expiry opens a fresh monthly runway automatically, with a percentage spending plan (default 55/5/10/15/15, `/plan`) |
+| Debt book | What I owe, what I'm owed, repayments that actually reduce balances, every currency on its own line (EGP + USD never mixed) |
+| Holds & earmarks | «حد ساب عندي فلوس» or «خصصت للموبايل»: money in your pocket the daily allowance never touches (`/hold`, `/aside`, `/holds`) |
 | Reports | today, week, month, 3-month stats, top items, budgets, dashboard with charts |
 | Reliability | Global poll lock, ack-before-process, write-ahead retry queue (12h), dedup by update id |
 | Ops | `/doctor` self-heals triggers and menus, `/status`, `/debug`, Drive backups, CSV export |
@@ -44,7 +45,7 @@ piece works, and how to build your own from zero.
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Every file, the message lifecycle, idempotency design, data model, runway math |
 | [docs/USAGE.md](docs/USAGE.md) | The full user manual with Egyptian Arabic examples for every command |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | deploy.sh gates, the GitHub Actions pipeline, secrets, rollback |
-| [docs/TESTING.md](docs/TESTING.md) | The vm-based test harness, the 96 tests, how to add your own |
+| [docs/TESTING.md](docs/TESTING.md) | The vm-based test harness, the 123 tests, how to add your own |
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model, what is secret and where it lives, going-public checklist |
 
 ## Repository map
@@ -57,7 +58,7 @@ elm7fza_bot/
 │   ├── Migrations.js          one-time data migrations, run manually from the editor
 │   ├── AppContext.js          composition root: lazy singletons, secrets()
 │   ├── Router.js              message gateway + reply-to-edit/delete engine
-│   ├── Commands.js            the 30 Telegram commands + status/debug + manual debt entry
+│   ├── Commands.js            the 36 Telegram commands + status/debug + manual debt/hold entry
 │   ├── FinanceService.js      reports, runway math, debt book, budget warnings
 │   ├── IntentRouter.js        the local brain: quick parse, zero AI calls
 │   ├── IntelligenceService.js Gemini prompt building, extraction, corrections
@@ -76,7 +77,7 @@ elm7fza_bot/
 │   └── appsscript.json        the manifest (Africa/Cairo, V8, explicit oauth scopes)
 ├── deploy.sh                  TESTS → BUMP → COMMIT → PUSH gate script
 ├── docs/                      this documentation set
-├── tests/                     run.js harness + 9 suites (96 tests)
+├── tests/                     run.js harness + 12 suites (123 tests)
 ├── .ci/                       auth.sh, build-payload.py, push.sh, verify.sh, notify.sh
 └── .github/workflows/         deploy.yml: the 7-step pipeline (paths-filtered, least-privilege)
 ```
@@ -114,6 +115,7 @@ single responsibility.
 | v41 | Unified debt-book names (any spelling of a person = one entry), calm runway line, yearless dates, zero em dashes |
 | v42 | Repository restructure: src/ layout, single-responsibility modules (Config/Strings/Changelog, Router/Commands, App/Migrations). Zero behavior change |
 | v43 | Privacy pass: friend names live in the `PERSON_ALIASES` Script Property instead of code, all fixtures and doc examples are synthetic |
+| v47 | Holds & earmarks (`/hold`, `/aside`), per-currency debt book, salary-anchored runway that reopens itself on income, spending plan with `/plan` |
 
 ## Quick start
 

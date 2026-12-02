@@ -190,14 +190,21 @@ Dashboard:    charts, rebuilt by /dashboard
 | `loan_out` | − | −1 | lent out, owed to me |
 | `repay_in` | + | +1 | collected a loan back |
 | `loan_in_off` / `loan_out_off` | (none) | 0 | old off-book debt, tracked but excluded from cash |
+| `hold_in` / `hold_out` | (none) | 0 | v47: someone's money kept safe with me, handed back as-is (not a loan, not income) |
+| `earmark` / `earmark_out` | (none) | 0 | v47: my own money reserved for a purpose, released when done |
 
 `/debts` groups `loan_in − repay_out` per person (what I owe), `loan_out −
-repay_in` (what I'm owed), and prints the net position. Person names are
+repay_in` (what I'm owed), and prints the net position. Since v47 every
+balance is **per currency**: `owed[person][currency]`, so a 28.66 USD loan
+and an EGP loan to the same person are two separate figures, displayed side
+by side and never converted or mixed (the real bug: the USD loan used to be
+added into the EGP total). Person names are
 normalized through `PERSON_MAP` (generic family vocabulary in Config.js)
 plus `PERSON_ALIASES` (your real friends' names, a Script Property JSON
 merged at runtime) plus a known-people line injected into every AI prompt,
 so «حسن», «Hassan» and «HASSAN» are one person (v41, v43). No real name
-ships in the repository.
+ships in the repository. Holds and earmarks never enter the debt book:
+`holdsBook()` keeps them in their own per-currency ledger (`/holds`).
 
 ### Runway math
 
@@ -206,12 +213,32 @@ after every save) and today's date:
 
 ```
 spentSince = sum of cash-negative kinds since Start
-remaining  = Amount − spentSince
+reserved   = max(0, hold_in − hold_out) + max(0, earmark − earmark_out)   ← EGP only (v47)
+remaining  = inSince − spentSince − reserved
 daysLeft   = max(End − today, 0)
 allowed    = remaining / max(daysLeft, 1)      ← "سماح يومي"
 burn       = today's spending
 icon       = 🟢 if burn ≤ allowed else 🔴
 ```
+
+Since v47 a runway whose `End` has passed is **not active** anymore
+(`RunwayRepository._rowActive` filters it), so the daily digest says
+«⏳ العداد القديم خلص؛ أول ما ينزل دخل أو مرتب هيتفتح لوحده» instead of
+dividing stale money by zero days.
+
+Auto-open (v47): every `income` save passes through
+`maybeOpenFromIncome()`. No active runway → a fresh one-month runway opens
+from the income date to the same day next month (`DateUtils.addMonthsIso`,
+month-end clamped: 01-31 + 1 month = 02-28), with the income as its anchor,
+plus a banner and the spending plan. Active runway → the income simply
+tops the window up (existing behavior).
+
+Spending plan (v47): `CONFIG.RUNWAY_PLAN` splits the runway income over five
+buckets (أساسيات / صحة / مواصلات / شخصي / خروجات, default 55/5/10/15/15,
+overridable via the `RUNWAY_PLAN` Script Property set by `/plan`).
+`runwayPlanStatus()` maps each expense category to its bucket and tracks
+budget vs spent; `/runway` prints the full table, the digest only warns on
+over-plan buckets.
 
 After every save/edit/delete you get one calm line:
 

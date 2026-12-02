@@ -58,7 +58,7 @@ test('الدفتر: سداد 500 بيرجّع الرصيد الصح (2,000) وم
   repo._memo = null;
 
   const book = AppContext.finance().debtBook();
-  expect(book.owed['Hassan']).toBe(2000);                    // ✅ 2500 - 500
+  expect(book.owed['Hassan'].EGP).toBe(2000);                // ✅ 2500 - 500
   expect(Object.keys(book.owed).indexOf('حسن')).toBe(-1);    // مفيش «حسن» منفصل
   expect(Object.keys(book.owed).indexOf('Hassan')).not.toBe(-1);
 });
@@ -100,12 +100,12 @@ test('مسح السداد بالريبلاي بعد التوحيد: رصيد ح�
                                        category: 'حسن', note: 'سداد', messageId: 9431 })] });
   expect(repo.findByMessageId(9431)[0].tx.category).toBe('Hassan');
 
-  const before = AppContext.finance().debtBook().owed['Hassan'];
+  const before = AppContext.finance().debtBook().owed['Hassan'].EGP;
 
   // ريبلاي «امسح» على رسالة السداد → الفلوس ترجع
   d.handleEditReply({ chat: { id: 'test' }, message_id: 9432,
     reply_to_message: { message_id: 9431 }, text: 'امسح' });
 
   expect(repo.findByMessageId(9431).length).toBe(0);
-  expect(AppContext.finance().debtBook().owed['Hassan']).toBe(before + 500);
+  expect(AppContext.finance().debtBook().owed['Hassan'].EGP).toBe(before + 500);
 });

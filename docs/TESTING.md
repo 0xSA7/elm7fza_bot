@@ -1,4 +1,4 @@
-# TESTING · 96 tests against a fake Apps Script
+# TESTING · 123 tests against a fake Apps Script
 
 ## The problem
 
@@ -47,7 +47,7 @@ A tiny in-context framework (`test()`, `expect()` with `toBe/toEqual/toContain/
 toBeTruthy/not`) runs the suites and exits 1 on any failure. That exit code is
 the deploy gate, locally (`deploy.sh` Gate 1) and in CI (workflow stage 2).
 
-## What the 96 tests cover
+## What the 123 tests cover
 
 | Suite | Focus |
 | --- | --- |
@@ -59,6 +59,9 @@ the deploy gate, locally (`deploy.sh` Gate 1) and in CI (workflow stage 2).
 | `test-config.js` | version parsing, i18n templates, `shortDate`, and the **repo-wide guards** |
 | `test-dedup.js` | update_id dedup, mark-after-success semantics |
 | `test-watcher.js` | the deploy Watcher: bad token, docs-only push ignored, `src/` push schedules a one-shot check, check outcomes (success silent, no run → fallback deploy, failed-after-tests → fallback, red tests → alert only, still running → recheck), heartbeat (in sync, silent record, alert once, bootstrap), status text |
+| `test-holds.js` | v47 holds & earmarks: kinds exist with zero cash, person unification on hold rows, per-currency `holdsBook` netting, never in the debt book, EGP reserves subtract from the runway (USD doesn't), manual commands `/hold` `/unhold` `/aside` `/unaside` with dedup, AI prompt carries the new kinds |
+| `test-currency.js` | v47 multi-currency debts: EGP and USD are separate fields for the same person, USD repayment nets only USD, report shows both currencies side by side, per-currency net lines, decimal-aware `fmt` (28.66 stays 28.66) |
+| `test-runway2.js` | v47 salary runway & plan: expired runways are not active (no divide-by-zero digests), auto-open from income with month clamping, income inside a live runway tops it up, save banner with the plan, bucket budgets and spend mapping, over-plan warnings, `/plan` set/reject/reset |
 | `test-queue`/others | save guarantees, notification behavior |
 
 ### The guard tests (the ones that keep past mistakes dead)

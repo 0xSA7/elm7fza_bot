@@ -27,16 +27,29 @@ function registerCommands(registry) {
       const parts = String(a || '').trim().split(/\s+/).filter(String);
       const lang = d.lang.get();
       if (!parts.length) {
-        // 📊 تقرير كامل: القبض والصرف والباقي، والعمود بيتصلح لوحده
+        // 📊 تقرير كامل: القبض والصرف والباقي + المحجوز + خطة الصرف، والعمود بيتصلح لوحده
         try { d.runway.refreshAmount(d.txRepo); } catch (e) {}
         const st = d.finance.runwayStatus();
         if (!st) return send(d, m, I18n.t('runwayNone', lang), HTML);
-        return send(d, m, I18n.t('runwayReport', lang, {
+        let text = I18n.t('runwayReport', lang, {
           start: DateUtils.shortDate(st.start), end: DateUtils.shortDate(st.end),
           in: TextUtils.fmt(st.inSince), out: TextUtils.fmt(st.spentSince),
           left: TextUtils.fmt(st.remaining), daily: TextUtils.fmt(st.allowed),
           n: st.daysLeft, icon: st.icon
-        }), HTML);
+        });
+        // ✋ v47: المحجوز (أمانات ومخصصات) سطر لوحده
+        if (st.reserved >= 0.5)
+          text += '\n' + I18n.t('runwayHold', lang, { v: TextUtils.fmt(st.reserved) });
+        // 📋 v47: خطة الصرف كاملة تحت التقرير
+        const plan = d.finance.runwayPlanStatus();
+        if (plan) {
+          text += '\n\n' + I18n.t('planTitle', lang, { in: TextUtils.fmt(plan.income) });
+          plan.buckets.forEach(b => {
+            text += '\n' + I18n.t('planBucket', lang, { label: b.label, pct: b.pct,
+              budget: TextUtils.fmt(b.budget), spent: TextUtils.fmt(b.spent) }) + (b.over ? ' 🚨' : '');
+          });
+        }
+        return send(d, m, text, HTML);
       }
       if (['off', 'cancel', 'الغاء', 'إلغاء', 'وقف'].indexOf(parts[0].toLowerCase()) !== -1) {
         d.runway.closeAll();
@@ -111,7 +124,14 @@ function registerCommands(registry) {
     .register('repaid',      (d, m, a) => recordDebt(d, m, a, 'repay_out'))
     .register('collected',   (d, m, a) => recordDebt(d, m, a, 'repay_in'))
     .register('lentold',     (d, m, a) => recordDebt(d, m, a, 'loan_out_off'))
-    .register('borrowedold', (d, m, a) => recordDebt(d, m, a, 'loan_in_off'));
+    .register('borrowedold', (d, m, a) => recordDebt(d, m, a, 'loan_in_off'))
+    // 🤝✋ v47: الأمانات والمخصصات · نفس محرك الإدخال اليدوي الدقيق
+    .register('hold',        (d, m, a) => recordDebt(d, m, a, 'hold_in'))
+    .register('unhold',      (d, m, a) => recordDebt(d, m, a, 'hold_out'))
+    .register('aside',       (d, m, a) => recordDebt(d, m, a, 'earmark'))
+    .register('unaside',     (d, m, a) => recordDebt(d, m, a, 'earmark_out'))
+    .register('holds',       (d, m) => send(d, m, d.finance.holdsReport(), HTML))
+    .register('plan',        (d, m, a) => planCommand(d, m, a));
 }
 
 function statusReport(d) {
@@ -152,17 +172,19 @@ function debugReport(d) {
   return text;
 }
 
-// ═══ أوامر الديون اليدوية ═══
+// ═══ أوامر الديون والأمانات اليدوية ═══
 const DEBT_CMDS = {
   loan_out: 'lent', loan_in: 'borrowed', repay_out: 'repaid', repay_in: 'collected',
-  loan_out_off: 'lentold', loan_in_off: 'borrowedold'
+  loan_out_off: 'lentold', loan_in_off: 'borrowedold',
+  hold_in: 'hold', hold_out: 'unhold', earmark: 'aside', earmark_out: 'unaside'
 };
 
 function recordDebt(d, m, args, kind) {
   const entry = parseDebtEntry(args);
   if (!entry) {
+    const usageKey = (kind === 'earmark' || kind === 'earmark_out') ? 'asideCmdUsage' : 'debtCmdUsage';
     d.telegram.send(m.chat.id,
-      I18n.t('debtCmdUsage', d.lang.get(), { cmd: '/' + DEBT_CMDS[kind] }),
+      I18n.t(usageKey, d.lang.get(), { cmd: '/' + DEBT_CMDS[kind] }),
       { parse_mode: 'HTML' });
     return;
   }
@@ -179,6 +201,38 @@ function recordDebt(d, m, args, kind) {
   d.backup.markDirty();
   d.log.info('DEBT_CMD', kind + ' | ' + entry.name + '=' + entry.amount + ' | ' + entry.date,
              { updateId: m.message_id, lang: d.lang.get() });
+}
+
+// 📋 v47: خطة الصرف · عرض حي، أو تعديل النسب: /plan 55 5 10 15 15
+function planCommand(d, m, args) {
+  const lang = d.lang.get();
+  const parts = String(args || '').trim().split(/\s+/).filter(String);
+  const n = (CONFIG.RUNWAY_PLAN || []).length;
+
+  if (!parts.length) {
+    const plan = d.finance.runwayPlanStatus();
+    if (!plan) return d.telegram.send(m.chat.id, I18n.t('planNoRunway', lang), { parse_mode: 'HTML' });
+    let text = I18n.t('planTitle', lang, { in: TextUtils.fmt(plan.income) }) + '\n';
+    plan.buckets.forEach(b => {
+      text += I18n.t('planBucket', lang, { label: b.label, pct: b.pct,
+        budget: TextUtils.fmt(b.budget), spent: TextUtils.fmt(b.spent) }) + (b.over ? ' 🚨' : '') + '\n';
+    });
+    text += '\n' + I18n.t('planHint', lang);
+    return d.telegram.send(m.chat.id, text, { parse_mode: 'HTML' });
+  }
+
+  if (['reset', 'افتراضي', 'default'].indexOf(parts[0].toLowerCase()) !== -1) {
+    try { PropertiesService.getScriptProperties().deleteProperty('RUNWAY_PLAN'); } catch (e) {}
+    return d.telegram.send(m.chat.id, I18n.t('planReset', lang));
+  }
+
+  const nums = parts.map(Number);
+  if (nums.length !== n || nums.some(v => !isFinite(v) || v <= 0) ||
+      Math.abs(nums.reduce((s, v) => s + v, 0) - 100) > 0.01)
+    return d.telegram.send(m.chat.id, I18n.t('planBad', lang, { n: n }));
+
+  PropertiesService.getScriptProperties().setProperty('RUNWAY_PLAN', JSON.stringify(nums));
+  d.telegram.send(m.chat.id, I18n.t('planSet', lang, { pcts: nums.join(' ') }));
 }
 
 function parseDebtEntry(args) {

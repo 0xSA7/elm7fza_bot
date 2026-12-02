@@ -75,12 +75,27 @@ const DateUtils = {
   shortDate(s) {
     const m = String(s || '').match(/\d{4}-(\d{1,2})-(\d{1,2})/);
     return m ? ('0' + m[1]).slice(-2) + '-' + ('0' + m[2]).slice(-2) : String(s || '');
+  },
+  // 🛫 v47: نفس اليوم بعد n شهر (مع تثبيت آخر يوم لو الشهر أقصر: 01-31 + شهر = 02-28)
+  addMonthsIso(s, n) {
+    const m = String(s || '').match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (!m) return this.today();
+    const t = new Date(Number(m[1]), Number(m[2]) - 1 + (n || 0), 1);
+    const lastDay = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate();
+    t.setDate(Math.min(Number(m[3]), lastDay));
+    return Utilities.formatDate(t, this.tz, 'yyyy-MM-dd');
   }
 };
 
 const TextUtils = {
   
-  fmt(n) { return Math.round(Number(n) || 0).toLocaleString('en-US'); },
+  // 💱 v47: الكسور بتظهر فعلًا (28.66 USD)، والأعداد تفضل زي ما هي (1,500)
+  fmt(n) {
+    const v = Number(n) || 0;
+    return Math.round(v) === v
+      ? Math.round(v).toLocaleString('en-US')
+      : v.toLocaleString('en-US', { maximumFractionDigits: 2 });
+  },
   esc(s) {
     return String(s == null ? '' : s)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
