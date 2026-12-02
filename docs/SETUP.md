@@ -128,24 +128,27 @@ cd elm7fza_bot
 node tests/run.js
 ```
 
-Expected: `123 passed | 0 failed`. If you changed nothing and something is red,
+Expected: `125 passed | 0 failed`. If you changed nothing and something is red,
 stop and fix before deploying: the deploy pipeline hard-stops on red tests.
 
 ## Part F · GitHub + CI deployment
 
 1. Create a **private** GitHub repo and push the code.
-2. Repo **Settings → Secrets and variables → Actions**, add three secrets:
+2. Repo **Settings → Secrets and variables → Actions**, add one secret:
 
    | Secret | Value |
    | --- | --- |
    | `CLASPRC_JSON` | the full JSON of `~/.clasprc.json` (clasp credentials, this is the deploy key) |
-   | `BOT_TOKEN` | same token as the Script Property |
-   | `MY_CHAT_ID` | your chat id |
 
-3. Push to `main`. The workflow (`.github/workflows/deploy.yml`) runs: tests →
-   auth → build payload → push to Google → verify byte-for-byte → Telegram report
-   (always, and it confirms the bot is alive). You should get a “✅ Deploy ناجح”
-   message on Telegram within a couple of minutes. Docs-only pushes do not
+   Since v47 the Telegram report is sent by the Watcher on GAS, so `BOT_TOKEN`
+   and `MY_CHAT_ID` are no longer GitHub secrets — they live only as Script
+   Properties (Part C).
+
+3. Push to `main`. The workflow (`.github/workflows/deploy.yml`) runs 6 steps:
+   tests → auth → build payload → push to Google → verify byte-for-byte. A
+   green run means Google received the exact code; the “✅ Deploy ناجح” message
+   on Telegram comes ~20 minutes later from the Watcher (Part G) — so the
+   Watcher must be active for reports to arrive. Docs-only pushes do not
    trigger a run: the workflow has a `paths` filter.
 
 From now on the loop is: edit code → `./deploy.sh "what changed"` → wait for
@@ -168,7 +171,7 @@ later:
 
 | What happened on GitHub | What the Watcher does |
 | --- | --- |
-| Actions run succeeded | nothing, records the sha silently |
+| Actions run succeeded | Telegram success report (version, commit, file count, getMe bot health), then records the sha |
 | No run at all (workflow disabled, GitHub hiccup) | deploy from GAS: snapshot current code to Drive, download `src/` at that sha, push, verify byte-for-byte, report |
 | Run failed after tests passed (auth, push, verify) | same fallback deploy |
 | Tests themselves failed | alert only, never deploys (same rule as CI) |

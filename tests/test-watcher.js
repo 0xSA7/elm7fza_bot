@@ -6,9 +6,13 @@
 
   // الحالة معمولة من التحميل (مش جوه reset) عشان الـ mock يفضل آمن لأي تيست يشتغل قبلنا
   var S = { calls: [], runs: [], jobs: [], head: 'HEAD1', tl: [], trig: [], lastAfter: 0,
+            botAlive: true, commitMsg: 'v47: report from watcher',
+            configRaw: 'var CONFIG = { VERSION: 47 }',
             google: { files: [{ name: 'App', type: 'SERVER_JS', source: 'old' }] } };
   function reset() {
     S.calls = []; S.runs = []; S.jobs = []; S.head = 'HEAD1'; S.tl = []; S.trig = []; S.lastAfter = 0;
+    S.botAlive = true; S.commitMsg = 'v47: report from watcher';
+    S.configRaw = 'var CONFIG = { VERSION: 47 }';
     S.google = { files: [{ name: 'App', type: 'SERVER_JS', source: 'old' }] };
     ['ghd_pending_sha', 'ghd_pending_at', 'ghd_deployed_sha', 'ghd_alerted_sha'].forEach(function (k) {
       PropertiesService.getScriptProperties().deleteProperty(k);
@@ -26,9 +30,15 @@
     opts = opts || {};
     S.calls.push({ url: url, method: opts.method || 'GET', payload: opts.payload || null });
     if (url.indexOf('api.telegram.org') !== -1) {
+      // getMe بتاع تقرير النجاح: مش رسالة، فمش بيتسجل في S.tl
+      if (url.indexOf('/getMe') !== -1)
+        return resp(200, S.botAlive ? '{"ok":true,"result":{"username":"testbot"}}' : '{"ok":false,"error_code":401}');
       try { S.tl.push(JSON.parse(opts.payload).text); } catch (e) { S.tl.push('?'); }
       return resp(200, '{"ok":true}');
     }
+    if (url.indexOf('/commits/') !== -1)
+      return resp(200, JSON.stringify({ commit: { message: (S.commitMsg || '') + '\n\nbody' } }));
+    if (url.indexOf('/contents/src/Config.js') !== -1) return resp(200, S.configRaw);
     if (url.indexOf('/branches/main') !== -1) return resp(200, JSON.stringify({ commit: { sha: S.head } }));
     if (url.indexOf('/actions/runs?') !== -1) return resp(200, JSON.stringify({ workflow_runs: S.runs }));
     if (url.indexOf('/jobs') !== -1) return resp(200, JSON.stringify({ jobs: [{ steps: S.jobs }] }));
@@ -113,13 +123,38 @@
     expect(W.touchesWatchPaths({ commits: [{ modified: ['docs/A.md'] }] })).toBe(false);
   });
 
-  test('GHD: الفحص → Actions نجح → يسكت ويسجل الـ sha من غير deploy', function () {
+  test('GHD: الفحص → Actions نجح → تقرير تليجرام من هنا ويسجل الـ sha من غير deploy', function () {
     reset(); setPending('S4'); S.runs = [RUN_OK];
-    expect(W.check()).toBe('actions deployed it, silent');
+    expect(W.check()).toBe('actions deployed it, reported');
     expect(prop(P.DEPLOYED)).toBe('S4');
     expect(prop(P.PENDING)).toBeNull();
     expect(puts()).toBe(0);
-    expect(S.tl.length).toBe(0);
+    expect(S.tl.length).toBe(1);
+    var rep = S.tl[0];
+    expect(rep.indexOf('✅ Deploy ناجح') !== -1).toBe(true);
+    expect(rep.indexOf('Version 47') !== -1).toBe(true);
+    expect(rep.indexOf('@testbot') !== -1).toBe(true);
+    expect(rep.indexOf('v47: report from watcher') !== -1).toBe(true);
+    expect(rep.indexOf('1 ملف وصلوا') !== -1).toBe(true);
+  });
+
+  test('GHD: الفحص → Actions نجح بس getMe فشل → تقرير أصفر والـ deploy بيتسجل عادي', function () {
+    reset(); setPending('S9'); S.runs = [RUN_OK]; S.botAlive = false;
+    expect(W.check()).toBe('actions deployed it, reported');
+    expect(prop(P.DEPLOYED)).toBe('S9');
+    expect(puts()).toBe(0);
+    expect(S.tl.length).toBe(1);
+    expect(S.tl[0].indexOf('🟡 الكود وصل جوجل') !== -1).toBe(true);
+    expect(S.tl[0].indexOf('getMe فشل') !== -1).toBe(true);
+  });
+
+  test('GHD: تقرير النجاح بيتسامح لو GitHub رجّعت بيانات ناقصة (الرسالة بتوصل على أي حال)', function () {
+    reset(); setPending('S10'); S.runs = [RUN_OK];
+    S.commitMsg = null; S.configRaw = 'no version here';
+    expect(W.check()).toBe('actions deployed it, reported');
+    expect(S.tl[0].indexOf('Version ?') !== -1).toBe(true);
+    expect(S.tl[0].indexOf('N/A') !== -1).toBe(true);
+    expect(prop(P.DEPLOYED)).toBe('S10');
   });
 
   test('GHD: الفحص → مفيش run والوقت خلص → deploy احتياطي من GAS', function () {
@@ -168,12 +203,13 @@
     expect(S.tl.length).toBe(0);
   });
 
-  test('GHD: heartbeat → HEAD جديد والـ Actions نجح → يسجل في سكوت', function () {
+  test('GHD: heartbeat → HEAD جديد والـ Actions نجح → تقرير وتسجيل (لو الويبهوك فات الفحص العادي)', function () {
     reset(); PropertiesService.getScriptProperties().setProperty(P.DEPLOYED, 'OLD');
     S.head = 'H2'; S.runs = [RUN_OK];
-    expect(W.heartbeat()).toBe('actions deployed, recorded silently');
+    expect(W.heartbeat()).toBe('actions deployed, reported');
     expect(prop(P.DEPLOYED)).toBe('H2');
-    expect(S.tl.length).toBe(0);
+    expect(S.tl.length).toBe(1);
+    expect(S.tl[0].indexOf('✅ Deploy ناجح') !== -1).toBe(true);
   });
 
   test('GHD: heartbeat → HEAD جديد ومفيش run → تنبيه مرة واحدة بس لكل commit', function () {

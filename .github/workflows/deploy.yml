@@ -1,9 +1,10 @@
-name: Deploy to Google + Telegram report
+name: Deploy to Google
 
 on:
   push:
     branches: [main]
     # الـ deploy بيحصل بس لما الكود الفعّال يتغير: docs والـ README مش بيهدرّوا تشغيلة
+    # التقرير على تليجرام مش هنا: الـ Watcher على GAS بيبعته (src/GitHubWatcher.js → reportSuccess)
     paths:
       - 'src/**'
       - 'tests/**'
@@ -52,15 +53,7 @@ jobs:
       - name: Push to Google (direct API)
         run: .ci/push.sh
 
-      # ── المرحلة 4: التحقق ──
+      # ── المرحلة 4: التحقق ── آخر خطوة هنا: الـ run نجاحه = الكود وصل جوجل مطابق
+      # التقرير والفشل/الإلغاء بيتتابعوا من الـ Watcher على GAS بعد 20 دقيقة
       - name: Verify Google received exact code
         run: .ci/verify.sh
-
-      # ── المرحلة 5: التقرير (دائماً: نجاح أو فشل أو إلغاء) ──
-      # اسم البوت + رسالة الكوميت + رقم النسخة بيتجابوا جوه السكريبت
-      - name: Report on Telegram (always)
-        if: always()
-        env:
-          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-          MY_CHAT_ID: ${{ secrets.MY_CHAT_ID }}
-        run: .ci/notify.sh "${{ job.status }}"

@@ -24,9 +24,8 @@ flowchart TB
         payload["4. build-payload.py<br/>20 JS files from src and manifest"]
         upload["5. .ci/push.sh<br/>replace Apps Script content"]
         verify["6. .ci/verify.sh<br/>byte-compare every file"]
-        health["7. getMe and notify<br/>health check and Telegram report"]
 
-        checkout --> tests --> auth --> payload --> upload --> verify --> health
+        checkout --> tests --> auth --> payload --> upload --> verify
     end
 
     push --> checkout
@@ -34,6 +33,18 @@ flowchart TB
 
 The workflow uses `concurrency: deploy` without cancel-in-progress, so two
 pushes queue up instead of racing each other to Google.
+
+## The Telegram report comes from the Watcher, not from Actions
+
+Since v47 the pipeline has no report step: Actions runs 6 steps and its green
+result means *Google received the code byte-for-byte*. The reporting brain
+lives on GAS (`src/GitHubWatcher.js`): about 20 minutes after a push that
+touches `src/`, the Watcher checks the run and sends to Telegram the same
+report the old `notify.sh` step used to send — success with version, commit,
+file count and a `getMe` bot health check, a yellow warning if the bot is
+dead (the run stays green: the code did arrive), the orange fallback report
+on failure, and the red alert when the tests themselves are red. One place
+sends, one place decides, and the deploy minutes on GitHub stay minimal.
 
 ## Why full replacement + verify
 
@@ -148,7 +159,9 @@ repo with a follow-up commit.
 
 ## Monitoring after deploy
 
-- The Telegram report (every deploy, success or failure).
+- The Telegram report from the Watcher (every deploy: success or fallback or
+  alert — success arrives ~20 minutes after the push, when the Watcher checks
+  the run).
 - `/status` from the bot: version, poll offset, queue depth.
 - `/doctor`: re-checks triggers, the command menu, the prompt, and heals what
   it can (v37's self-heal: menus and triggers drift when Apps Script projects

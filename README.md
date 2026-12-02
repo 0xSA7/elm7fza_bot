@@ -5,7 +5,7 @@
 > chat, thinks with Gemini, keeps its books in Google Sheets, and runs for $0/month
 > on Google Apps Script.
 
-**Bot:** @elm7fza_bot · **Stack:** Google Apps Script + Google Sheets + Gemini + Telegram Bot API + GitHub Actions · **Tests:** 123, all green · **Released versions:** 47 · **License:** MIT
+**Bot:** @elm7fza_bot · **Stack:** Google Apps Script + Google Sheets + Gemini + Telegram Bot API + GitHub Actions · **Tests:** 125, all green · **Released versions:** 47 · **License:** MIT
 
 This repo is fully documented: what the system is, how to use it, how every
 piece works, and how to build your own from zero.
@@ -45,7 +45,7 @@ piece works, and how to build your own from zero.
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Every file, the message lifecycle, idempotency design, data model, runway math |
 | [docs/USAGE.md](docs/USAGE.md) | The full user manual with Egyptian Arabic examples for every command |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | deploy.sh gates, the GitHub Actions pipeline, secrets, rollback |
-| [docs/TESTING.md](docs/TESTING.md) | The vm-based test harness, the 123 tests, how to add your own |
+| [docs/TESTING.md](docs/TESTING.md) | The vm-based test harness, the 125 tests, how to add your own |
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model, what is secret and where it lives, going-public checklist |
 
 ## Repository map
@@ -77,9 +77,10 @@ elm7fza_bot/
 │   └── appsscript.json        the manifest (Africa/Cairo, V8, explicit oauth scopes)
 ├── deploy.sh                  TESTS → BUMP → COMMIT → PUSH gate script
 ├── docs/                      this documentation set
-├── tests/                     run.js harness + 12 suites (123 tests)
-├── .ci/                       auth.sh, build-payload.py, push.sh, verify.sh, notify.sh
-└── .github/workflows/         deploy.yml: the 7-step pipeline (paths-filtered, least-privilege)
+├── tests/                     run.js harness + 11 suites (125 tests)
+├── .ci/                       auth.sh, build-payload.py, push.sh, verify.sh
+└── .github/workflows/         deploy.yml: the 6-step pipeline (paths-filtered, least-privilege;
+                              the Telegram report lives in the Watcher, src/GitHubWatcher.js)
 ```
 
 The layout note: GAS itself has no folders, so CI sends each file to Google by

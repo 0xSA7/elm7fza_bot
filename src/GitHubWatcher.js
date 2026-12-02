@@ -5,7 +5,7 @@
 //   1) doPost يستلم الـ push: لو مفيش src/ في التغيير بيعدّي في سكوت.
 //      لو فيه src/ بيسجّل الـ sha ويحجز فحص واحد بعد 20 دقيقة (تريجر one-shot بيمسح نفسه)
 //   2) الفحص بيسأل GitHub: الـ run بتاع الـ sha ده عمل إيه؟
-//        نجح                                        → يسكت ويحدّث آخر sha مندبلوي
+//        نجح                                        → تقرير تليجرام من هنا (التقرير انتقل من Actions v47) ويسجّل آخر sha مندبلوي
 //        فشل بعد ما التيستز عدّت (auth/push/verify) → deploy احتياطي من هنا
 //        مفيش run خالص (workflow تعطل أو GitHub وقع)  → deploy احتياطي من هنا
 //        التيستز نفسها فشلت                        → إنذار بس، مفيش deploy (نفس قاعدة الـ Actions)
@@ -123,8 +123,9 @@ const GitHubWatcher = {
       return this.fallbackDeploy(sha, 'الـ run فضل ' + run.status + ' أكتر من ' + cfg.MAX_WAIT_MIN + ' دقيقة');
     }
     if (run.conclusion === 'success') {
+      this.reportSuccess(run, sha);
       this.markDeployed(sha);
-      return 'actions deployed it, silent';
+      return 'actions deployed it, reported';
     }
     if (run.conclusion === 'cancelled') {
       this.alert('⚠️ Deploy ' + this.short(sha) + ' اتلغى في Actions.\n' + this.runLink(run) + '\nمفيش deploy مني، راجع بنفسك.');
@@ -151,7 +152,7 @@ const GitHubWatcher = {
     if (head === deployed) return 'in sync';
     const run = this.getRunForSha(head);
     if (run && run.status !== 'completed') return 'run still ' + run.status;
-    if (run && run.conclusion === 'success') { this.markDeployed(head); return 'actions deployed, recorded silently'; }
+    if (run && run.conclusion === 'success') { this.reportSuccess(run, head); this.markDeployed(head); return 'actions deployed, reported'; }
     if (p.getProperty(GHD_P.ALERTED) === head) return 'already alerted for ' + this.short(head);
     if (cfg.AUTO_DEPLOY_ON_HEARTBEAT && (!run || this.testsStepPassed(run.id))) {
       p.setProperty(GHD_P.PENDING, head);
@@ -230,6 +231,64 @@ const GitHubWatcher = {
     return false;
   },
   runLink: function (run) { return '🔗 ' + (run && run.html_url ? run.html_url : 'Actions'); },
+
+  // ── تقرير النجاح (v47: انتقل من خطوة .ci/notify.sh في Actions إلى هنا) ──
+  // بيجيب بنفسه: رسالة الكوميت + رقم النسخة من Config.js عند الـ sha + عدد ملفات src/ + getMe
+  // أفضل جهد: أي فشل في التجميع أو الإرسال مبيمنعش تسجيل الـ deploy
+  // (النجاح متأكد أصلاً من verify بتاع Actions، والتقرير بس رفاهية فوقه)
+  reportSuccess: function (run, sha) {
+    try {
+      const info = this.collectReportInfo(sha);
+      const bot = this.botHealth();
+      let text;
+      if (bot.alive) {
+        text = '✅ Deploy ناجح · Version ' + info.version +
+          '\n\n📦 ' + this.short(sha) + ' · ' + info.msg +
+          '\n☁️ Google Apps Script: ' + info.files + ' ملف وصلوا ومطابقين 100%' +
+          '\n🤖 البوت @' + bot.name + ': حي وشغال' +
+          '\n' + this.runLink(run);
+      } else {
+        // في Actions كان ده بيحوّل الـ run نفسها لحمرا؛ هنا الـ run بتفضل خضرا
+        // (الكود وصل فعلاً) والمشكلة بتتعرض في التقرير بس
+        text = '🟡 الكود وصل جوجل بس البوت مش بيرد!\n\n📦 ' + this.short(sha) + ' · ' + info.msg +
+          ' · Version ' + info.version +
+          '\n🤖 getMe فشل: راجع BOT_TOKEN أو الشبكة' +
+          '\n' + this.runLink(run);
+      }
+      this.alert(text);
+    } catch (e) { Logger.log('GHD: report failed (deploy recorded anyway): ' + e); }
+  },
+  collectReportInfo: function (sha) {
+    const out = { msg: 'N/A', version: '?', files: '?' };
+    const c = this.gh('GET', '/commits/' + encodeURIComponent(sha));
+    if (c.status === 200 && c.data && c.data.commit && c.data.commit.message) {
+      const first = String(c.data.commit.message).split('\n')[0].trim();
+      if (first) out.msg = first;
+    }
+    const conf = this.gh('GET', '/contents/src/Config.js?ref=' + encodeURIComponent(sha),
+      { raw: true, headers: { 'Accept': 'application/vnd.github.raw' } });
+    if (conf.status === 200 && conf.data) {
+      const m = String(conf.data).match(/VERSION:\s*(\d+)/);
+      if (m) out.version = m[1];
+    }
+    const list = this.gh('GET', '/contents/src?ref=' + encodeURIComponent(sha));
+    if (list.status === 200 && Array.isArray(list.data)) {
+      out.files = list.data.filter(function (e) {
+        return e && e.type === 'file' && (/\.js$/.test(e.name) || e.name === 'appsscript.json');
+      }).length;
+    }
+    return out;
+  },
+  botHealth: function () {
+    try {
+      const token = this.props().getProperty('BOT_TOKEN') || '';
+      if (!token) return { alive: false, name: '?' };
+      const r = UrlFetchApp.fetch('https://api.telegram.org/bot' + token + '/getMe', { muteHttpExceptions: true });
+      const d = this._json(r.getContentText());
+      if (d && d.ok && d.result && d.result.username) return { alive: true, name: d.result.username };
+      return { alive: false, name: '?' };
+    } catch (e) { return { alive: false, name: '?' }; }
+  },
   fetchSrcSnapshot: function (sha) {
     const cfg = this.cfg();
     const list = this.gh('GET', '/contents/' + cfg.WATCH_PATHS[0].replace(/\/$/, '') + '?ref=' + encodeURIComponent(sha));
