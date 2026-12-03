@@ -57,7 +57,10 @@ function clearLog() { AppContext.logRepo().clear(); Logger.log('Log cleared ✅'
 function dailySync() {
   const n = AppContext.backup().syncTransactions();
   const clean = AppContext.backup().cleanup();
-  AppContext.logRepo().info('BACKUP', 'daily sync: ' + n + ' tx | cleanup: ' + clean.removed + ' files');
+  // 📸 v48: نسخة Drive كاملة لملف الشيت كله (كل التبويبات) مرة كل يوم
+  const snap = AppContext.backup().maybeDailySnapshot();
+  AppContext.logRepo().info('BACKUP', 'daily sync: ' + n + ' tx | cleanup: ' + clean.removed +
+    ' files' + (snap ? ' | snapshot: ' + snap.name : ''));
 }
 
 function dailySummary() {
@@ -175,6 +178,15 @@ function doctor() {
     if (!CONFIG.RUNWAY_PLAN || !CONFIG.RUNWAY_PLAN.length)
       throw new Error('بلوك RUNWAY_PLAN ناقص، شغّل آخر نسخة من الكود');
     AppContext.finance().runwayPlanStatus();
+  });
+  check('دورة المرتب والاستيراد: أوامر v48 + النسخ الكاملة', function () {
+    // 💼 v48: /salary و /cycle و /import + الباكاب الكامل لكل التبويبات
+    const map = AppContext.commands().map;
+    if (typeof map.salary !== 'function' || typeof map.cycle !== 'function' ||
+        typeof map.import !== 'function' ||
+        typeof AppContext.backup().snapshotSpreadsheet !== 'function' ||
+        typeof parseCsvTransactions !== 'function')
+      throw new Error('ميزات v48 ناقصة، شغّل آخر نسخة من الكود');
   });
   check('تليجرام: إرسال رسالة', function () {
     AppContext.telegram().api('sendMessage', { chat_id: AppContext.secrets().chatId, text: '🔧 Doctor: send test' });

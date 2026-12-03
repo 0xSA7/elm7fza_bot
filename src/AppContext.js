@@ -33,7 +33,7 @@ const AppContext = {
     }
     return this._cache.backup;
   },
-  dashboard() { return this._cache.dash || (this._cache.dash = new DashboardService(this.categoryRepo(), this.txRepo())); },
+  dashboard() { return this._cache.dash || (this._cache.dash = new DashboardService(this.categoryRepo(), this.txRepo(), this.runwayRepo())); },
   brain()     { return this._cache.brain || (this._cache.brain = new IntentRouter(this.lang(), this.finance())); },
 
   finance() {

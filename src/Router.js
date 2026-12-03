@@ -48,9 +48,10 @@ class UpdateDispatcher {
     const button = this.deps.buttons.match(msg.text);
     const kind = (msg.text && msg.text[0] === '/') ? 'command'
                 : button ? 'button' : msg.text ? 'text'
-                : msg.voice ? 'voice' : msg.photo ? 'photo' : 'other';
+                : msg.voice ? 'voice' : msg.photo ? 'photo'
+                : msg.document ? 'document' : 'other';
 
-    if (kind === 'text' || kind === 'voice' || kind === 'photo') {
+    if (kind === 'text' || kind === 'voice' || kind === 'photo' || kind === 'document') {
       this.deps.lang.set(this.deps.lang.detect(msg.text || msg.caption || ''));
     }
     const lang = this.deps.lang.get();
@@ -61,30 +62,39 @@ class UpdateDispatcher {
 
     if (button) return this.deps.commands.run(button, this.deps, msg, '');
 
-    if (msg.text && msg.text[0] === '/') {
-      const parts = msg.text.split(' ');
-      const cmd = parts[0].split('@')[0].replace('/', '').toLowerCase();
-      return this.deps.commands.run(cmd, this.deps, msg, parts.slice(1).join(' '));
-    }
+    if (msg.text && msg.text[0] === '/')
+      return this.runCommand(msg);
 
     if (msg.text) return this.routeText(msg);
     if (msg.voice) return this.handleVoice(msg);
     if (msg.photo) return this.handlePhoto(msg);
+    if (msg.document) return this.handleDocument(msg);
     this.deps.telegram.send(msg.chat.id, I18n.t('unsupported', lang));
+  }
+
+  // ⌘ v48: الأمر ممكن يجي وراه أسطر (زي /import وسطوره) ·
+  //    أول سطر هو الأمر والباقي args كاملة بأسطرها من غير أي كسر
+  runCommand(msg) {
+    const raw = String(msg.text || '');
+    const nl = raw.indexOf('\n');
+    const head = (nl === -1 ? raw : raw.slice(0, nl)).trim();
+    const rest = nl === -1 ? '' : raw.slice(nl + 1).trim();
+    const headParts = head.split(' ');
+    const cmd = headParts[0].split('@')[0].replace('/', '').toLowerCase();
+    const inline = headParts.slice(1).join(' ');
+    const args = rest ? (inline ? inline + '\n' + rest : rest) : inline;
+    this.deps.commands.run(cmd, this.deps, msg, args);
   }
 
   // 🔄 إعادة معالجة من طابور المحاولات، بدون فحص تكرار
   processRetry(msg) {
     const button = this.deps.buttons.match(msg.text);
     if (button) return this.deps.commands.run(button, this.deps, msg, '');
-    if (msg.text && msg.text[0] === '/') {
-      const parts = msg.text.split(' ');
-      const cmd = parts[0].split('@')[0].replace('/', '').toLowerCase();
-      return this.deps.commands.run(cmd, this.deps, msg, parts.slice(1).join(' '));
-    }
+    if (msg.text && msg.text[0] === '/') return this.runCommand(msg);
     if (msg.text) return this.routeText(msg);   // ♻️ التعديل بالريبلاي شغال من الطابور كمان
     if (msg.voice) return this.handleVoice(msg);
     if (msg.photo) return this.handlePhoto(msg);
+    if (msg.document) return this.handleDocument(msg);   // 📄 ملفات CSV من الطابور كمان
   }
 
   // ♻️ مسار النص: ريبلاي على رسالة متسجلة عندك = تعديل/مسح، مش إضافة جديدة
@@ -200,8 +210,15 @@ class UpdateDispatcher {
     if (!msg) return false;
     if (String(msg.chat.id) !== String(this.deps.chatId)) return false;
     if (msg.voice || msg.photo) return true;              // 🎙️📸 دايماً AI
+    if (msg.document) return true;                        // 📄 ملف CSV: فيه تنزيل ومعالجة
     if (!msg.text) return false;
-    if (msg.text[0] === '/' || this.deps.buttons.match(msg.text)) return false;
+    if (msg.text[0] === '/') {
+      // 📥 v48: الاستيراد فيه نداء AI · لازم يحجز في الطابور قبل ما يبدأ
+      return /^\/import(\s|@|$)/i.test(msg.text.trim());
+    }
+    if (this.deps.buttons.match(msg.text)) return false;
+    // 📨 v48: الفوروارد عمره ما يمشي محلي · التواريخ النسبية بتتقاس على تاريخ الأصل
+    if (msg.forward_date) return true;
     const intent = this.deps.brain ? this.deps.brain.try(msg.text) : null;
     return !intent;                                        // مش محلولة محلياً → AI
   }
@@ -212,7 +229,8 @@ class UpdateDispatcher {
     catch (e) { this.deps.log.warn('BACKUP', 'flush failed: ' + e); }
   }
 
-  persistAndReply(msg, result) {
+  // 💬 v48: ملاحظة إضافية بعد نص الحفظ (تلميح الاستيراد مثلاً)
+  persistAndReply(msg, result, extraNote) {
     const mid = msg.message_id;
     result.transactions.forEach(t => { t.messageId = mid; });   // 🔁 نفس معرف الرسالة على كل الصفوف
 
@@ -231,6 +249,7 @@ class UpdateDispatcher {
         result.transactions.filter(t => t.kind === 'income').reduce((s, t) => s + t.amount, 0));
       text += '\n\n✈️ ' + I18n.t('runwaySet', this.deps.lang.get(), { end: DateUtils.shortDate(end) });
     }
+    if (extraNote) text += '\n\n' + extraNote;
     this.deps.telegram.send(msg.chat.id, text);
     this.deps.log.info('TX_SAVED',
       result.transactions.map(t => t.category + '=' + t.amount).join(', '),
@@ -241,29 +260,34 @@ class UpdateDispatcher {
 
   handleText(msg) {
     // 🧠 الطبقة المحلية: صفر توكنز (بحماية: لو التوصيلة ناقصة البوت شغال عادي)
-    const intent = this.deps.brain ? this.deps.brain.try(msg.text) : null;
-    if (intent) {
-      if (intent.type === 'greeting') {
-        this.deps.telegram.send(msg.chat.id, I18n.t('greetingReply', this.deps.lang.get()));
-        this.deps.log.info('LOCAL_GREETING', String(msg.text).slice(0, 40), { updateId: msg.message_id });
-        return;
-      }
-      if (intent.type === 'command') {
-        this.deps.log.info('LOCAL_REPORT', '→ /' + intent.cmd, { updateId: msg.message_id });
-        return this.deps.commands.run(intent.cmd, this.deps, msg, '');
-      }
-      if (intent.type === 'tx') {
-        intent.transactions.forEach(t => {
-          if (!t.rawText) t.rawText = msg.text;
-          t.messageId = msg.message_id;
-        });
-        this.deps.log.info('LOCAL_QUICK', String(msg.text).slice(0, 40), { updateId: msg.message_id });
-        return this.persistAndReply(msg, { transactions: intent.transactions });
+    //    📨 v48: الفوروارد مستثنى من الطبقة المحلية · «امبارح» في رسالة معادة إرسالها
+    //    لازم تتقاس على تاريخ الأصل مش النهارده، وده قرار الـ AI هو اللي بياخده
+    if (!msg.forward_date) {
+      const intent = this.deps.brain ? this.deps.brain.try(msg.text) : null;
+      if (intent) {
+        if (intent.type === 'greeting') {
+          this.deps.telegram.send(msg.chat.id, I18n.t('greetingReply', this.deps.lang.get()));
+          this.deps.log.info('LOCAL_GREETING', String(msg.text).slice(0, 40), { updateId: msg.message_id });
+          return;
+        }
+        if (intent.type === 'command') {
+          this.deps.log.info('LOCAL_REPORT', '→ /' + intent.cmd, { updateId: msg.message_id });
+          return this.deps.commands.run(intent.cmd, this.deps, msg, '');
+        }
+        if (intent.type === 'tx') {
+          intent.transactions.forEach(t => {
+            if (!t.rawText) t.rawText = msg.text;
+            t.messageId = msg.message_id;
+          });
+          this.deps.log.info('LOCAL_QUICK', String(msg.text).slice(0, 40), { updateId: msg.message_id });
+          return this.persistAndReply(msg, { transactions: intent.transactions });
+        }
       }
     }
 
-    // 🤖 نداء AI واحد شامل
-    const result = this.deps.ai.processText(msg.text, msg.message_id);
+    // 🤖 نداء AI واحد شامل (مع تاريخ الأصل لو الرسالة فوروارد)
+    const opts = msg.forward_date ? { forwardDate: forwardDateIso(msg) } : null;
+    const result = this.deps.ai.processText(msg.text, msg.message_id, opts);
     if (result.isTransaction && result.transactions.length) return this.persistAndReply(msg, result);
     if (result.runwayUntil) {                    // ✈️ جملة عداد من غير معاملة
       const end = DateUtils.normalizeIso(result.runwayUntil);
@@ -290,6 +314,35 @@ class UpdateDispatcher {
     if (result.transactions.length) return this.persistAndReply(msg, result);
     this.deps.telegram.send(msg.chat.id, result.reply || 'No clear amounts found 🤔');
   }
+
+  // 📄 v48: ملف CSV (نفس مخرج /export بالظبط) بيرجع يدخل كله دفعة واحدة ·
+  //    كل الصفوف بتاخد رقم رسالة الملف، فالتعديل والمسح بالريبلاي بيشتغلوا على الدفعة كلها
+  handleDocument(msg) {
+    const doc = msg.document;
+    const name = String(doc.file_name || '');
+    const mime = String(doc.mime_type || '');
+    if (!/\.csv$/i.test(name) && mime.indexOf('csv') === -1) {
+      this.deps.log.info('DOC_SKIPPED', name + ' (' + mime + ')', { updateId: msg.message_id });
+      return this.deps.telegram.send(msg.chat.id, I18n.t('unsupported', this.deps.lang.get()));
+    }
+    if (this.deps.txRepo.existsByMessageId(msg.message_id)) {
+      this.deps.log.info('TX_DUP_SKIP', 'document ' + msg.message_id + ' متسجل قبل كده', { updateId: msg.message_id });
+      return;
+    }
+    const blob = this.deps.telegram.downloadFile(doc.file_id);
+    const text = String(blob.getDataAsString('UTF-8')).replace(/^\uFEFF/, '');
+    const parsed = parseCsvTransactions(text);
+    if (parsed.rows.length > CONFIG.IMPORT_CSV_MAX_ROWS)
+      parsed.rows = parsed.rows.slice(0, CONFIG.IMPORT_CSV_MAX_ROWS);
+    if (!parsed.rows.length)
+      return this.deps.telegram.send(msg.chat.id, I18n.t('importNothing', this.deps.lang.get()));
+    let note = I18n.t('csvSaved', this.deps.lang.get(), { n: parsed.rows.length }) +
+               '\n' + I18n.t('importHint', this.deps.lang.get());
+    if (parsed.skipped > 0) note = I18n.t('csvSkipped', this.deps.lang.get(), { n: parsed.skipped }) + '\n' + note;
+    this.deps.log.info('CSV_IMPORT', parsed.rows.length + ' صف (' + parsed.skipped + ' متجاهل)',
+      { updateId: msg.message_id, lang: this.deps.lang.get() });
+    return this.persistAndReply(msg, { transactions: parsed.rows }, note);
+  }
 }
 
 // 🗑️ هل الريبلاي طلب مسح؟ شرط صارم عشان مايمسحش بالغلط:
@@ -307,5 +360,64 @@ function isDeleteIntent(text) {
   if (t.length > 40) return false;              // كلام طويل → يروح للـ AI يفهمه
   const first = t.split(' ')[0];
   return DELETE_WORDS.indexOf(first) !== -1 || DELETE_WORDS.indexOf(t) !== -1;
+}
+
+// 📨 v48: تاريخ رسالة الفوروارد الأصلي (forward_date بيجي بالثواني)
+function forwardDateIso(msg) {
+  if (!msg || !msg.forward_date) return null;
+  try {
+    return Utilities.formatDate(new Date(msg.forward_date * 1000), DateUtils.tz, 'yyyy-MM-dd');
+  } catch (e) { return null; }
+}
+
+// 📄 v48: قراية CSV (نفس مخرج /export): Date,Amount,Currency,Type,Category,Note
+//    التنصيص محترم (الملاحظة اللي فيها فواصل متسجلة بين علامتي تنصيص)، والصفوف الناقصة بتتخطى
+function parseCsvTransactions(text) {
+  const lines = parseCsvLines(String(text || ''));
+  if (!lines.length) return { rows: [], skipped: 0 };
+  const header = lines[0].map(function (h) { return String(h).trim().toLowerCase(); });
+  const iDate = header.indexOf('date'), iAmount = header.indexOf('amount');
+  if (iDate === -1 || iAmount === -1) return { rows: [], skipped: Math.max(0, lines.length - 1) };
+  const iCur = header.indexOf('currency'), iType = header.indexOf('type'),
+        iCat = header.indexOf('category'), iNote = header.indexOf('note');
+  const rows = [];
+  let skipped = 0;
+  for (let li = 1; li < lines.length; li++) {
+    const c = lines[li];
+    if (c.length === 1 && !String(c[0]).trim()) continue;      // سطر فاضي
+    const date = DateUtils.normalizeIso(String(c[iDate] || ''));
+    const amount = Number(String(c[iAmount] || '').replace(',', '.'));
+    if (!isFinite(amount) || amount <= 0) { skipped++; continue; }
+    rows.push(new Transaction({
+      date: date, amount: amount,
+      currency: (iCur !== -1 && String(c[iCur] || '').trim()) || 'EGP',
+      kind: (iType !== -1 && String(c[iType] || '').trim()) || 'expense',
+      category: (iCat !== -1 && String(c[iCat] || '').trim()) || 'Other',
+      note: iNote !== -1 ? String(c[iNote] || '') : '',
+      rawText: 'csv import'
+    }));
+  }
+  return { rows: rows, skipped: skipped };
+}
+
+// 🔬 تفكيك أسطر CSV: آلة حالة صغيرة بتحترم "النص المقتبس"
+function parseCsvLines(text) {
+  const lines = [];
+  let cur = [], field = '', inQ = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQ) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') { field += '"'; i++; }   // "" داخل التنصيص = "
+        else inQ = false;
+      } else field += ch;
+    } else if (ch === '"') inQ = true;
+    else if (ch === ',') { cur.push(field); field = ''; }
+    else if (ch === '\n') { cur.push(field); field = ''; lines.push(cur); cur = []; }
+    else if (ch === '\r') { /* نهاية سطر ويندوز بتتجاهل */ }
+    else field += ch;
+  }
+  if (field !== '' || cur.length) { cur.push(field); lines.push(cur); }
+  return lines;
 }
 

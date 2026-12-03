@@ -187,6 +187,41 @@ buckets (أساسيات / صحة / مواصلات / شخصي / خروجات), de
 default. The daily digest stays calm and only warns when a bucket goes over
 its share.
 
+## The salary cycle, imports and full backups (v48)
+
+**The salary cycle.** `/salary 8400` records the actual pay (amounts vary by
+cycle) and rotates the cycle: the old runway closes, a new one opens from the
+pay date (add a date for a back-dated pay: `/salary 8400 2026-11-28`).
+`/cycle` reports on the salary cycle (pay date to pay date) instead of the
+misleading calendar month: income, spending, net, saving rate, plan adherence,
+each currency on its own line.
+
+**Currency discipline everywhere.** EGP is the base currency of the counter,
+the plan and every report's headline numbers. Any other currency (USD etc.)
+gets its own separate line and never gets merged or converted: 100 EGP +
+28.66 USD never become 128.66. The AI is also instructed to never round
+amounts.
+
+**Bulk import (the old notebook).** Three ways in:
+
+- `/import` followed by one movement per line with its date: `20/11 موبايل 3000`.
+  Simple dated lines are parsed locally (zero AI tokens); free-text lines go
+  to the AI together in ONE call. Dates without a year resolve to the current
+  year, or the previous year if that would be future (an old notebook).
+  The whole batch is one group: reply to it with a fix, or «امسح» to drop it.
+- Forward old messages from any chat: relative words like «امبارح» are
+  resolved against the original send date, not today.
+- Send a CSV file (same format as `/export`): it is parsed, validated and
+  recorded as one editable batch. Bad rows are skipped and reported.
+
+**Full Drive snapshots.** `/backup` now also makes a full copy of the whole
+spreadsheet (every tab, not just transactions). The 4am daily trigger keeps
+one snapshot per day and prunes to the last 30.
+
+**Treats merge into Gifts.** عزومة / ضيافة / وليمة are classified as Gifts
+(they were hiding inside Food). Run `migrateToV48()` once after updating to
+move the old rows and regenerate the prompt.
+
 ## Commands reference
 
 **Money views**
@@ -217,6 +252,9 @@ its share.
 | `/aside غرض 1000` | earmark your own money for a purpose |
 | `/unaside غرض 300` | release an earmark back to spendable |
 | `/plan [55 5 10 15 15]` | view the spending plan, or change the percentages (`reset` for default) |
+| `/salary 8400 [date]` | 💼 record salary (varies each cycle), rotate the cycle |
+| `/cycle` | 🔁 the current salary-cycle report (pay date to pay date) |
+| `/import` + lines | 📥 bulk import: one movement per line with its date, or send a CSV file |
 
 **Editing**
 
@@ -234,7 +272,7 @@ its share.
 | `/debug` | deep diagnostic dump |
 | `/doctor` | 🩺 full self-check: heals triggers, menu, prompts |
 | `/ping` | is the bot alive |
-| `/backup` | force a Drive backup sync now |
+| `/backup` | force a Drive sync + a full snapshot of every tab now |
 
 **Config**
 
@@ -258,4 +296,5 @@ the queue message is honest about it and confirms on success (up to 12h later).
 - When Gemini is slammed you'll see «⏳ سيرفرات الذكاء الاصطناعي عليها ضغط
   دلوقتي...». Do nothing. It will confirm when it lands.
 - `/doctor` first when anything feels off; it fixes most things by itself.
-- `/export` before any big experiment. The Drive backup runs daily at 4am too.
+- `/export` before any big experiment. The Drive backup runs daily at 4am too,
+  and now keeps a full snapshot of every tab each day (last 30 kept).

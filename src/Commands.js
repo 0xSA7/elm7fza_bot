@@ -62,6 +62,9 @@ function registerCommands(registry) {
       send(d, m, '✈️ ' + I18n.t('runwaySet', lang, { end: DateUtils.shortDate(end) }));
     })
     .register('debts',  (d, m) => send(d, m, d.finance.debtsReport(), HTML))
+    .register('cycle',   (d, m) => send(d, m, d.finance.cycleReport(), HTML))
+    .register('salary',  (d, m, a) => salaryCommand(d, m, a))
+    .register('import',  (d, m, a) => importCommand(d, m, a))
     .register('last',   (d, m) => send(d, m, d.finance.lastFive()))
     .register('undo',   (d, m) => {
       send(d, m, d.finance.undo());
@@ -94,8 +97,15 @@ function registerCommands(registry) {
     .register('backup', (d, m) => {
       const n = d.backup.syncTransactions();
       const clean = d.backup.cleanup();
+      // 📸 v48: نسخة كاملة من ملف الشيت كله · كل التبويبات مش المعاملات بس
+      let snapLine = '';
+      try {
+        const snap = d.backup.snapshotSpreadsheet();
+        snapLine = '📸 Full snapshot: ' + snap.name + (snap.removed ? ' (pruned ' + snap.removed + ')' : '') + '\n';
+      } catch (e) { snapLine = '⚠️ Snapshot failed: ' + String(e).slice(0, 60) + '\n'; }
       const s = d.backup.stats();
       send(d, m, '🗜️ DB synced (gzip): ' + n + ' transactions\n' +
+        snapLine +
         '🧹 Cleanup: ' + clean.removed + ' old files\n' +
         '📁 Drive: ' + s.files + ' files · ' + s.sizeKB + ' KB total');
     })
@@ -251,4 +261,124 @@ function parseDebtEntry(args) {
   }
   if (!name.length || amount === null || amount <= 0) return null;
   return { name: name.join(' '), amount: amount, date: date || DateUtils.today() };
+}
+
+// ═══ 💼 v48: المرتب ودورة المرتب · اليوم والمبلغ متغيرين، الدورة بتفتح من تاريخ القبض ═══
+function salaryCommand(d, m, args) {
+  const lang = d.lang.get();
+  const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+
+  if (!parts.length) {
+    let text = I18n.t('salaryUsage', lang);
+    const rw = d.runway.getActive();
+    if (rw) text += '\n✈️ الدورة الحالية: ' + DateUtils.shortDate(rw.start) + ' ← ' + DateUtils.shortDate(rw.end);
+    return d.telegram.send(m.chat.id, text, { parse_mode: 'HTML' });
+  }
+
+  const amount = Number(String(parts[0]).replace(',', '.'));
+  if (!isFinite(amount) || amount <= 0)
+    return d.telegram.send(m.chat.id, I18n.t('salaryUsage', lang), { parse_mode: 'HTML' });
+  const date = parts[1] ? DateUtils.normalizeIso(parts[1]) : DateUtils.today();
+
+  // 🔒 نفس أمر المرتب مش هيتسجل مرتين (إعادة محاولة من الطابور مثلاً)
+  if (d.txRepo.existsByMessageId(m.message_id)) {
+    d.log.info('TX_DUP_SKIP', 'salary cmd message ' + m.message_id + ' متسجلة قبل كده', { updateId: m.message_id });
+    return;
+  }
+
+  // 🔁 الدورة = من مرتب لمرتب: القديمة بتتقفل والجديدة بتفتح من تاريخ القبض
+  if (d.runway.getActive()) d.runway.closeAll();
+
+  const tx = new Transaction({
+    date: date, amount: amount, kind: 'income', category: 'Salary',
+    currency: CONFIG.BASE_CURRENCY || 'EGP',
+    rawText: m.text, messageId: m.message_id
+  });
+  d.telegram.send(m.chat.id, d.finance.save([tx]));
+  d.backup.markDirty();
+  try { d.runway.refreshAmount(d.txRepo); } catch (e) {}
+  d.log.info('SALARY_CMD', amount + ' @ ' + date, { updateId: m.message_id, lang: lang });
+}
+
+// ═══ 📥 v48: الاستيراد الجماعي · سطر لكل حركة، الطبقة المحلية الأول والباقي نداء AI واحد ═══
+function importCommand(d, m, args) {
+  const lang = d.lang.get();
+  const lines = splitImportLines(args);
+  if (!lines.length)
+    return d.telegram.send(m.chat.id, I18n.t('importUsage', lang), { parse_mode: 'HTML' });
+  if (lines.length > CONFIG.IMPORT_MAX_LINES)
+    return d.telegram.send(m.chat.id, I18n.t('importTooMany', lang,
+      { n: lines.length, max: CONFIG.IMPORT_MAX_LINES }));
+
+  // 🔒 نفس رسالة الاستيراد مش هتتسجل مرتين أبداً
+  if (d.txRepo.existsByMessageId(m.message_id)) {
+    d.log.info('TX_DUP_SKIP', 'import cmd message ' + m.message_id + ' متسجلة قبل كده', { updateId: m.message_id });
+    d.telegram.send(m.chat.id, '✅ ' + I18n.t('dupSkipped', lang));
+    return;
+  }
+
+  // 🧠 الطبقة المحلية الأول: السطور اللي فيها تاريخ وصيغة بسيطة تتسجل من غير أي توكنز
+  const localRows = [], aiLines = [];
+  lines.forEach(function (line) {
+    const parsed = parseImportLine(line, d.brain);
+    if (parsed) localRows.push(parsed);
+    else aiLines.push(line);
+  });
+
+  // 🤖 الباقي كله في نداء AI واحد للدفعة كلها
+  let rows = localRows;
+  if (aiLines.length) {
+    const result = d.ai.processImport(aiLines, m.message_id);
+    rows = rows.concat(result.transactions);
+  }
+
+  if (!rows.length)
+    return d.telegram.send(m.chat.id, I18n.t('importNothing', lang));
+
+  rows.forEach(function (t) {
+    t.messageId = m.message_id;                 // ♻️ الدفعة كلها مجموعة واحدة للتعديل بالريبلاي
+    if (!t.rawText) t.rawText = String(args || '').slice(0, 200);
+  });
+  const text = d.finance.save(rows);
+  d.telegram.send(m.chat.id, text + '\n\n' + I18n.t('importHint', lang));
+  d.backup.markDirty();
+  try { d.runway.refreshAmount(d.txRepo); } catch (e) {}
+  d.log.info('IMPORT_CMD',
+    rows.length + ' حركة (' + localRows.length + ' محلي + ' + (rows.length - localRows.length) + ' AI)',
+    { updateId: m.message_id, lang: lang });
+}
+
+// 🧹 تقسيم الدفعة: شيل الرموز والنقط والتشيك، وتجاهل سطور التعليق #
+function splitImportLines(args) {
+  return String(args || '').split(/\r?\n/)
+    .map(function (l) { return l.replace(/^[\s\-\u2022*\u00B7\u2013\u2014]+/, '').trim(); })
+    .filter(function (l) { return l && l[0] !== '#'; });
+}
+
+// 🧠 سطر استيراد بصيغة واضحة: «20/11 موبايل 3000» أو «5/11/2026 مواصلات 30»
+//    يرجّع Transaction جاهز أو null لو السطر محتاج الـ AI يفهمه
+function parseImportLine(line, brain) {
+  const latin = String(line || '').replace(/[٠-٩]/g, function (c) {
+    return String('٠١٢٣٤٥٦٧٨٩'.indexOf(c));
+  });
+  const mt = latin.trim().match(/^(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\s+(.+)$/);
+  if (!mt) return null;
+  const day = Number(mt[1]), mon = Number(mt[2]);
+  if (mon < 1 || mon > 12 || day < 1 || day > 31) return null;
+  let year = mt[3] ? Number(mt[3]) : Number(DateUtils.today().slice(0, 4));
+  if (year < 100) year += 2000;
+  let date = year + '-' + ('0' + mon).slice(-2) + '-' + ('0' + day).slice(-2);
+  // من غير سنة والتاريخ طلع مستقبلي → السنة اللي فات (ورقة قديمة مش حاجة لسه تحصل)
+  if (date > DateUtils.today() && !mt[3]) {
+    year -= 1;
+    date = year + '-' + ('0' + mon).slice(-2) + '-' + ('0' + day).slice(-2);
+  }
+  if (date > DateUtils.today()) return null;   // بتاريخ مستقبلي صريح → سيبه للـ AI
+  const rest = mt[4].trim();
+  const intent = brain ? brain.quickEntry(brain.norm(rest)) : null;
+  if (!intent || intent.type !== 'tx' || intent.transactions.length !== 1) return null;
+  const tx = intent.transactions[0];
+  tx.date = date;
+  if (!tx.rawText) tx.rawText = String(line).slice(0, 200);
+  return tx;
 }

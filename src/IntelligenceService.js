@@ -23,8 +23,8 @@ class IntelligenceService {
       'holdkinds: hold_in=someone LEFT money WITH him to keep (ساب عندي/امانة/وديعة: NOT his money, NOT a loan; handing it back later is hold_out, never a repayment) | hold_out=he handed held money back to its owner (سلمت/رجعت الامانة لصاحبها) | earmark=he sets aside HIS OWN money for a specific purpose (خصصت ١٠٠٠ للموبايل) | earmark_out=he released an earmark back to spendable (فكيت تخصيص الموبايل)\n' +
       'holdcategory: hold kinds→the person\'s name as written | earmark kinds→the purpose word as written (موبايل، العيادة). These never count as income, debt, or spending\n' +
       'category: expense→[' + cats + '] | income→Salary|Free Money|Own Money|Other | loan/repay/hold kinds→the person in ENGLISH always: Father, Mother, Brother, Sister, or friend\'s name as written. (Father=والدي/ابويا/بابا, Mother=امي/والدتي/ماما, Brother=اخويا) | earmark kinds→the purpose as written\n' +
-      'hints: أكل/غدا/عشا→Food سوق→Groceries مواصلات/أوبر/بنزين→Transport كهربا/نت→Utilities خروجة/قهوة/شيشة→Outings سينما→Entertainment هدوم→Clothes دوا→Health دراسة→Education إيجار→Home\n' +
-      'rules: EGP default; date≤today (امبارح=yesterday, اول الشهر=1st, month names = this year); word-numbers→digits (تلتمية=300); split multi-transactions; amounts>0; reply in user\'s language, confirmations ≤10 words\n' +
+      'hints: أكل/غدا/عشا→Food سوق→Groceries مواصلات/أوبر/بنزين→Transport كهربا/نت→Utilities خروجة/قهوة/شيشة→Outings سينما→Entertainment هدوم→Clothes دوا→Health دراسة→Education إيجار→Home عزومة/عزمت/ضيافة/وليمة→Gifts (treating people, NOT his own food) هدية/هدايا→Gifts\n' +
+      'rules: EGP default; date≤today (امبارح=yesterday, اول الشهر=1st, month names = this year); word-numbers→digits (تلتمية=300); split multi-transactions; amounts>0; NEVER round amounts (28.66 stays 28.66, not 29); reply in user\'s language, confirmations ≤10 words\n' +
       'hist: record past-dated transactions with their REAL dates. Loans from OLD untracked cash (فلوس قديمة/خارج المحاسبة) → loan_out_off (debt book only, zero financial effect). Old pre-tracking debts on him → loan_in_off\n' +
       'runway: if the user says this money must last until a date ("لازم يكفيني/دي لحد" + "آخر/أول الشهر الجاي" or explicit date) → root "runway_until":"YYYY-MM-DD" (آخر الشهر الجاي = last day of NEXT month). Otherwise null\n' +
       'ex: "كان معايا فلوس قديمة ومنها سلفت صاحبي ٢٠٠ يوم ٢٨ أغسطس" → loan_out_off, category صاحبي, correct past date\n' +
@@ -72,9 +72,31 @@ class IntelligenceService {
   }
 
   // 📝 نص: نداء واحد، معاملة أو إجابة سؤال
-  processText(text, messageId) {
-    const parsed = this.gemini.generate([{ text: this.buildPrompt(text) }], { context: text });
+  //    v48: الفوروارد بياخد تاريخ الأصل عشان «امبارح» في رسالة قديمة تتحسب على وقتها الصح
+  processText(text, messageId, opts) {
+    opts = opts || {};
+    let prompt = this.buildPrompt(text);
+    if (opts.forwardDate) {
+      prompt += '\nNote: the user message is FORWARDED and was originally sent on ' + opts.forwardDate +
+        '. Resolve relative dates (امبارح/انهارده/بكره) and any day/month mentions relative to THAT date,' +
+        ' and record the transactions with their original dates.';
+    }
+    const parsed = this.gemini.generate([{ text: prompt }], { context: text });
     return new ExtractionResult(parsed, text, messageId);
+  }
+
+  // 📥 v48: الاستيراد الجماعي · دفعة سطور في نداء واحد
+  //    كل سطر حركة بتاريخها الحقيقي (ورقة قديمة أو رسايل متجمعه)
+  processImport(lines, messageId) {
+    const text = lines.map(function (l, i) { return (i + 1) + '. ' + l; }).join('\n');
+    const prompt = this.buildPrompt(text) +
+      '\n\nIMPORT MODE: the "User message" above is a BATCH of numbered lines, one movement per line, ' +
+      'imported from an old paper notebook or old messages. Extract EVERY line as a separate transaction ' +
+      'with is_transaction=true. Dates like 20/11 or 20/11/2026 are the REAL past dates (day/month; add the ' +
+      'current year if missing; if that would make a future date, use the previous year). ' +
+      'Lines with no clear movement: skip them silently.';
+    const parsed = this.gemini.generate([{ text: prompt }], { context: '[Import]' });
+    return new ExtractionResult(parsed, lines.join('\n'), messageId);
   }
 
   // ♻️ تصحيح بالريبلاي: نص التصحيح + نص الرسالة الأصلية + الصفوف المسجلة منها

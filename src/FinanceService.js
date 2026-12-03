@@ -32,12 +32,14 @@ class FinanceService {
   }
 
   // التحذيرات للمصاريف بس، السلف عمرها ما تنقص من الميزانية
+  // 💱 v48: الميزانية بالعملة الأساسية بس · مصاريف الدولار مش بتدخل في حد الجنيه
   budgetWarnings(transactions) {
     const limits = this.budgets.getAll();
     if (!Object.keys(limits).length) return '';
+    const base = CONFIG.BASE_CURRENCY || 'EGP';
     const prefix = DateUtils.month(), spent = {};
     this.tx.getAll().forEach(t => {
-      if (t.kind === 'expense' && t.date.startsWith(prefix))
+      if (t.kind === 'expense' && t.date.startsWith(prefix) && (t.currency || base) === base)
         spent[t.category] = (spent[t.category] || 0) + t.amount;
     });
     const warns = [];
@@ -86,6 +88,26 @@ class FinanceService {
     return this.t('runwayLine', { left: TextUtils.fmt(st.remaining),
                                    daily: TextUtils.fmt(st.allowed),
                                    end: DateUtils.shortDate(st.end), icon: st.icon });
+  }
+
+  // ⏳ v48: مفيش عداد شغال = مفيش دورة، والرسالة بترشد لـ /salary مش /runway اليدوي
+  cycleReport() {
+    const rw = this.runway ? this.runway.getActive() : null;
+    if (!rw) return this.t('cycleNone');
+    const label = this.t('cycleTitle', { start: DateUtils.shortDate(rw.start),
+                                         end: DateUtils.shortDate(rw.end) });
+    let out = this.report(label, d => d >= rw.start && d <= rw.end);
+    // ✈️ صحة العداد الحالية + خطة الصرف تحت التقرير
+    const rwLine = this.runwayLine();
+    if (rwLine) out += '\n\n' + rwLine;
+    const plan = this.runwayPlanStatus();
+    if (plan) {
+      out += '\n📋 ' + this.planShortLine(plan.buckets);
+      const overs = plan.buckets.filter(b => b.over);
+      if (overs.length) out += '\n' + this.t('planOver') + ': ' +
+        overs.map(b => b.label + ' +' + TextUtils.fmt(b.spent - b.budget) + 'ج').join(' · ');
+    }
+    return out;
   }
 
   undo() {
@@ -234,14 +256,28 @@ class FinanceService {
     return buckets.map(b => b.label + ' ' + TextUtils.fmt(b.budget)).join(' · ');
   }
 
-  // التقرير العام: دخل حقيقي وصرف حقيقي، والديون حركة منفصلة
+  // 💱 v48: كل تقرير فترة بقى بعملتين: الأساس في الأرقام الرئيسية، والباقي أسطر مستقلة
+  //    مفيش أي تحويل ولا دمج: 100 EGP + 28.66 USD عمرهم ما يبقوا 128.66
   report(label, matchFn) {
     const rows = this.tx.getAll().filter(t => matchFn(t.date));
     if (!rows.length) return label + '\n' + this.t('noData');
+    const base = CONFIG.BASE_CURRENCY || 'EGP';
     let income = 0, expense = 0;
     let loanIn = 0, repayOut = 0, loanOut = 0, repayIn = 0;
     const byCat = {};
+    const others = {};   // العملات التانية: دخل/صرف/حركة ديون لوحدها
     rows.forEach(t => {
+      const cur = t.currency || base;
+      if (cur !== base) {
+        const o = others[cur] = others[cur] || { income: 0, expense: 0, debt: 0 };
+        if (t.kind === 'income') o.income += t.amount;
+        else if (t.kind === 'expense') o.expense += t.amount;
+        else if (t.kind === 'loan_in' || t.kind === 'loan_in_off') o.debt += t.amount;
+        else if (t.kind === 'repay_out') o.debt -= t.amount;
+        else if (t.kind === 'loan_out' || t.kind === 'loan_out_off') o.debt -= t.amount;
+        else if (t.kind === 'repay_in') o.debt += t.amount;
+        return;
+      }
       if (t.kind === 'income') income += t.amount;
       else if (t.kind === 'expense') {
         expense += t.amount;
@@ -254,10 +290,10 @@ class FinanceService {
     });
 
     let out = '📊 ' + label + '\n\n' +
-      this.t('income') + ': ' + TextUtils.fmt(income) + '\n' +
-      this.t('expense') + ': ' + TextUtils.fmt(expense) + '\n' +
+      this.t('income') + ': ' + TextUtils.fmt(income) + ' ' + base + '\n' +
+      this.t('expense') + ': ' + TextUtils.fmt(expense) + ' ' + base + '\n' +
       (income - expense >= 0 ? '🟢 ' : '🔴 ') + this.t('net') + ': ' +
-      (income - expense >= 0 ? '+' : '') + TextUtils.fmt(income - expense) + '\n';
+      (income - expense >= 0 ? '+' : '') + TextUtils.fmt(income - expense) + ' ' + base + '\n';
     if (income > 0) out += '🏦 ' + this.t('savingRate') + ': ' +
                            Math.round((income - expense) / income * 100) + '%\n';
 
@@ -269,6 +305,16 @@ class FinanceService {
       if (repayIn)  out += '• ' + this.t('collected') + ': ' + TextUtils.fmt(repayIn) + '\n';
       out += this.t('debtsFull') + '\n';
     }
+
+    // 💵 العملات التانية: سطر مستقل لكل عملة، من غير أي دمج
+    Object.keys(others).sort().forEach(cur => {
+      const o = others[cur];
+      out += '\n' + this.t('otherCurLine', { cur: cur,
+        in: TextUtils.fmt(o.income), out: TextUtils.fmt(o.expense),
+        net: (o.income - o.expense >= 0 ? '+' : '') + TextUtils.fmt(o.income - o.expense) });
+      if (o.debt) out += ' · استلاف: ' + TextUtils.fmt(o.debt) + ' ' + cur;
+      out += '\n';
+    });
 
     const cats = Object.keys(byCat).sort((a, b) => byCat[b] - byCat[a]);
     if (cats.length) {
@@ -284,12 +330,21 @@ class FinanceService {
       const t0 = DateUtils.today();
       const WD = ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
       const dm = t0.slice(8, 10) + '/' + t0.slice(5, 7);
+      const base = CONFIG.BASE_CURRENCY || 'EGP';
 
       let spent = 0, income = 0;
       const byCat = {};
+      const otherSpent = {};   // 💱 v48: صرف العملات التانية النهارده، سطر لوحده
       this.tx.getAll().forEach(t => {
           if (t.date !== t0) return;
-          if (t.kind === 'expense') { spent += t.amount; byCat[t.category] = (byCat[t.category] || 0) + t.amount; }
+          if (t.kind === 'expense') {
+            if ((t.currency || base) === base) {
+              spent += t.amount; byCat[t.category] = (byCat[t.category] || 0) + t.amount;
+            } else {
+              const c = t.currency;
+              otherSpent[c] = (otherSpent[c] || 0) + t.amount;
+            }
+          }
           else if (t.kind === 'income') income += t.amount;
       });
       const cats = Object.keys(byCat).sort((a, b) => byCat[b] - byCat[a]);
@@ -298,6 +353,8 @@ class FinanceService {
       L.push('📅 ' + WD[new Date().getDay()] + ' ' + dm + ' ' +
           (spent ? this.t('dSpent', { v: TextUtils.fmt(spent) }) : this.t('dNoSpend')));
       cats.forEach(c => L.push('• ' + this.catLabel(c) + ': ' + TextUtils.fmt(byCat[c]) + 'ج'));
+      Object.keys(otherSpent).sort().forEach(c =>
+        L.push('💵 ' + c + ': ' + TextUtils.fmt(otherSpent[c])));
       if (income) L.push(this.t('dIncome', { v: TextUtils.fmt(income) }));
 
       const rw = this.runwayStatus();          // ✈️ نفس حسابات /runway بالظبط
@@ -337,40 +394,66 @@ class FinanceService {
 
   monthlyTrend(n) {
     const data = this.tx.getAll(), lines = [];
+    const base = CONFIG.BASE_CURRENCY || 'EGP';
     for (let i = n - 1; i >= 0; i--) {
       const p = DateUtils.month(-i);
       let inc = 0, exp = 0;
+      const others = {};   // 💱 v48: كل عملة غير الأساسية بتظهر لوحدها جنب الشهر
       data.forEach(t => {
         if (!t.date.startsWith(p)) return;
+        const cur = t.currency || base;
+        if (cur !== base) {
+          const o = others[cur] = others[cur] || { inc: 0, exp: 0 };
+          if (t.kind === 'income') o.inc += t.amount;
+          else if (t.kind === 'expense') o.exp += t.amount;
+          return;
+        }
         if (t.kind === 'income') inc += t.amount;
         else if (t.kind === 'expense') exp += t.amount;
       });
-      lines.push(p + ': 💰 ' + TextUtils.fmt(inc) + ' | 💸 ' + TextUtils.fmt(exp) +
-                 ' | ' + this.t('net') + ' ' + TextUtils.fmt(inc - exp));
+      let line = p + ': 💰 ' + TextUtils.fmt(inc) + ' | 💸 ' + TextUtils.fmt(exp) +
+                 ' | ' + this.t('net') + ' ' + TextUtils.fmt(inc - exp);
+      Object.keys(others).sort().forEach(cur => {
+        const o = others[cur];
+        line += ' | ' + cur + ' ' + TextUtils.fmt(o.inc) + '/' + TextUtils.fmt(o.exp);
+      });
+      lines.push(line);
     }
     return '📈 ' + this.t('lastMonths', { n: n }) + ':\n' + lines.join('\n');
   }
 
+  // 🔝 v48: أعلى البنود بالعملة الأساسية، والعملات التانية سطر إجمالي لو ليها صرف الشهر ده
   topExpenses() {
-    const rows = this.tx.getAll().filter(t => t.kind === 'expense' && t.date.startsWith(DateUtils.month()));
-    if (!rows.length) return this.t('noExpenses');
+    const base = CONFIG.BASE_CURRENCY || 'EGP';
+    const rows = this.tx.getAll().filter(t => t.kind === 'expense' &&
+      t.date.startsWith(DateUtils.month()) && (t.currency || base) === base);
+    const otherRows = this.tx.getAll().filter(t => t.kind === 'expense' &&
+      t.date.startsWith(DateUtils.month()) && (t.currency || base) !== base);
+    if (!rows.length && !otherRows.length) return this.t('noExpenses');
     const byCat = {};
     rows.forEach(t => { byCat[t.category] = (byCat[t.category] || 0) + t.amount; });
     const sorted = Object.keys(byCat).sort((a, b) => byCat[b] - byCat[a]);
     let text = '🔝 <b>' + TextUtils.esc(this.t('topItems')) + ':</b>\n\n';
     sorted.slice(0, 5).forEach((cat, i) => {
-      text += (i + 1) + '. <b>' + TextUtils.esc(cat) + '</b>: ' + TextUtils.fmt(byCat[cat]) + ' EGP\n';
+      text += (i + 1) + '. <b>' + TextUtils.esc(cat) + '</b>: ' + TextUtils.fmt(byCat[cat]) + ' ' + base + '\n';
     });
+    if (otherRows.length) {
+      const byCur = {};
+      otherRows.forEach(t => { byCur[t.currency] = (byCur[t.currency] || 0) + t.amount; });
+      Object.keys(byCur).sort().forEach(c =>
+        text += '💵 ' + c + ': ' + TextUtils.fmt(byCur[c]) + '\n');
+    }
     return text;
   }
 
   budgetReport() {
+    const base = CONFIG.BASE_CURRENCY || 'EGP';
     const limits = this.budgets.getAll();
     const cats = Object.keys(limits);
     if (!cats.length) return this.t('noBudgets');
     const prefix = DateUtils.month(), spent = {};
     this.tx.getAll().forEach(t => {
-      if (t.kind === 'expense' && t.date.startsWith(prefix))
+      if (t.kind === 'expense' && t.date.startsWith(prefix) && (t.currency || base) === base)
         spent[t.category] = (spent[t.category] || 0) + t.amount;
     });
     let text = '💼 ' + this.t('budgetFor') + ' ' + prefix + ':\n\n';
@@ -393,14 +476,16 @@ class FinanceService {
       t.note.toLowerCase().indexOf(q) !== -1 ||
       t.rawText.toLowerCase().indexOf(q) !== -1);
     if (!rows.length) return '🔍 ' + this.t('noResults') + ': "' + query + '"';
-    let total = 0;
+    const totals = {};   // 💱 v48: الإجمالي لكل عملة لوحدها
     let text = '🔍 <b>' + this.t('searchResults') + ' ("' + TextUtils.esc(query) + '"):</b>\n\n';
     rows.slice(-10).reverse().forEach(t => {
-      total += t.amount;
+      totals[t.currency] = (totals[t.currency] || 0) + t.amount;
       text += '• ' + t.date + ' [' + t.kind + '] ' + TextUtils.fmt(t.amount) + ' ' + t.currency +
               ' (' + TextUtils.esc(t.category) + ' - ' + TextUtils.esc(t.note || this.t('noNote')) + ')\n';
     });
-    return text + '\n💰 <b>' + this.t('total') + ':</b> ' + TextUtils.fmt(total) + ' EGP';
+    text += '\n💰 <b>' + this.t('total') + ':</b> ' +
+      Object.keys(totals).map(c => TextUtils.fmt(totals[c]) + ' ' + c).join(' + ');
+    return text;
   }
 
   lastFive() {

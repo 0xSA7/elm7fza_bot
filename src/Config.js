@@ -1,7 +1,8 @@
 // ═══════════════ الإعدادات ═══════════════
 // الطبقة: Config · ثوابت التشغيل: تابات، تصنيفات، عقل محلي، أنواع حركات، سحب ومحاولات
 const CONFIG = {
-  VERSION: 47,
+  VERSION: 48,
+  BASE_CURRENCY: 'EGP',   // 💱 العملة الأساسية للعداد والخطة والتقارير · الباقي خانات مستقلة
   MODEL: 'gemini-3.8-flash',
   SHEETS: {
     TX: 'Transactions', CATEGORIES: 'Categories', BUDGETS: 'Budgets',
@@ -59,6 +60,8 @@ const CONFIG = {
     ],
     QUICK_MAP: {
       'اكل':'Food','غدا':'Food','عشا':'Food','فطار':'Food','سناكس':'Food','لنش':'Food','فود':'Food',
+      // 🎁 v48: العزومات والضيافة اتجمعت مع الهدايا في تصنيف واحد (قرار صاحب الحساب)
+      'عزومة':'Gifts','عزمت':'Gifts','عزومات':'Gifts','عزومه':'Gifts','ضيافة':'Gifts','ضيافه':'Gifts','وليمة':'Gifts','وليمه':'Gifts',
       'قهوة':'Outings','شيشة':'Outings','خروجة':'Outings','خروجات':'Outings',
       'سوق':'Groceries','سوبرماركت':'Groceries','بقالة':'Groceries',
       'مواصلات':'Transport','ميكروباص':'Transport','اوبر':'Transport','كريم':'Transport',
@@ -109,6 +112,9 @@ const CONFIG = {
   ],
 
   GEMINI: { TEMPERATURE: 0.2, RETRIES: 1, RETRY_DELAY_MS: 3000, MAX_OUTPUT_TOKENS: 1500,FALLBACK_MODELS: [ 'gemini-flash-latest', 'gemini-3.5-flash' ] },
+  // 📥 v48: الاستيراد الجماعي · أقصى عدد سطور للدفعة الواحدة (نداء AI واحد لكل دفعة)
+  IMPORT_MAX_LINES: 40,
+  IMPORT_CSV_MAX_ROWS: 500,
   POLLING: { LIMIT: 50, LONG_POLL_SEC: 20, MAX_SESSION_MS: 50000 },
   PROMPT_KEY: 'EXTRACT_PROMPT',
   RETRY: { MAX_WAIT_MS: 43200000, INTERVAL_MS: 60000, MAX_PER_CYCLE: 5 },
@@ -124,6 +130,9 @@ const CONFIG = {
     { command: 'top',          description: 'أعلى بنود الصرف' },
     { command: 'budget',       description: 'الميزانية' },
     { command: 'runway',       description: '✈️ العداد: /runway 2026-10-28 2026-11-30' },
+    { command: 'salary',       description: '💼 سجّل المرتب وافتح الدورة: /salary 8400' },
+    { command: 'cycle',        description: '🔁 تقرير دورة المرتب الحالية' },
+    { command: 'import',       description: '📥 استيراد دفعة قديمة: سطر لكل حركة' },
     { command: 'debts',        description: '💳 دفتر الديون' },
     { command: 'last',         description: 'آخر ٥ حركات' },
     { command: 'undo',         description: 'امسح آخر حركة' },
@@ -159,6 +168,9 @@ const CONFIG = {
     META_FILE: 'meta.json',
     LOG_PREFIX: 'log_',
     LOG_ARCHIVE_MONTHS: 12,
-    ARCHIVE_LEVELS: ['ERROR', 'WARN']
+    ARCHIVE_LEVELS: ['ERROR', 'WARN'],
+    // 📸 v48: نسخة Drive كاملة لملف الشيت كله (كل التبويبات) · نسخة يومية، والاحتفاظ بآخر 30
+    SNAPSHOT_PREFIX: 'wallet-snapshot-',
+    SNAPSHOT_KEEP: 30
   }
 };

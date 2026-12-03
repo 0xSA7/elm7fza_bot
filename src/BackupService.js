@@ -42,6 +42,51 @@ class BackupService {
     return rows.length;
   }
 
+  // 📸 v48: نسخة كاملة من ملف الشيت كله · كل التبويبات (حتى الجديدة اللي بتتحجز بعدين)
+  //    التراجع الأقصى لو أي حاجة راحت غلط، مش بس المعاملات
+  snapshotSpreadsheet() {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const folder = this.folder();
+    const name = CONFIG.BACKUP.SNAPSHOT_PREFIX + DateUtils.today();
+    // نسخة اليوم موجودة (أمر /backup تاني نفس اليوم)؟ بنشيلها ونعملها من جديد
+    const old = folder.getFilesByName(name);
+    while (old.hasNext()) old.next().setTrashed(true);
+    DriveApp.getFileById(ss.getId()).makeCopy(name, folder);
+    const pruned = this.pruneSnapshots();
+    return { name: name, removed: pruned.removed };
+  }
+
+  // 🧹 الاحتفاظ بآخر N نسخة (الأحدث بالاسم · التاريخ جوه الاسم)
+  pruneSnapshots() {
+    try {
+      const names = [];
+      const files = this.folder().getFiles();
+      while (files.hasNext()) {
+        const n = String(files.next().getName());
+        if (n.indexOf(CONFIG.BACKUP.SNAPSHOT_PREFIX) === 0) names.push(n);
+      }
+      names.sort().reverse();   // الأحدث أول (المقارنة النصية للتواريخ ISO شغالة صح)
+      let removed = 0;
+      names.slice(CONFIG.BACKUP.SNAPSHOT_KEEP).forEach(n => {
+        const it = this.folder().getFilesByName(n);
+        while (it.hasNext()) { it.next().setTrashed(true); removed++; }
+      });
+      return { removed: removed };
+    } catch (e) { return { removed: 0, error: String(e) }; }
+  }
+
+  // ⏰ نسخة واحدة في اليوم بالظبط (بيناديها المزامنة اليومية) ·
+  //    لو /backup اتعمل بإيدك النهارده، التريجر الصباحي مش بيكرر نسخة تانية
+  maybeDailySnapshot() {
+    try {
+      const today = DateUtils.today();
+      if (this.props.getProperty('LAST_SNAPSHOT_DAY') === today) return null;
+      const out = this.snapshotSpreadsheet();
+      this.props.setProperty('LAST_SNAPSHOT_DAY', today);
+      return out;
+    } catch (e) { return null; }
+  }
+
   toRecord(t) {
     return {
       date: t.date, amount: t.amount, currency: t.currency, type: t.kind,
@@ -88,6 +133,8 @@ class BackupService {
       while (files.hasNext()) {
         const f = files.next();
         const name = f.getName();
+        // 📸 النسخ اليومية الكاملة بتتنظم لوحدها في pruneSnapshots، مش هنا
+        if (name.indexOf(CONFIG.BACKUP.SNAPSHOT_PREFIX) === 0) continue;
         // 1) أرشيف لوق قديم (المقارنة النصية yyyy-MM شغالة صح)
         if (name.indexOf(CONFIG.BACKUP.LOG_PREFIX) === 0 && name.indexOf('.gz') !== -1) {
           const month = name.replace(CONFIG.BACKUP.LOG_PREFIX, '').replace('.jsonl.gz', '');

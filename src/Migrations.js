@@ -208,3 +208,52 @@ function migrateToV47() {
   }
   Logger.log('V47 done: برومبت الأمانات والمخصصات هيتولد مع أول رسالة ✅');
 }
+
+// 🎁 v48: نقل العزومات والضيافة من «أكل» لـ «هدايا» ·
+//    قرار صاحب الحساب: العزومات اتجمعت مع الهدايا في تصنيف واحد
+//    الدالة pure عشان التيستز تفحصها، والميجريشن غلاف رفيع حواليها
+function reclassifyTreats(rows) {
+  const RX = /(عزوم[ةه]|عزومات|عزمت|ضياف[ةه]|وليم[ةه])/;
+  let changed = 0;
+  rows.forEach(function (r) {
+    if (String(r[3]) !== 'expense' || String(r[4]) !== 'Food') return;
+    if (RX.test(String(r[5]) + ' ' + String(r[6]))) { r[4] = 'Gifts'; changed++; }
+  });
+  return { rows: rows, changed: changed };
+}
+
+// 🎁 شغّلها مرة بعد التحديث: العزومات القديمة تتنقل للتصنيف الصح + البرومبت يتجدد
+function migrateToV48() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const tx = ss.getSheetByName('Transactions');
+  let moved = 0;
+
+  if (tx && tx.getLastRow() >= 2) {
+    const last = tx.getLastRow();
+    const data = tx.getRange(2, 1, last - 1, 9).getValues();
+    const res = reclassifyTreats(data);
+    if (res.changed) {
+      tx.getRange(2, 1, last - 1, 9).setValues(res.rows);
+      moved = res.changed;
+    }
+  }
+
+  // البرومبت المخزن بيتمسح عشان يتولد بالتلميحات الجديدة
+  // (العزومات→Gifts + منع التقريب + قواعد الفوروارد)
+  const pr = ss.getSheetByName('Prompts');
+  if (pr && pr.getLastRow() >= 2) {
+    const data = pr.getRange(2, 1, pr.getLastRow() - 1, 2).getValues();
+    for (let i = 0; i < data.length; i++) {
+      if (String(data[i][0]).trim() === CONFIG.PROMPT_KEY) { pr.deleteRow(i + 2); break; }
+    }
+  }
+
+  AppContext.dashboard().build();
+  AppContext.backup().syncTransactions();
+  try { AppContext.backup().snapshotSpreadsheet(); } catch (e) {}   // 📸 نسخة قبل أي حاجة تانية
+  Logger.log('V48 done: ' + moved + ' عزومة اتنقلت من Food لـ Gifts ✅');
+  AppContext.telegram().send(AppContext.secrets().chatId,
+    '🎁 <b>v48 جاهزة</b>\n' + moved + ' حركة عزومات اتنقلت من «أكل» لـ «هدايا»\n' +
+    'جديد: /salary و /cycle و /import (سطور أو ملف CSV) و الفوروارد والباكاب الكامل',
+    { parse_mode: 'HTML' });
+}

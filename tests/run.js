@@ -26,6 +26,7 @@ function mockSheet(name) {
 
   return {
     getName: () => name,
+    getSheetId: () => 12345,
     getLastRow: () => store.data.length + (store.frozen > 0 ? 0 : 0),
     appendRow: (row) => { store.data.push(row.slice()); },
     getRange: (row, col, numRows, numCols) => ({
@@ -50,7 +51,8 @@ function mockSheet(name) {
         ensureRows(row);
         if (!store.data[row - 1]) store.data[row - 1] = [];
         store.data[row - 1][col - 1] = val;
-      }
+      },
+      setFontWeight: () => {}
     }),
     deleteRow: (row) => { store.data.splice(row - 1, 1); },
     deleteRows: (row, count) => { store.data.splice(row - 1, count); },
@@ -66,7 +68,61 @@ function mockSheet(name) {
 
 const mockProps = {};
 
+// 💾 v48: فولدر درايف كامل الشكل · بيدعم النسخ اليومية والتنظيف
+const mockDriveFolder = {
+  _name: 'WalletBot DB',
+  _id: 'mock-folder',
+  _seq: 0,
+  _files: {},   // id → { id, name, trashed }
+  getId() { return this._id; },
+  getName() { return this._name; },
+  _live() {
+    return Object.keys(this._files)
+      .map(k => this._files[k])
+      .filter(f => !f.trashed);
+  },
+  getFiles() {
+    const live = this._live(); let i = 0;
+    return { hasNext: () => i < live.length, next: () => mockDriveFile(live[i++]) };
+  },
+  getFilesByName(name) {
+    const live = this._live().filter(f => f.name === name); let i = 0;
+    return { hasNext: () => i < live.length, next: () => mockDriveFile(live[i++]) };
+  },
+  createFile(name) {
+    // بيقبل اسم نص أو blob شايل اسمه (زي Drive: createFile(blob))
+    const n = typeof name === 'string' ? name : (name && name._name) || 'blob';
+    const id = 'file-' + (++this._seq);
+    this._files[id] = { id: id, name: String(n), trashed: false };
+    return mockDriveFile(this._files[id]);
+  },
+  // 📸 نسخة كاملة: بتنشئ ملف جديد بنفس الاسم في نفس الفولدر (زي Drive بالظبط)
+  addCopy(name) { return this.createFile(name); }
+};
+
+// ملف درايف: الواجهة اللي BackupService بيستخدمها
+function mockDriveFile(rec) {
+  return {
+    getId: () => rec.id,
+    getName: () => rec.name,
+    getSize: () => 1024,
+    setTrashed: (v) => { rec.trashed = !!v; },
+    setContent: () => {},
+    makeCopy: (name, folder) => (folder || mockDriveFolder).addCopy(name)
+  };
+}
+
+// 📄 محتوى الملف اللي هيترمل في اختبارات الصوت/الصور/CSV
+const __mockDownload = { text: '' };
+
+// 🔍 سجل كل نداءات UrlFetchApp (رسايل تليجرام بتيجي بعد الـ AI فبتغطيه ·
+//    التيستز بتدور في السجل كله مش آخر نداء بس)
+const __mockFetchLog = { calls: [] };
+
 const mocks = {
+  __mockDownload: __mockDownload,       // 📄 متاح للتيستز: محتوى الملف المترمل
+  __mockFetchLog: __mockFetchLog,       // 🔍 متاح للتيستز: سجل نداءات UrlFetchApp
+  mockDriveFolder: mockDriveFolder,     // 💾 متاح للتيستز: فولدر درايف الوهمي
   console: { log: () => {}, warn: () => {}, error: () => {} }, // كتم Apps Script logs
   Logger:  { log: () => {} },
 
@@ -88,13 +144,15 @@ const mocks = {
     },
     base64Encode: (s) => Buffer.from(s).toString('base64'),
     sleep: () => {},
-    newBlob: () => ({}),
-    gzip: () => ({}),
+    // 🗜️ البlobs بتحمل اسمها عشان writeCompressed يسمي الملف صح (زي GAS)
+    newBlob: (content, type, name) => ({ _name: name || 'blob', getDataAsString: () => String(content) }),
+    gzip: (blob, name) => ({ _name: name || 'blob.gz' }),
     ungzip: () => ({ getDataAsString: () => '' })
   },
 
   SpreadsheetApp: {
     getActiveSpreadsheet: () => ({
+      getId: () => 'mock-spreadsheet-id',
       getUrl: () => 'https://sheets.example.com/fake',
       getSheetByName: (n) => mockSheetStore[n] ? mockSheet(n) : null,
       insertSheet: (n) => mockSheet(n)
@@ -141,18 +199,36 @@ const mocks = {
   },
 
   DriveApp: {
-    getFoldersByName: () => ({ hasNext: () => false }),
-    createFolder: () => ({
-      getId: () => 'mock-folder',
-      getFiles: () => ({ hasNext: () => false }),
-      createFile: (name) => ({ getName: () => name })
-    }),
-    getFolderById: () => ({ getFiles: () => ({ hasNext: () => false }), createFile: (name) => ({ getName: () => name }) })
+    // 💾 v48: فولدر درايف حقيقي شكلاً · بيدعم النسخ الكاملة (makeCopy) و
+    //    التعداد بالاسم والحذف للطاشة، عشان اختبارات الباكاب الكامل
+    getFoldersByName: (name) => {
+      if (mockDriveFolder._name === name) return { hasNext: () => true, next: () => mockDriveFolder };
+      return { hasNext: () => false };
+    },
+    createFolder: (name) => { mockDriveFolder._name = name; return mockDriveFolder; },
+    getFolderById: (id) => mockDriveFolder,
+    // الملف الأصلي (السبريدشيت نفسه) بيتعمله نسخ · دايماً موجود في الوهمي
+    getFileById: (id) => mockDriveFile({ id: id, name: 'spreadsheet-copy-source', trashed: false })
   },
 
   UrlFetchApp: {
-    fetch: () => ({ getResponseCode: () => 200, getContentText: () => '{"ok":true}' })
+    fetch: (url, options) => {
+      const u = String(url);
+      __mockFetchLog.calls.push({
+        url: u,
+        payload: options && options.payload ? String(options.payload) : ''
+      });
+      // 📄 تحميل ملفات تليجرام (الصوت/الصور/CSV في الاختبارات)
+      if (u.indexOf('/file/') !== -1)
+        return { getResponseCode: () => 200, getContentText: () => __mockDownload.text,
+                 getBlob: () => ({ getDataAsString: () => __mockDownload.text, getBytes: () => [] }) };
+      if (u.indexOf('getFile') !== -1)
+        return { getResponseCode: () => 200, getContentText: () => '{"ok":true,"result":{"file_path":"docs/file.csv"}}' };
+      return { getResponseCode: () => 200, getContentText: () => '{"ok":true}' };
+    }
   },
+
+  Charts: { ChartType: { PIE: 'PIE', COLUMN: 'COLUMN', BAR: 'BAR', LINE: 'LINE' } },
 
   ContentService: { createTextOutput: () => ({}) }
 };

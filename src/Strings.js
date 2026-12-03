@@ -1,11 +1,23 @@
 // ═══════════════ نصوص البوت ═══════════════
 // الطبقة: Presentation · STR + MESSAGES + KEYBOARD + BUTTONS + I18n: كل ما البوت بيقوله
 const STR = {
-  income:       { ar: 'دخل حر (بدون السلف)', en: 'Real income' },
+  income:       { ar: 'الدخل (مرتب + إضافي)', en: 'Income (salary + extra)' },
   expense:      { ar: 'صرف', en: 'Expenses' },
   net:          { ar: 'صافي', en: 'Net' },
   savingRate:   { ar: 'نسبة التوفير', en: 'Saving rate' },
   distribution: { ar: 'التوزيع', en: 'Breakdown' },
+  otherCurLine: { ar: '💵 {cur} · دخل: {in} · صرف: {out} · صافي: {net}', en: '💵 {cur} · income: {in} · spent: {out} · net: {net}' },
+  // 💼 v48: المرتب ودورة المرتب
+  salaryUsage:  { ar: '⚠️ الصيغة: <code>/salary المبلغ [التاريخ]</code>\nمثال: <code>/salary 8400</code> أو <code>/salary 8400 2026-11-28</code>\nالتسجيل بيقفل الدورة القديمة ويفتح واحدة جديدة من تاريخ القبض.', en: '⚠️ Usage: <code>/salary amount [date]</code>\nRecoding closes the old cycle and opens a new one from the pay date.' },
+  cycleTitle:   { ar: '🔁 دورة المرتب · من {start} لحد {end}', en: '🔁 Salary cycle · {start} to {end}' },
+  cycleNone:    { ar: 'مفيش دورة شغالة. سجّل المرتب: <code>/salary 8400</code>', en: 'No active cycle. Record your salary: <code>/salary 8400</code>' },
+  // 📥 v48: الاستيراد الجماعي
+  importUsage:  { ar: '📥 <b>الاستيراد الجماعي</b>\nابعت الأمر وبعديه سطر لكل حركة بالتاريخ:\n<code>/import\n20/11 موبايل 3000\n25/11 استلفت من امي 500</code>\nكل سطر بيتسجل بتاريخه الحقيقي، والباقي بيفهمه الـ AI.', en: '📥 <b>Bulk import</b>\nOne movement per line with its date, right after the command.' },
+  importTooMany:{ ar: '⚠️ الدفعة كبيرة ({n} سطر). قسّمها {max} سطر أو أقل لكل مرة.', en: '⚠️ Too many lines ({n}). Split into batches of {max} or fewer.' },
+  importNothing:{ ar: 'مفهمتش أي حركة واضحة من الدفعة دي 🤔 جرّب صيغة أوضح (التاريخ الأول والباقي وصف الحركة).', en: 'Could not read any movement from this batch 🤔' },
+  importHint:   { ar: '♻️ فيه غلط؟ Reply على الرسالة دي واكتب التصحيح، أو «امسح» لو عايز تشيل الدفعة كلها', en: '♻️ Wrong? Reply to this message with the fix, or "delete" to drop the whole batch' },
+  csvSaved:     { ar: '📄 اتقرا ملف CSV: {n} صف اتسجل', en: '📄 CSV read: {n} rows saved' },
+  csvSkipped:   { ar: '⚠️ {n} صف اتجاهل (بيانات ناقصة أو مبلغ غلط)', en: '⚠️ {n} rows skipped (bad data)' },
   noData:       { ar: 'مفيش حاجة مسجلة 🤷', en: 'Nothing recorded yet 🤷' },
   today:        { ar: 'النهارده', en: 'Today' },
   last7:        { ar: 'آخر ٧ أيام', en: 'Last 7 days' },
@@ -35,7 +47,7 @@ const STR = {
   retryTimeout: { ar: '⏱️ سبت المحاولة بعد ١٢ ساعة والسيرفرات لسه مشغولة، ابعت الرسالة تاني في وقت تاني.', en: '⏱️ Gave up after 12 hours; servers still busy. Please resend later.' },
   dupSkipped:   { ar: 'الرسالة دي كانت اتسجلت خلاص، مش هتتكرر في الشيت 👌', en: 'Already saved before; it will never be saved twice 👌' },
   // 💳 الديون
-  kIncome:      { ar: 'دخل حر', en: 'free money' },
+  kIncome:      { ar: 'دخل', en: 'income' },
   kExpense:     { ar: 'صرف', en: 'expense' },
   kLoanIn:      { ar: 'استلاف (لازم يُرَد)', en: 'borrowed (must repay)' },
   kRepayOut:    { ar: 'سداد دين', en: 'debt repayment' },
@@ -120,7 +132,9 @@ const MESSAGES = {
   HELP: {
     ar: '🤖 <b>أوامر المحفظة:</b>\n\n' +
         '/today · مصاريف النهارده\n/month · الشهر\n/stats · إحصائيات\n/top · أعلى البنود\n' +
+        '/salary 8400 · 💼 سجّل المرتب وافتح دورة جديدة\n/cycle · 🔁 تقرير دورة المرتب الحالية\n' +
         '/debts · 💳 دفتر الديون (اللي عليا واللي ليا)\n/budget · الميزانية\n' +
+        '/import · 📥 استيراد دفعة قديمة (سطر لكل حركة بالتاريخ، أو ملف CSV)\n' +
         '/dashboard · لوحة التحليلات 📊\n/last · آخر ٥ حركات\n/undo · مسح آخر معاملة\n' +
         '/search كلمة · بحث\n/export · CSV\n/backup · مزامنة الداتابيز 💾\n' +
         '/status و /debug · حالة النظام\n/lang ar|en · اللغة\n\n' +
@@ -129,10 +143,14 @@ const MESSAGES = {
         '💳 تسجيل يدوي دقيق (بدون AI):\n/lent صاحبي 200 [2026-08-28] · سلفت لحد\n/borrowed اسم 500 · استلفت\n/repaid اسم 200 · سددت دين\n/collected اسم 200 · استردت سلفة\n'+
         '🔷 سلفة قديمة من فلوس خارج التتبع: /lentold صاحبي 200 2026-08-28\n🔶 دين قديم عليك: /borrowedold اسم 500\n\n' +
         '🤝 أمانات ومخصصات (مش من ميزانية اليوم):\n/hold اسم 500 · حد ساب عندي فلوس\n/unhold اسم 200 · سلمت الأمانة\n/aside غرض 1000 · خصصت من فلوسي\n/unaside غرض 300 · فكيت التخصيص\n/holds · الدفتر كامل\n\n' +
-        '✈️ أول دخل ينزل والعداد مقفول: عداد شهر بيتفتح لوحده ومعاه خطة صرف (/plan 55 5 10 15 15)\n',
+        '✈️ أول دخل ينزل والعداد مقفول: عداد شهر بيتفتح لوحده ومعاه خطة صرف (/plan 55 5 10 15 15)\n\n' +
+        '📥 <b>استيراد القديم:</b> /import وبعديه سطر لكل حركة بالتاريخ (20/11 اكل 75)\nأو اعمل forward لرسايل قديمة من أي شات والبوت يسجلها بتاريخها الأصلي\nأو ابعت ملف CSV (نفس مخرج /export)\n\n' +
+        '🎁 العزومات والضيافة بتتصنف «هدايا» تلقائياً، من غير ما تتخبي في الأكل\n',
     en: '🤖 <b>Wallet commands:</b>\n\n' +
         '/today · today\n/month · this month\n/stats · statistics\n/top · top categories\n' +
+        '/salary 8400 · 💼 record salary, open a new cycle\n/cycle · 🔁 current salary-cycle report\n' +
         '/debts · 💳 debt book (owed by/to me)\n/budget · budgets\n' +
+        '/import · 📥 bulk import (one line per movement, or a CSV file)\n' +
         '/dashboard · analytics 📊\n/last · last 5\n/undo · remove last\n' +
         '/search word · search\n/export · CSV\n/backup · sync DB 💾\n' +
         '/status & /debug · system\n/lang ar|en · language\n\n' +
@@ -140,7 +158,8 @@ const MESSAGES = {
         'Send expenses in any language, loans too:\n"borrowed 500 from a friend" · "repaid dad 1000"'+
         '💳 Manual debt entry (no AI):\n/lent John 200 [2026-08-28]\n/borrowed John 500\n/repaid John 200\n/collected John 200\n\n' +
         '🤝 Holds & earmarks (never in your daily budget):\n/hold John 500 · someone left money with you\n/unhold John 200 · handed it back\n/aside phone 1000 · reserved your own money\n/unaside phone 300 · released it\n/holds · the full book\n\n' +
-        '✈️ First income with no active runway opens a fresh monthly runway + spending plan (/plan 55 5 10 15 15)\n'
+        '✈️ First income with no active runway opens a fresh monthly runway + spending plan (/plan 55 5 10 15 15)\n\n' +
+        '📥 <b>Import old records:</b> /import then one movement per line with its date,\nforward old messages from any chat (original dates are kept), or send a CSV file.\n'
   }
 };
 
