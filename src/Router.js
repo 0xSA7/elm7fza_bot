@@ -152,6 +152,8 @@ class UpdateDispatcher {
       originals[0].tx.rawText || String(msg.reply_to_message.text || ''),
       originals.map(o => o.tx), msg.message_id);
     if (result.transactions.length) return this.applyEdit(msg, result, originals);
+    // 🗑️ v51: طلب مسح بصيغة حرة طويلة الـ AI فهمها → نفس محرك الإلغاء
+    if (result.delete) return this.applyVoidReply(msg, originals);
 
     // ⚠️ مفهوش تعديل واضح، القديم زي ما هو بالظبط (مفيش أي حاجة اتشالت)
     const note = result.reply ? String(result.reply).slice(0, 300) : I18n.t('editUnclear', lang);
@@ -463,7 +465,10 @@ function isDeleteIntent(text) {
     .replace(/[!؟?\.،,:]/g, ' ')
     .replace(/\s+/g, ' ');
   if (!t || /[0-9٠-٩]/.test(t)) return false;   // فيه رقم → ده تصحيح مش مسح
-  if (t.length > 40) return false;              // كلام طويل → يروح للـ AI يفهمه
+  // 📏 v51: الحد اتوسع من 40 لـ 80 حرف · جملة المسح الحقيقية للمستخدم
+  //    «امسح كل العملية سواء كانت ايداع ف مظروف او سحب منه او من خارجه» (58 حرف)
+  //    كانت بتروح للـ AI والرد بيقول «تم مسح» من غير أي حاجة تحصل فعلاً
+  if (t.length > 80) return false;              // كلام طويل جداً → يروح للـ AI يفهمه
   const first = t.split(' ')[0];
   return DELETE_WORDS.indexOf(first) !== -1 || DELETE_WORDS.indexOf(t) !== -1;
 }

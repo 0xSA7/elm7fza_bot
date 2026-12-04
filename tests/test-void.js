@@ -217,3 +217,47 @@ test('صف الإلغاء: بيتسجل بنوع void وبمرجع المجمو�
   // وعرضه كإلغاء واضح
   expect(voids[0].displayLine('ar').indexOf('❌')).not.toBe(-1);
 });
+
+test('الإلغاء: جملة المسح الطويلة الحقيقية بتشتغل (حادثة 4:45 ص)', function () {
+  // الرسالة الفعلية من جلسة 4:45: 58 حرف · كانت بتعدّي حد الـ 40 وبتروح
+  // للـ AI اللي بيرد «تم مسح» من غير أي حاجة تحصل. دلوقتي إلغاء حقيقي.
+  const repo = AppContext.txRepo();
+  const d = AppContext.dispatcher();
+  const LONG_DELETE = 'امسح كل العملية سواء كانت ايداع ف مظروف او سحب منه او من خارجه';
+
+  expect(isDeleteIntent(LONG_DELETE)).toBe(true);      // 📏 الحد الجديد 80
+
+  seedVoidGroup(9360, DateUtils.today(-1), [
+    { amount: 1000, kind: 'expense', category: 'Personal', note: 'موبايل' }]);
+  const live1 = repo.getAll().length;
+  d.handleEditReply({ chat: { id: 'test' }, message_id: 9361,
+    reply_to_message: { message_id: 9360 }, text: LONG_DELETE });
+
+  expect(repo.isVoided(9360)).toBe(true);              // إلغاء حقيقي مش كلام
+  expect(repo.getAll().length).toBe(live1 - 1);
+
+  // والكلام الطويل جداً (> 80) لسه بيروح للـ AI يفهمه
+  expect(isDeleteIntent('امسح ' + 'كلام كتير جداً '.repeat(10))).toBe(false);
+});
+
+test('الإلغاء: طلب مسح بصيغة حرة من الـ AI (delete flag) بينفذ نفس المحرك', function () {
+  const repo = AppContext.txRepo();
+  const d = AppContext.dispatcher();
+  seedVoidGroup(9365, DateUtils.today(-1), [
+    { amount: 150, kind: 'expense', category: 'Food', note: 'عشا' }]);
+
+  // 🤖 الـ AI فهم إنها عملية مسح ورجّع delete=true (زي قاعدة البرومبت الجديدة)
+  //    (بنstub النداء نفسه: قاعدة التوجيه هي المطلوب اختبارها مش الشبكة)
+  const real = d.deps.ai.processCorrection;
+  d.deps.ai.processCorrection = function () {
+    return new ExtractionResult({ is_transaction: true, delete: true,
+      transactions: [], reply: 'تمام' }, '', 9366);
+  };
+  const ret = d.handleEditReply({ chat: { id: 'test' }, message_id: 9366,
+    reply_to_message: { message_id: 9365 },
+    text: 'ارجع شيل الحركة دي نهائياً خلاص كانت غلط من الأول' });
+  d.deps.ai.processCorrection = real;                 // 🧹 رجّعنا الحقيقي
+
+  expect(ret).toBe(true);
+  expect(repo.isVoided(9365)).toBe(true);
+});

@@ -127,6 +127,7 @@ class IntelligenceService {
       'Original message he replied to: "' + String(originalText).slice(0, 400) + '"\n' +
       'Rows currently recorded from it (kind | category | amount currency | date | note | source):\n' + rowsStr + '\n' +
       'Rules: "transactions" must be the COMPLETE corrected list of ALL items of that original message; keep every unchanged item exactly as recorded (same kind/category/amount/date/note/source), apply his fix, keep each original date unless his reply explicitly gives a new date, keep each original source field exactly as recorded, and set is_transaction=true.\n' +
+      'If his reply asks to DELETE/CANCEL the rows (امسح/احذف/الغي/شيلها even inside a long free sentence), return {"is_transaction":true,"delete":true,"transactions":[],"reply":"short confirmation"} and nothing will be recorded.\n' +
       'If his reply is clearly NOT a correction of these rows, return is_transaction=false with a short reply in his language.';
     const parsed = this.gemini.generate([{ text: prompt }], { context: '[Correction]' });
     return new ExtractionResult(parsed, replyText, messageId);

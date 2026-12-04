@@ -43,6 +43,14 @@ cancellation, messages get real formatting, and docs get a chronological record.
   rows with it, so the new group cannot be voided by an old cancellation;
   `findByMessageId`/`existsByMessageId` skip void rows, so replying to a
   cancellation message is a fresh entry, not a duplicate.
+- **Fixed the 4:45 AM incident:** the real message «امسح كل العملية سواء كانت
+  ايداع ف مظروف او سحب منه او من خارجه» (58 chars) exceeded the old 40-char
+  delete-intent cap, went to the AI, and the bot answered «🤔 تم مسح العملية
+  بالكامل» while **nothing was actually deleted**. The cap is now 80 chars,
+  and CORRECTION MODE learned a `delete` flag: when the AI understands a
+  free-form reply as a deletion request, it returns `{"delete":true,
+  "transactions":[]}` and the same void engine executes it. Deletion now
+  works in every phrasing.
 - **Backups carry the full audit:** `BackupService.syncTransactions()` switched
   to `getAllRaw()` (originals + voids + `void_ref` field in each record).
   `/export` CSV intentionally carries live movements only (it is the re-import
@@ -102,9 +110,10 @@ cancellation, messages get real formatting, and docs get a chronological record.
 
 ### Tests
 
-233 (was 215). New `tests/test-void.js` (9 tests: counter return, deposit
+235 (was 215). New `tests/test-void.js` (11 tests: counter return, deposit
 removal, envelope restoration, double-cancel guard, revival cleans stale voids,
-`/undo`, backup completeness, live filter, mirror-row shape) and
+`/undo`, backup completeness, live filter, mirror-row shape, the real
+long-sentence deletion, the AI `delete` flag) and
 `tests/test-classify.js` (8 tests: dictionary words, closed-list demotion +
 badge, historical rows untouched, category learning + priority + prompt line,
 ambiguous-no-learning, person alias learning, `/hints`). Updated

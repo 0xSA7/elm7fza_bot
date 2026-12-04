@@ -1,4 +1,4 @@
-# TESTING · 233 tests against a fake Apps Script
+# TESTING · 235 tests against a fake Apps Script
 
 ## The problem
 
@@ -47,7 +47,7 @@ A tiny in-context framework (`test()`, `expect()` with `toBe/toEqual/toContain/
 toBeTruthy/not`) runs the suites and exits 1 on any failure. That exit code is
 the deploy gate, locally (`deploy.sh` Gate 1) and in CI (workflow stage 2).
 
-## What the 233 tests cover
+## What the 235 tests cover
 
 | Suite | Focus |
 | --- | --- |
@@ -69,7 +69,7 @@ the deploy gate, locally (`deploy.sh` Gate 1) and in CI (workflow stage 2).
 | `test-migrations.js` | v48.1 the E195 incident: a hand-made closed validation list rejects writes with Google's exact message; migrations clear validations first; `txValidationCount()` |
 | `test-funding.js` | v49 funding sources: Source column, `/spend` releases the reservation exactly once, over-envelope fallback with warning, loan purchases off the counter, `/envelopes`, late-logging warning, v49.1 command-reply replacement with envelope inheritance |
 | `test-plan.js` | v50 adaptive plan: 8-step algorithm, cycle history averages, debt payoff with minimum, deficit order, health metrics, Script Property overrides |
-| `test-void.js` | v51 cancellation ledger: money returns to the runway, cancelled deposits leave received cash, `/spend` groups restore the envelope, double-cancel guard, revival cleans stale voids, `/undo` voids the last live group, backups carry the full audit, live/raw read split, mirror-row shape |
+| `test-void.js` | v51 cancellation ledger: money returns to the runway, cancelled deposits leave received cash, `/spend` groups restore the envelope, double-cancel guard, revival cleans stale voids, `/undo` voids the last live group, backups carry the full audit, live/raw read split, mirror-row shape, the real 4:45-AM long-sentence deletion, the AI delete flag |
 | `test-classify.js` | v51 classification: appendix-A dictionary words local and instant, closed-list demotion to Other with the review badge, historical rows untouched, category learning + priority over built-ins + prompt line, ambiguous corrections learn nothing, person-alias learning, `/hints` view/reset |
 | `test-queue`/others | save guarantees, notification behavior |
 

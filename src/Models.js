@@ -94,6 +94,8 @@ class ExtractionResult {
     this.isTransaction = !!parsed.is_transaction;
     this.reply = parsed.reply || '';
     this.runwayUntil = parsed.runway_until || null;   // ✈️ "لحد آخر الشهر الجاي"
+    // 🗑️ v51: طلب مسح بصيغة حرة وصل للـ AI من مسار التصحيح → نفس محرك الإلغاء
+    this.delete = !!parsed.delete;
     this.transactions = (parsed.transactions || [])
       .filter(t => t && Number(t.amount) > 0)
       .map(t => Transaction.fromGemini(t, rawText, messageId));
