@@ -130,8 +130,8 @@ class UpdateDispatcher {
       String(msg.text).slice(0, 60) + ' ⇐ ' + originals.length + ' صفوف',
       { updateId: msg.message_id, lang: lang });
 
-    // 🗑️ «امسح» بالريبلاي = شيل حركات الرسالة دي كلها
-    if (isDeleteIntent(msg.text)) return this.applyDeleteReply(msg, originals);
+    // 🗑️ v51: «امسح» بالريبلاي = إلغاء مش مسح · الأصل يفضل وصف إلغاء بيتسجل
+    if (isDeleteIntent(msg.text)) return this.applyVoidReply(msg, originals);
 
     // 🧠 تصحيح بصيغة سريعة («600 دوا»)، صفر توكنز
     const intent = this.deps.brain ? this.deps.brain.try(msg.text) : null;
@@ -155,7 +155,7 @@ class UpdateDispatcher {
 
     // ⚠️ مفهوش تعديل واضح، القديم زي ما هو بالظبط (مفيش أي حاجة اتشالت)
     const note = result.reply ? String(result.reply).slice(0, 300) : I18n.t('editUnclear', lang);
-    this.deps.telegram.send(msg.chat.id, '🤔 ' + note);
+    this.deps.telegram.send(msg.chat.id, '🤔 ' + TextUtils.esc(note), { parse_mode: 'HTML' });
     return true;
   }
 
@@ -232,7 +232,11 @@ class UpdateDispatcher {
 
     // 🔁 إعادة محاولة من الطابور؟ القديم الحالي هو نتيجة التعديل السابق:
     //    بنشيله وبنحط الجديد → نفس النتيجة مهما اتكرر (idempotent)
-    this.deps.txRepo.deleteRows(this.deps.txRepo.findByMessageId(rootMid));
+    // 🧹 v51: صفوف الإلغاء القديمة على المجموعة دي بتتشال معاه · التعديل بيحيي
+    //    المجموعة من أول وجديد، فإلغاء قديم يفضل واقف هيبطل الجديد بالغلط
+    this.deps.txRepo.deleteRows(
+      this.deps.txRepo.findByMessageId(rootMid)
+        .concat(this.deps.txRepo.findVoidRows(rootMid)));
 
     // 💰 v49.1: تصحيح سريع لمجموعة مربوطة بمظروف والتصحيح من غير مصدر →
     //    وراثة ربط المظروف قبل الربط، فالخصم يفضل مرة واحدة
@@ -243,13 +247,18 @@ class UpdateDispatcher {
     const linked = this.deps.finance.linkEarmarks(result.transactions);
     linked.rows.concat(linked.extra).forEach(t => this.deps.txRepo.add(t));
 
-    let text = '♻️ ' + I18n.t('editDone', lang, { n: linked.rows.length + linked.extra.length }) + ':\n' +
+    // 🧠 v51: التعلم من التصحيح (خطة التصميم §5.4) · كلمة اتصحح تصنيفها
+    //    أو اسم اتصحف → قاعدة شخصية تتحفظ وتشتغل محلياً من دلوقتي (/hints)
+    const learned = learnFromCorrection(originals, result.transactions);
+
+    let text = '♻️ <b>' + I18n.t('editDone', lang, { n: linked.rows.length + linked.extra.length }) + '</b>:\n' +
       linked.rows.concat(linked.extra).map(t => t.displayLine(lang)).join('\n');
     // 💰 v49.1: تحذير نقص المظروف باين في رد التعديل كمان (زي التسجيل الجديد)
     if (linked.warning) text += '\n' + linked.warning;
+    if (learned) text += '\n' + learned;
     const rw = this.deps.finance.runwayLine();
     if (rw) text += '\n\n' + rw;
-    this.deps.telegram.send(msg.chat.id, text);
+    this.deps.telegram.send(msg.chat.id, text, { parse_mode: 'HTML' });
     this.deps.log.info('TX_EDIT',
       linked.rows.concat(linked.extra).map(t => t.category + '=' + t.amount).join(', '),
       { updateId: rootMid, lang: lang });
@@ -258,17 +267,30 @@ class UpdateDispatcher {
     return true;
   }
 
-  applyDeleteReply(msg, originals) {
+  // ❌ v51: «امسح» بقى إلغاء مش مسح · الأصل بيفضل في الشيت وصفوف إلغاء
+  //    بتتسجل بقدره (الفعل + إلغاؤه للمراجعة)، والفلوس بترجع في كل الحسابات:
+  //    خصم ملغي بيرجع للمتبقي، وإيداع ملغي بيتشال من القبض، ومظروف ملغي بيرجع رصيده
+  applyVoidReply(msg, originals) {
     const lang = this.deps.lang.get();
-    this.deps.txRepo.deleteRows(originals);
+    const rootMid = msg.reply_to_message.message_id;
 
-    let text = '🗑️ ' + I18n.t('editDeleted', lang) + ':\n' +
-      originals.map(o => o.tx.displayLine(lang)).join('\n');
+    // 🔒 ملغاية خلاص؟ طمأنة من غير أي صفوف جديدة (امسح تاني/إعادة محاولة)
+    if (this.deps.txRepo.isVoided(rootMid)) {
+      this.deps.telegram.send(msg.chat.id, I18n.t('voidAlready', lang), { parse_mode: 'HTML' });
+      return true;
+    }
+
+    this.deps.txRepo.voidGroup(originals, rootMid, msg.message_id);
+
+    let text = I18n.t('voidTitle', lang) + '\n' +
+      originals.map(o => o.tx.displayLine(lang)).join('\n') + '\n' +
+      I18n.t('voidNote', lang);
     const rw = this.deps.finance.runwayLine();
     if (rw) text += '\n\n' + rw;
-    this.deps.telegram.send(msg.chat.id, text);
-    this.deps.log.info('TX_EDIT_DELETE', originals.length + ' صفوف اتشالت والفلوس رجعت',
-      { updateId: msg.reply_to_message.message_id, lang: lang });
+    this.deps.telegram.send(msg.chat.id, text, { parse_mode: 'HTML' });
+    this.deps.log.info('TX_VOID',
+      originals.length + ' صف اتلغى (الأصل + صف الإلغاء في الشيت)',
+      { updateId: rootMid, lang: lang });
     this.deps.backup.markDirty();
     this.refreshRunwayAmount();
     return true;
@@ -327,7 +349,8 @@ class UpdateDispatcher {
       text += '\n\n✈️ ' + I18n.t('runwaySet', this.deps.lang.get(), { end: DateUtils.shortDate(end) });
     }
     if (extraNote) text += '\n\n' + extraNote;
-    this.deps.telegram.send(msg.chat.id, text);
+    // ✨ v51: رد الحفظ منسق HTML (المبالغ عريضة وسطر العداد واضح)
+    this.deps.telegram.send(msg.chat.id, text, { parse_mode: 'HTML' });
     this.deps.log.info('TX_SAVED',
       result.transactions.map(t => t.category + '=' + t.amount).join(', '),
       { updateId: msg.message_id, lang: this.deps.lang.get() });
@@ -424,6 +447,7 @@ class UpdateDispatcher {
 
 // 🗑️ هل الريبلاي طلب مسح؟ شرط صارم عشان مايمسحش بالغلط:
 //    من غير أي أرقام + أول كلمة من كلمات المسح + كلام قصير (الباقي سيبه للـ AI)
+//    ❌ v51: «المسح» بقى إلغاء بيرجع الفلوس ويسجل الحركتين، مش تشليح فيزيائي
 const DELETE_WORDS = ['امسح', 'امسحي', 'امسحها', 'احذف', 'احذفي', 'احذفها', 'الغي', 'الغها',
   'الغاء', 'إلغاء', 'اسحب', 'اسحبها', 'كان غلط', 'غلطان', 'متسجلش', 'متبصش', 'مكرر', 'متكرر',
   'delete', 'remove', 'cancel', 'void'];
@@ -442,6 +466,69 @@ function isDeleteIntent(text) {
   if (t.length > 40) return false;              // كلام طويل → يروح للـ AI يفهمه
   const first = t.split(' ')[0];
   return DELETE_WORDS.indexOf(first) !== -1 || DELETE_WORDS.indexOf(t) !== -1;
+}
+
+// ═══ 🧠 v51: التعلم من التصحيح (خطة التصميم §5.4) ═══
+// بدل ما تصحح نفس الغلط كل شهر، التصحيح بيتحول لقاعدة شخصية صغيرة:
+// • تصنيف: صحّح تصنيف كلمة مرة (نفس المبلغ) → الكلمة تبقى قاعدة محلية
+// • أسماء: صحّح تهجئة اسم (والاسم الصح معروف في الدفتر) → alias يوحّد التهجئة
+// القواعد في Script Properties مش في موديل: /hints بيرضها لك وتقدر تمسحها
+function learnFromCorrection(originals, fresh) {
+  try {
+    const olds = (originals || []).map(function (o) { return o && o.tx ? o.tx : o; });
+    const news = fresh || [];
+    if (olds.length !== 1 || news.length !== 1) return '';   // قاعدة 1:1 بس، الواضح فقط
+    const a = olds[0], b = news[0];
+
+    // 🗂️ قاعدة تصنيف: نفس النوع ونفس المبلغ، التصنيف بس اللي اتغير
+    if (a.kind === 'expense' && b.kind === 'expense' &&
+        Math.abs(a.amount - b.amount) < 0.01 && a.category !== b.category &&
+        isKnownCategory(b.category)) {
+      const word = correctionTriggerWord(a, b);
+      if (word) {
+        saveCategoryHint(word, b.category);
+        return '🧠 ' + I18n.t('learnedCat', 'ar', { word: word, cat: b.category });
+      }
+    }
+
+    // 👤 قاعدة اسم: نفس نوع الدين/الأمانة ونفس المبلغ، الاسم بس اللي اتغير،
+    //    والاسم الجديد معروف في الدفتر والقديم مجهول → التهجئة القديمة توحّد للجديد
+    const personKind = /^(loan_in|loan_out|repay_in|repay_out|hold_in|hold_out|loan_in_off|loan_out_off)$/.test(a.kind);
+    if (personKind && a.kind === b.kind &&
+        Math.abs(a.amount - b.amount) < 0.01 && a.category !== b.category) {
+      const book = (typeof AppContext !== 'undefined' && AppContext.finance()) ?
+        AppContext.finance().debtBook() : { owed: {}, due: {} };
+      const known = {};
+      Object.keys(book.owed).concat(Object.keys(book.due)).forEach(function (p) { known[p] = true; });
+      // القديم مجهول تماماً (مش في الدفتر ولا في قاموس الأسماء) والجديد معروف → alias
+      if (known[b.category] && !known[a.category] &&
+          canonicalPerson(a.category) === a.category &&
+          savePersonAlias(a.category, b.category))
+        return '🧠 ' + I18n.t('learnedName', 'ar', { from: a.category, to: b.category });
+    }
+  } catch (e) { /* التعلم استرشادي: أي غلطة مش بتوقف التعديل */ }
+  return '';
+}
+
+// 🔎 الكلمة اللي سببت التصنيف الغلط: من نص الأصل، من غير أفعال ووحدات وحروف
+//    وأسماء التصنيفات · لو كلمة واحدة واضحة بس → هي دي اللي تتحفظ قاعدة
+function correctionTriggerWord(oldTx, newTx) {
+  const skip = {};
+  (CONFIG.INTENTS.SPEND_VERBS || []).concat(CONFIG.INTENTS.INCOME_VERBS || [],
+    CONFIG.INTENTS.UNITS || [], CONFIG.INTENTS.PREPS || [])
+    .forEach(function (w) { skip[String(w).trim().toLowerCase()] = true; });
+  const notName = {};
+  [oldTx.category, newTx.category, 'Other'].forEach(function (c) {
+    notName[String(c).toLowerCase()] = true;
+  });
+  const tokens = String(oldTx.rawText || '')
+    .split(/[^\p{L}\p{N}]+/u)
+    .map(function (w) { return w.trim(); })
+    .filter(function (w) {
+      return w.length >= 3 && !/^\d+$/.test(w) &&
+             !skip[w.toLowerCase()] && !notName[w.toLowerCase()];
+    });
+  return tokens.length === 1 ? tokens[0] : '';   // مش واضحة → مايتعلمش حاجة غلط
 }
 
 // 📨 v48: تاريخ رسالة الفوروارد الأصلي (forward_date بيجي بالثواني)

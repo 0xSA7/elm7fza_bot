@@ -5,7 +5,7 @@
 > chat, thinks with Gemini, keeps its books in Google Sheets, and runs for $0/month
 > on Google Apps Script.
 
-**Bot:** @elm7fza_bot · **Stack:** Google Apps Script + Google Sheets + Gemini + Telegram Bot API + GitHub Actions · **Tests:** 125, all green · **Released versions:** 47 · **License:** MIT
+**Bot:** @elm7fza_bot · **Stack:** Google Apps Script + Google Sheets + Gemini + Telegram Bot API + GitHub Actions · **Tests:** 233, all green · **Released versions:** 51 · **License:** MIT
 
 This repo is fully documented: what the system is, how to use it, how every
 piece works, and how to build your own from zero.
@@ -27,7 +27,7 @@ piece works, and how to build your own from zero.
 | Input | Quick text («50 مواصلات»), free-form narrative, voice notes, receipt photos |
 | Local brain | Common phrases and simple expenses parse instantly with zero AI calls |
 | AI parsing | Gemini turns messy Egyptian Arabic into structured transactions |
-| Correction | Reply to any old message to edit it, or say «امسح» to delete it and get your money back in the totals |
+| Correction | Reply to any old message to edit it, or say «امسح» to cancel it: the original stays in the sheet with a void row next to it, and the money returns in every total |
 | Runway | «فلوسي لازم تكفيني لحد آخر الشهر»: live daily allowance and burn tracking; salary-anchored: first income after expiry opens a fresh monthly runway automatically, with a percentage spending plan (default 55/5/10/15/15, `/plan`) |
 | Debt book | What I owe, what I'm owed, repayments that actually reduce balances, every currency on its own line (EGP + USD never mixed) |
 | Holds & earmarks | «حد ساب عندي فلوس» or «خصصت للموبايل»: money in your pocket the daily allowance never touches (`/hold`, `/aside`, `/holds`) |

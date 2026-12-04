@@ -174,6 +174,97 @@ function canonicalPerson(raw) {
   if (direct) return direct;
   return _personCiIndex()[name.toLowerCase()] || name;
 }
+
+// ═══ 🧠 v51: القاموس الشخصي للتصنيفات (خطة التصميم §5.4) ═══
+// كل تصحيح بالريبلاي فرصة تعلم: صحّح تصنيف كلمة مرة، والقاعدة تتحفظ
+// في Script Properties (CATEGORY_HINTS) وتشتغل محلياً فوراً من غير AI.
+// قاموس صغير قابل للتفتيش: /hints للعرض و /hints reset للمسح.
+let _hintsCache = { raw: null, map: null };
+function __resetHintsCache() { _hintsCache = { raw: null, map: null }; }
+
+function getCategoryHints() {
+  if (_hintsCache.raw !== null) return _hintsCache.map;
+  let raw = '';
+  try {
+    raw = String(PropertiesService.getScriptProperties().getProperty('CATEGORY_HINTS') || '');
+  } catch (e) { raw = ''; }
+  const parsed = raw ? TextUtils.safeJson(raw) : {};
+  const map = {};
+  Object.keys(parsed || {}).forEach(function (k) {
+    const v = parsed[k];
+    if (typeof v === 'string' && v.trim()) map[String(k).trim()] = v.trim();
+  });
+  _hintsCache.raw = raw;
+  _hintsCache.map = map;
+  return map;
+}
+
+// 🧠 حد أقصى للقاموس عشان ميكبرش بلا حدود: أقدم قاعدة بتتشال
+const CATEGORY_HINTS_MAX = 60;
+function saveCategoryHint(word, category) {
+  const w = String(word || '').trim(), c = String(category || '').trim();
+  if (!w || w.length < 2 || !c) return false;
+  const map = getCategoryHints();
+  map[w] = c;
+  const keys = Object.keys(map);
+  while (keys.length > CATEGORY_HINTS_MAX) { delete map[keys.shift()]; }
+  try {
+    PropertiesService.getScriptProperties().setProperty('CATEGORY_HINTS', JSON.stringify(map));
+    __resetHintsCache();
+  } catch (e) { return false; }
+  return true;
+}
+
+function clearCategoryHints() {
+  try {
+    PropertiesService.getScriptProperties().deleteProperty('CATEGORY_HINTS');
+  } catch (e) {}
+  __resetHintsCache();
+}
+
+// 👤 v51: إضافة تهجئة جديدة لاسم شخص معروف (alias) في PERSON_ALIASES
+//    (نفس التخزين اللي بيقرأه canonicalPerson، فالتوحيد بيشتغل من التنفيذ اللي بعده)
+function savePersonAlias(alias, canonical) {
+  const a = String(alias || '').trim(), c = String(canonical || '').trim();
+  if (!a || !c || a === c) return false;
+  let map = {};
+  try {
+    map = TextUtils.safeJson(String(
+      PropertiesService.getScriptProperties().getProperty('PERSON_ALIASES') || '')) || {};
+  } catch (e) { map = {}; }
+  if (map[a]) return false;                      // التهجئة دي ليها قاعدة خلاص
+  map[a] = c;
+  try {
+    PropertiesService.getScriptProperties().setProperty('PERSON_ALIASES', JSON.stringify(map));
+    __resetPersonCaches();
+  } catch (e) { return false; }
+  return true;
+}
+
+// 🗂️ v51: القايمة المقفولة للتصنيفات (خطة التصميم §5.3) · الافتراضية + تاب Categories،
+//    مفيش تصنيف جديد يطلع من الـ AI: الغريب بيتسجل «غيره» بعلامة مراجعة.
+//    memo مرة واحدة لكل تنفيذ + reset hook للتيستز.
+let _catCache = null;
+function __resetCategoryCache() { _catCache = null; }
+function knownCategories() {
+  if (_catCache) return _catCache;
+  const set = {};
+  (CONFIG.DEFAULT_CATEGORIES || []).forEach(function (c) { set[String(c).toLowerCase()] = c; });
+  try {
+    const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEETS.CATEGORIES);
+    if (sh && sh.getLastRow() >= 2) {
+      sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().forEach(function (r) {
+        const v = String(r[0]).trim();
+        if (v) set[v.toLowerCase()] = v;
+      });
+    }
+  } catch (e) {}
+  _catCache = set;
+  return set;
+}
+function isKnownCategory(name) {
+  return Object.prototype.hasOwnProperty.call(knownCategories(), String(name || '').trim().toLowerCase());
+}
 class UpdateDeduper {
   constructor(props) { this.props = props; }
   seen(updateId) {

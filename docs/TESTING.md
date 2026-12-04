@@ -1,4 +1,4 @@
-# TESTING · 125 tests against a fake Apps Script
+# TESTING · 233 tests against a fake Apps Script
 
 ## The problem
 
@@ -47,7 +47,7 @@ A tiny in-context framework (`test()`, `expect()` with `toBe/toEqual/toContain/
 toBeTruthy/not`) runs the suites and exits 1 on any failure. That exit code is
 the deploy gate, locally (`deploy.sh` Gate 1) and in CI (workflow stage 2).
 
-## What the 125 tests cover
+## What the 233 tests cover
 
 | Suite | Focus |
 | --- | --- |
@@ -62,6 +62,15 @@ the deploy gate, locally (`deploy.sh` Gate 1) and in CI (workflow stage 2).
 | `test-holds.js` | v47 holds & earmarks: kinds exist with zero cash, person unification on hold rows, per-currency `holdsBook` netting, never in the debt book, EGP reserves subtract from the runway (USD doesn't), manual commands `/hold` `/unhold` `/aside` `/unaside` with dedup, AI prompt carries the new kinds |
 | `test-currency.js` | v47 multi-currency debts: EGP and USD are separate fields for the same person, USD repayment nets only USD, report shows both currencies side by side, per-currency net lines, decimal-aware `fmt` (28.66 stays 28.66) |
 | `test-runway2.js` | v47 salary runway & plan: expired runways are not active (no divide-by-zero digests), auto-open from income with month clamping, income inside a live runway tops it up, save banner with the plan, bucket budgets and spend mapping, over-plan warnings, `/plan` set/reject/reset |
+| `test-salary.js` | v48 salary cycle: `/salary` rotation, cycle report window, Amount = actual received cash, dup-guard on retries |
+| `test-import.js` | v48 bulk import: dated lines parse locally (zero tokens) as one editable group, free lines go to the AI in one call, CSV files, batch limits, cancel-by-reply of a batch |
+| `test-currency.js` (v48 part) | currency-separated reports: EGP main figures, other currencies on their own lines, no merging |
+| `test-backup-snapshot.js` | v48 full Drive snapshots of the entire spreadsheet, daily cadence, keep-last-30 pruning |
+| `test-migrations.js` | v48.1 the E195 incident: a hand-made closed validation list rejects writes with Google's exact message; migrations clear validations first; `txValidationCount()` |
+| `test-funding.js` | v49 funding sources: Source column, `/spend` releases the reservation exactly once, over-envelope fallback with warning, loan purchases off the counter, `/envelopes`, late-logging warning, v49.1 command-reply replacement with envelope inheritance |
+| `test-plan.js` | v50 adaptive plan: 8-step algorithm, cycle history averages, debt payoff with minimum, deficit order, health metrics, Script Property overrides |
+| `test-void.js` | v51 cancellation ledger: money returns to the runway, cancelled deposits leave received cash, `/spend` groups restore the envelope, double-cancel guard, revival cleans stale voids, `/undo` voids the last live group, backups carry the full audit, live/raw read split, mirror-row shape |
+| `test-classify.js` | v51 classification: appendix-A dictionary words local and instant, closed-list demotion to Other with the review badge, historical rows untouched, category learning + priority over built-ins + prompt line, ambiguous corrections learn nothing, person-alias learning, `/hints` view/reset |
 | `test-queue`/others | save guarantees, notification behavior |
 
 ### The guard tests (the ones that keep past mistakes dead)

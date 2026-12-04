@@ -32,8 +32,10 @@ class BackupService {
   }
 
   // ── المعاملات: الداتا الكاملة، مضغوطة وبتتحدث مع كل عملية ──
+  // 📝 v51: القراية الخام بالملغي (getAllRaw) مش الحية بس · الباكاب مرجع المراجعة:
+  //    كل صف أصلي وصف إلغائه موجودين، مفيش أي حاجة بتضيع من سجل الحسابات
   syncTransactions() {
-    const rows = this.tx.getAll();
+    const rows = this.tx.getAllRaw();
     const lines = rows.map(t => JSON.stringify(this.toRecord(t)));
     this.writeCompressed(CONFIG.BACKUP.TX_FILE, lines.join('\n'));
     this.writeFilePlain(CONFIG.BACKUP.META_FILE, JSON.stringify({
@@ -94,7 +96,9 @@ class BackupService {
       message_id: t.messageId,
       created_at: t.createdAt instanceof Date
         ? Utilities.formatDate(t.createdAt, DateUtils.tz, "yyyy-MM-dd'T'HH:mm:ss")
-        : String(t.createdAt)
+        : String(t.createdAt),
+      source: t.source || '',
+      void_ref: t.voidRef || ''   // ❌ v51: صفوف الإلغاء بتربط بالمجموعة الأصلية
     };
   }
 

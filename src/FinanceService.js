@@ -17,8 +17,12 @@ class FinanceService {
     const lang = this.i18n.get();
     const head = rows.length === 1
       ? this.t('savedOne') : this.t('savedMany', { n: rows.length });
-    let text = '✅ ' + head + ':\n' + rows.map(t => t.displayLine(lang)).join('\n');
+    // ✨ v51: الرأس عريض والمبالغ عريضة (رسايل الحفظ بتيجي HTML من دلوقتي)
+    let text = '✅ <b>' + head + '</b>:\n' + rows.map(t => t.displayLine(lang)).join('\n');
     if (linked.warning) text += '\n' + linked.warning;
+    // 🗂️ v51: تصنيف «غيره» من الـ AI → تلميح تعديل بدل ما يفضل واقف محدش ياخد باله
+    const review = rows.filter(t => t.needsReview).length;
+    if (review) text += '\n⚠️ ' + this.t('needsReviewNote');
     if (opened) {
       let banner = this.t('runwayAuto', { start: DateUtils.shortDate(opened.start),
                                          end: DateUtils.shortDate(opened.end) });
@@ -165,8 +169,9 @@ class FinanceService {
     const st = this.runwayStatus();
     if (!st) return '';
     // ✈️ سطر هادي: باقي وسماح بس (القبض الكامل في /runway) + تاريخ من غير سنة
-    return this.t('runwayLine', { left: TextUtils.fmt(st.remaining),
-                                   daily: TextUtils.fmt(st.allowed),
+    // ✨ v51: الأرقام عريضة · كل رسايل الرد بتيجي HTML
+    return this.t('runwayLine', { left: '<b>' + TextUtils.fmt(st.remaining) + '</b>',
+                                   daily: '<b>' + TextUtils.fmt(st.allowed) + '</b>',
                                    end: DateUtils.shortDate(st.end), icon: st.icon });
   }
 
@@ -190,11 +195,19 @@ class FinanceService {
     return out;
   }
 
+  // ↩️ v51: /undo بقى إلغاء مش مسح · آخر مجموعة حية تتلغى بصفوف إلغاء،
+  //    الأصل بيفضل في الشيت والفلوس بترجع في كل الحسابات (نفس محرك «امسح» بالريبلاي)
   undo() {
-    const tx = this.tx.deleteLast();
-    if (!tx) return this.t('nothingToUndo');
-    return '↩️ ' + this.t('undone') + ': ' + TextUtils.fmt(tx.amount) + ' ' +
-           tx.currency + ' · ' + tx.category + (tx.note ? ' (' + tx.note + ')' : '');
+    const group = this.tx.lastLiveGroup();
+    if (!group) return this.t('nothingToUndo');
+    this.tx.voidGroup(group.rows, group.mid, '');
+    const lang = this.i18n.get();
+    let text = '↩️ <b>' + this.t('undone') + '</b>:\n' +
+      group.rows.map(o => (o.tx || o).displayLine(lang)).join('\n') + '\n' +
+      this.t('voidNote');
+    const rw = this.runwayLine();
+    if (rw) text += '\n\n' + rw;
+    return text;
   }
 
   // 💱 v47: رصيد شخص بأكثر من عملة: «2,150 EGP + 28.66 USD» · كل عملة لوحدها ومفيش تحويل

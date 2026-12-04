@@ -93,11 +93,12 @@ test('/import: السطور المحلية تتسجل صفر توكنز وبمع
   expect(rows[1].tx.date).toBe(d2);
   expect(repo.getAll().length).toBe(before + 2);
 
-  // ♻️ المجموعة قابلة للتعديل بالريبلاي زي أي رسالة عادية: «امسح» بتشيل الدفعة كلها
+  // ♻️ المجموعة قابلة للتعديل بالريبلاي زي أي رسالة عادية: «امسح» بتلغي الدفعة كلها
+  //    ❌ v51: الإلغاء مش المسح · الأصل بيفضل في السجل لكنه خارج كل الحسابات
   const d = AppContext.dispatcher();
   d.handleEditReply({ chat: { id: 'test' }, message_id: 9801,
     reply_to_message: { message_id: 9800 }, text: 'امسح' });
-  expect(repo.findByMessageId(9800).length).toBe(0);
+  expect(repo.isVoided(9800)).toBe(true);
   expect(repo.getAll().length).toBe(before);
 });
 

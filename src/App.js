@@ -227,6 +227,30 @@ function doctor() {
     if (!CONFIG.ADAPTIVE || !CONFIG.ADAPTIVE.DEBT_PCT || !CONFIG.ADAPTIVE.SAVINGS_PCT)
       throw new Error('إعدادات ADAPTIVE ناقصة');
   });
+  check('الإلغاء: صفوف void بدل المسح + رجوع الفلوس + السجل كامل', function () {
+    // ❌ v51: «امسح» و /undo بيقلبوا الحركة بصف إلغاء مرآة · الأصل بيفضل في الشيت
+    const r = AppContext.txRepo();
+    if (typeof r.voidGroup !== 'function' || typeof r.isVoided !== 'function' ||
+        typeof r.getAllRaw !== 'function' || typeof r.lastLiveGroup !== 'function' ||
+        typeof r.findVoidRows !== 'function')
+      throw new Error('محرك الإلغاء ناقص، شغّل آخر نسخة من الكود');
+    if (CONFIG.TX_HEADERS.indexOf('Void Ref') === -1 || !CONFIG.KINDS.void)
+      throw new Error('عمود Void Ref أو نوع void ناقص');
+    if (typeof AppContext.dispatcher().applyVoidReply !== 'function')
+      throw new Error('رد الإلغاء ناقص');
+  });
+  check('التصنيف: قايمة مقفولة + قاموس شخصي + تعلم من التصحيح', function () {
+    // 🧠 v51: خطة التصميم §5 · قواعد أول ثم AI، والتصحيح يبقى قاعدة
+    if (typeof getCategoryHints !== 'function' || typeof saveCategoryHint !== 'function' ||
+        typeof knownCategories !== 'function' || typeof learnFromCorrection !== 'function')
+      throw new Error('محرك التصنيف والتعلم ناقص، شغّل آخر نسخة من الكود');
+    if (!isKnownCategory('Food') || isKnownCategory('تصنيف-مخترع-مش-موجود'))
+      throw new Error('القايمة المقفولة بتحسب غلط');
+    if (typeof AppContext.commands().map.hints !== 'function')
+      throw new Error('أمر /hints ناقص');
+    if (AppContext.ai().buildPrompt('test').indexOf('closedlist') === -1)
+      throw new Error('قاعدة القايمة المقفولة مش في البرومبت، شغّل migrateToV51');
+  });
   check('تليجرام: إرسال رسالة', function () {
     AppContext.telegram().api('sendMessage', { chat_id: AppContext.secrets().chatId, text: '🔧 Doctor: send test' });
   });

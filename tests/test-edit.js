@@ -55,18 +55,24 @@ test('التعديل: ريبلاي بصيغة سريعة بيبدّل القدي
   expect(repo.getAll().length).toBe(before - 1);     // 2 اتشالوا و 1 اتحط
 });
 
-test('التعديل: ريبلاي بـ «امسح» بيشيل الحركات والفلوس ترجع', function () {
+test('التعديل: ريبلاي بـ «امسح» بينسق إلغاء والفلوس بترجع (v51)', function () {
   const repo = AppContext.txRepo();
   const d = AppContext.dispatcher();
   seedOriginal(d, 9105, '2026-10-30');
   const before = repo.getAll().length;
+  const beforeRaw = repo.getAllRaw().length;
 
   const ret = d.handleEditReply({ chat: { id: 'test' }, message_id: 9106,
     reply_to_message: { message_id: 9105 }, text: 'امسح دي' });
 
   expect(ret).toBe(true);
+  // ❌ v51: إلغاء مش مسح · التقارير شايفة أقل (الفلوس رجعت)...
   expect(repo.getAll().length).toBe(before - 2);
-  expect(repo.findByMessageId(9105).length).toBe(0);
+  // ...لكن السجل الخام بيكبر: الأصل بيفضل + صفّي إلغاء مرايه (الفعل وإلغاؤه)
+  expect(repo.getAllRaw().length).toBe(beforeRaw + 2);
+  expect(repo.isVoided(9105)).toBe(true);
+  expect(repo.findByMessageId(9105).length).toBe(2);   // الأصل لسه موجود للمراجعة
+  expect(repo.findByMessageId(9106).length).toBe(0);   // صفوف الإلغاء مش معاملات
 });
 
 test('التعديل: «امسح» مع رقم = مش مسح (أمان: بتفضل تصحيح)', function () {

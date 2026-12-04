@@ -1,7 +1,7 @@
 // ═══════════════ الإعدادات ═══════════════
 // الطبقة: Config · ثوابت التشغيل: تابات، تصنيفات، عقل محلي، أنواع حركات، سحب ومحاولات
 const CONFIG = {
-  VERSION: 50,
+  VERSION: 51,
   BASE_CURRENCY: 'EGP',   // 💱 العملة الأساسية للعداد والخطة والتقارير · الباقي خانات مستقلة
   MODEL: 'gemini-3.8-flash',
   SHEETS: {
@@ -12,8 +12,10 @@ const CONFIG = {
   RUNWAY_HEADERS: ['Status', 'Start', 'End', 'Amount', 'Updated At'],
   // 💰 v49: عمود مصدر التمويل · '' = من فلوسك (العداد) · 'earmark:<الغرض>' = من مخصص · 'loan' = من فلوس سلفة
   //    الصرف من سلفة عمره ما يدخل عداد المرتب: الفلوس أصلاً ماهيتها دخل
+  // ❌ v51: عمود مرجع الإلغاء · صف «void» بيحمل هنا رقم رسالة المجموعة الملغاة،
+  //    فالأصل بيفضل في الشيت والإلغاء بيتسجل جنبه (الفعل + إلغاؤه للمراجعة)
   TX_HEADERS: ['Date', 'Amount', 'Currency', 'Type', 'Category', 'Note',
-               'Original Message', 'Message ID', 'Created At', 'Source'],
+               'Original Message', 'Message ID', 'Created At', 'Source', 'Void Ref'],
   // ⏰ v49: حركة بتاريخ أقدم من كده يوم (وجوه الدورة) = تسجيل متأخر → تحذير فوري وإعادة حساب
   LATE_LOG_DAYS: 2,
   LOG_HEADERS: ['Timestamp', 'Level', 'Event', 'Status', 'Update ID', 'Lang', 'Details', 'Raw'],
@@ -78,6 +80,12 @@ const CONFIG = {
       'شخصي':'Personal','ايجار':'Home','اثاث':'Home',
       // 💰 v49: من قاموس الخطة (جدول 15): غرض مخصص شائع → تصنيفه الصح
       'موبايل':'Personal','موبايلي':'Personal','تليفون':'Personal','شنطة':'Personal','نظارة':'Personal',
+      // 🗂️ v51: تكملة قاموس الملحق أ (خطة التصميم): كلمات مصرية شائعة كانت بتروح للـ AI
+      //    من غير داعي · دلوقتي محلية فورية وبصفر توكنز
+      'هدية':'Gifts','هدايا':'Gifts','عيد':'Gifts','مولد':'Gifts',
+      'فرابية':'Outings','قعدة':'Outings',
+      'جزمة':'Clothes','مية':'Food','ميه':'Food','ماية':'Food',
+      'تحاليل':'Health','استشارة':'Health','امتحان':'Education','حلاقة':'Personal',
       'food':'Food','coffee':'Outings','transport':'Transport','lunch':'Food'
     },
     SPEND_VERBS: ['صرفت', 'صرفت', 'دفعت', 'شريت', 'ولعت', 'وليت', 'خدت', 'اخدت',
@@ -100,7 +108,11 @@ const CONFIG = {
     hold_in:      { sign: '',  icon: '🤝', strKey: 'kHoldIn',     cash: 0 },
     hold_out:     { sign: '',  icon: '🤝', strKey: 'kHoldOut',    cash: 0 },
     earmark:      { sign: '',  icon: '✋', strKey: 'kEarmark',    cash: 0 },
-    earmark_out:  { sign: '',  icon: '✋', strKey: 'kEarmarkOut', cash: 0 }
+    earmark_out:  { sign: '',  icon: '✋', strKey: 'kEarmarkOut', cash: 0 },
+    // ❌ v51: صف الإلغاء · مرآة للحركة الأصلية بمرجعها في عمود Void Ref.
+    //    مش بيتحسب في أي تقرير ولا عداد، بس بيخلي «امسح» قابل للمراجعة:
+    //    الفلوس بترجع (خصم أو إيداع) من غير مسح أي صف من الشيت
+    void:         { sign: '',  icon: '❌', strKey: 'kVoid',       cash: 0 }
   },
   DEBT_KINDS: ['loan_in', 'repay_out'],   // حركات الدين اللي عليا
   LOAN_KINDS: ['loan_out', 'repay_in'],   // حركات السلف اللي ليا
@@ -182,6 +194,7 @@ const CONFIG = {
     { command: 'aside',        description: 'خصصت لغرض: /aside غرض 1000' },
     { command: 'unaside',      description: 'فك تخصيص: /unaside غرض 1000' },
     { command: 'plan',         description: '📋 الخطة: /plan auto تكيفية · /plan 55 5 10 15 15' },
+    { command: 'hints',        description: '🧠 القاموس الشخصي المتعلم من تصحيحاتك' },
     { command: 'getprompt',    description: 'اعرض البرومبت' },
     { command: 'setprompt',    description: 'عدّل البرومبت' }
   ],

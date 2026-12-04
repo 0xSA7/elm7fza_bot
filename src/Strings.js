@@ -15,7 +15,7 @@ const STR = {
   importUsage:  { ar: '📥 <b>الاستيراد الجماعي</b>\nابعت الأمر وبعديه سطر لكل حركة بالتاريخ:\n<code>/import\n20/11 موبايل 3000\n25/11 استلفت من امي 500</code>\nكل سطر بيتسجل بتاريخه الحقيقي، والباقي بيفهمه الـ AI.', en: '📥 <b>Bulk import</b>\nOne movement per line with its date, right after the command.' },
   importTooMany:{ ar: '⚠️ الدفعة كبيرة ({n} سطر). قسّمها {max} سطر أو أقل لكل مرة.', en: '⚠️ Too many lines ({n}). Split into batches of {max} or fewer.' },
   importNothing:{ ar: 'مفهمتش أي حركة واضحة من الدفعة دي 🤔 جرّب صيغة أوضح (التاريخ الأول والباقي وصف الحركة).', en: 'Could not read any movement from this batch 🤔' },
-  importHint:   { ar: '♻️ فيه غلط؟ Reply على الرسالة دي واكتب التصحيح، أو «امسح» لو عايز تشيل الدفعة كلها', en: '♻️ Wrong? Reply to this message with the fix, or "delete" to drop the whole batch' },
+  importHint:   { ar: '♻️ فيه غلط؟ Reply على الرسالة دي واكتب التصحيح، أو «امسح» لو عايز تلغي الدفعة كلها (الفلوس بترجع والأصل بيفضل في السجل)', en: '♻️ Wrong? Reply to this message with the fix, or "delete" to cancel the whole batch (money returns; the original stays in the log)' },
   csvSaved:     { ar: '📄 اتقرا ملف CSV: {n} صف اتسجل', en: '📄 CSV read: {n} rows saved' },
   csvSkipped:   { ar: '⚠️ {n} صف اتجاهل (بيانات ناقصة أو مبلغ غلط)', en: '⚠️ {n} rows skipped (bad data)' },
   noData:       { ar: 'مفيش حاجة مسجلة 🤷', en: 'Nothing recorded yet 🤷' },
@@ -39,8 +39,8 @@ const STR = {
   noNote:       { ar: 'بدون ملاحظة', en: 'no note' },
   savedOne:     { ar: 'اتسجلت', en: 'Saved' },
   savedMany:    { ar: 'اتسجلت {n} حركات', en: '{n} transactions saved' },
-  nothingToUndo:{ ar: 'مفيش حاجة أتمسحها', en: 'Nothing to undo' },
-  undone:       { ar: 'مسحت', en: 'Removed' },
+  nothingToUndo:{ ar: 'مفيش حاجة ألغيها', en: 'Nothing to undo' },
+  undone:       { ar: 'ألغيت آخر حركة والفلوس رجعت', en: 'Cancelled the last movement; money is back' },
   unknownCmd:   { ar: 'ميعرفنيش الأمر ده 🤔 جرّب /help', en: 'Unknown command 🤔 try /help' },
   unsupported:  { ar: 'ابعتلي كتابة أو صوت أو صورة فاتورة 🙏', en: 'Send me text, voice, or a receipt photo 🙏' },
   aiBusyQueued: { ar: '⏳ سيرفرات الذكاء الاصطناعي عليها ضغط دلوقتي، مش محتاج تعمل أي حاجة، هحاول تلقائياً وأبلغك أول ما تنجح (لحد ١٢ ساعة).', en: '⏳ AI servers are busy right now; no action needed, I\'ll keep retrying and will confirm once it goes through (up to 12 hours).' },
@@ -71,6 +71,8 @@ const STR = {
   debtCmdUsage: { ar: '⚠️ الصيغة: {cmd} <الاسم> <المبلغ> [التاريخ YYYY-MM-DD]\nمثال: <code>{cmd} صاحبي 200 2026-08-28</code>', en: '⚠️ Usage: {cmd} <name> <amount> [date YYYY-MM-DD]\nExample: <code>{cmd} John 200 2026-08-28</code>' },
   kLoanOutOff: { ar: 'سلفة قديمة (فلوس خارج التتبع)', en: 'off-book loan (old untracked cash)' },
   kLoanInOff:  { ar: 'دين قديم (من قبل التتبع)', en: 'off-book debt (pre-tracking)' },
+  // ❌ v51: الإلغاء بدل المسح · الحركتين (الفعل وإلغاؤه) بتتفضل في الشيت
+  kVoid:       { ar: 'إلغاء', en: 'cancellation' },
   // 🤝✋ الأمانات والمخصصات (v47)
   kHoldIn:      { ar: 'أمانة معايا (مش بتاعتي)', en: 'holding (not his money)' },
   kHoldOut:     { ar: 'سلمت أمانة', en: 'handed back' },
@@ -88,6 +90,17 @@ const STR = {
   outOfCycle:   { ar: 'حركة بتاريخ قبل بداية الدورة ({start}) · عداد الدورة مش هيتأثر بيها', en: 'Dated before the current cycle ({start}); the counter is unaffected' },
   srcLoan:      { ar: 'من سلفة (بره العداد)', en: 'from a loan (off the counter)' },
   srcEarmark:   { ar: 'من مخصص', en: 'from an earmark' },
+  // 🗂️ v51: القايمة المقفولة + التعلم من التصحيح
+  reviewMark:   { ar: 'مراجعة', en: 'needs review' },
+  needsReviewNote: { ar: 'فيه حركة تصنيفها مش من القايمة فاتسجلت «غيره» · لو غلط اعمل Reply عليها واكتب التصحيح والبوت يتعلم', en: 'A category outside the closed list was recorded as "Other": reply with the fix and the bot learns it' },
+  learnedCat:   { ar: 'اتعلمت: «{word}» من دلوقتي بتتصنف {cat} لوحدها', en: 'Learned: "{word}" now maps to {cat} by itself' },
+  learnedName:  { ar: 'اتعلمت: «{from}» = {to} في دفتر الأسماء من دلوقتي', en: 'Learned: "{from}" = {to} in the name book from now on' },
+  hintsTitle:   { ar: 'القاموس الشخصي · اتعلم من تصحيحاتك', en: 'Personal dictionary · learned from your corrections' },
+  hintsEmpty:   { ar: 'لسه مفيش قواعد متعلمة. صحّح أي حركة بالريبلاي (زي «دي خروجة مش اكل») والقاعدة هتتعلم لوحدها.', en: 'No learned rules yet. Correct any entry by reply (e.g. "this is outings not food") and the rule learns itself.' },
+  hintsCats:    { ar: 'كلمات → تصنيفات:', en: 'words → categories:' },
+  hintsNames:   { ar: 'تهجئات أسماء موحدة:', en: 'unified name spellings:' },
+  hintsFoot:    { ar: 'القواعد دي بتشتغل قبل الـ AI وبصفر توكنز · تصحيحك بيتقدم على القاموس المدمج · للمسح: /hints reset', en: 'These rules run before the AI at zero tokens · your corrections override the built-ins · clear: /hints reset' },
+  hintsReset:   { ar: '🧠 القاموس الشخصي اتمسح ورجع للقاموس المدمج بس', en: '🧠 Personal dictionary cleared; back to built-ins only' },
   envTitle:     { ar: 'المظاريف · أمانات ومخصصات', en: 'Envelopes · holds and earmarks' },
   envEmpty:     { ar: 'خلص', en: 'empty' },
   envDetail:    { ar: 'اتحجز {set} · اتصرف {spent}', en: 'set aside {set} · spent {spent}' },
@@ -128,8 +141,12 @@ const STR = {
   runwayLine:   { ar: '✈️ باقي {left} · سماحك {daily} ج/يوم لحد {end} {icon}', en: '✈️ {left} left · {daily}/day until {end} {icon}' },
   runwayReport: { ar: '✈️ <b>العداد</b> · من {start} لحد {end}\n\n💵 القبض في الفترة: {in}ج\n💸 الصرف: {out}ج\n💰 الباقي: {left}ج\n🎯 سماح يومي: {daily}ج (لسه {n} يوم) {icon}', en: '✈️ <b>Runway</b> · {start} to {end}\n\n💵 Income in period: {in}\n💸 Spent: {out}\n💰 Left: {left}\n🎯 Daily allowance: {daily} ({n} days left) {icon}' },
   editDone:     { ar: 'اتعدلت بدل القديم: {n} حركة دلوقتي الصح', en: 'Edited in place: {n} now correct' },
-  editDeleted:  { ar: 'اتمسحت كلها والفلوس رجعت في حساباتك', en: 'Deleted: money is back in your totals' },
-  editUnclear:  { ar: 'مش فاهم التعديل، الرسالة القديمة زي ما هي ملمستهاش.\nاكتب التصحيح واضح (زي: «كشف امي كان ب ٦٠٠ مش ٢٠٠»)\nأو ابعت «امسح» لو عايز تمسحها خلاص.', en: 'Could not understand the edit; nothing was touched.\nWrite the fix clearly, or send "delete" to remove it.' },
+  // ❌ v51: المسح بقى إلغاء · الأصل بيفضل في الشيت وصف إلغاء بيتسجل جنبه
+  editDeleted:  { ar: 'اتلغت كلها والفلوس رجعت في حساباتك', en: 'Cancelled: money is back in your totals' },
+  voidTitle:    { ar: '❌ <b>تم الإلغاء · الفلوس رجعت في كل الحسابات</b>', en: '❌ <b>Cancelled · money is back in every account</b>' },
+  voidNote:     { ar: '📝 الحركة الأصلية بتفضل في الشيت وصف «إلغاء» اتسجل جانبها · الفعل وإلغاؤه الاتنين محفوظين للمراجعة', en: '📝 The original stays in the sheet with a cancellation row next to it: both the action and its cancellation are kept for audit' },
+  voidAlready:  { ar: '👌 دي ملغاة خلاص، الفلوس رجعت من ساعتها', en: '👌 Already cancelled; the money returned back then' },
+  editUnclear:  { ar: 'مش فاهم التعديل، الرسالة القديمة زي ما هي ملمستهاش.\nاكتب التصحيح واضح (زي: «كشف امي كان ب ٦٠٠ مش ٢٠٠»)\nأو ابعت «امسح» لو عايز تلغيها خلاص.', en: 'Could not understand the edit; nothing was touched.\nWrite the fix clearly, or send "delete" to cancel it.' },
   dSpent:    { ar: '· صرفت {v}ج',                              en: '· spent {v}' },
   dNoSpend:  { ar: '· من غير مصاريف 👏',                        en: '· no spending 👏' },
   dIncome:   { ar: '💵 دخل: {v}ج',                              en: '💵 Income: {v}' },
@@ -163,10 +180,10 @@ const MESSAGES = {
         '/salary 8400 · 💼 سجّل المرتب وافتح دورة جديدة\n/cycle · 🔁 تقرير دورة المرتب الحالية\n' +
         '/debts · 💳 دفتر الديون (اللي عليا واللي ليا)\n/budget · الميزانية\n' +
         '/import · 📥 استيراد دفعة قديمة (سطر لكل حركة بالتاريخ، أو ملف CSV)\n' +
-        '/dashboard · لوحة التحليلات 📊\n/last · آخر ٥ حركات\n/undo · مسح آخر معاملة\n' +
+        '/dashboard · لوحة التحليلات 📊\n/last · آخر ٥ حركات\n/undo · إلغاء آخر معاملة (الفلوس بترجع)\n' +
         '/search كلمة · بحث\n/export · CSV\n/backup · مزامنة الداتابيز 💾\n' +
         '/status و /debug · حالة النظام\n/lang ar|en · اللغة\n\n' +
-        '♻️ <b>عدّل أي حركة:</b> اعمل Reply على رسالتك القديمة واكتب التصحيح\n«كشف امي كان ب ٦٠٠ مش ٢٠٠» أو «امسح» لو عايز تشيلها\n\n' +
+        '♻️ <b>عدّل أي حركة:</b> اعمل Reply على رسالتك القديمة واكتب التصحيح\n«كشف امي كان ب ٦٠٠ مش ٢٠٠» أو «امسح» لو عايز تلغيها (الفلوس بترجع والأصل بيفضل في السجل)\n\n' +
         'ابعتلي مصاريفك بأي لغة، وسلفك وسدادك كمان:\n"استلفت ٥٠٠ من صاحبي" · "سددت ١٠٠٠ لبويا" · "سلفت عمي ٢٠٠"'+
         '💳 تسجيل يدوي دقيق (بدون AI):\n/lent صاحبي 200 [2026-08-28] · سلفت لحد\n/borrowed اسم 500 · استلفت\n/repaid اسم 200 · سددت دين\n/collected اسم 200 · استردت سلفة\n'+
         '🔷 سلفة قديمة من فلوس خارج التتبع: /lentold صاحبي 200 2026-08-28\n🔶 دين قديم عليك: /borrowedold اسم 500\n\n' +
@@ -179,10 +196,10 @@ const MESSAGES = {
         '/salary 8400 · 💼 record salary, open a new cycle\n/cycle · 🔁 current salary-cycle report\n' +
         '/debts · 💳 debt book (owed by/to me)\n/budget · budgets\n' +
         '/import · 📥 bulk import (one line per movement, or a CSV file)\n' +
-        '/dashboard · analytics 📊\n/last · last 5\n/undo · remove last\n' +
+        '/dashboard · analytics 📊\n/last · last 5\n/undo · cancel the last one (money returns)\n' +
         '/search word · search\n/export · CSV\n/backup · sync DB 💾\n' +
         '/status & /debug · system\n/lang ar|en · language\n\n' +
-        '♻️ <b>Edit any entry:</b> Reply to your own old message with the fix\n"doctor was 600 not 200" or "delete" to remove it\n\n' +
+        '♻️ <b>Edit any entry:</b> Reply to your own old message with the fix\n"doctor was 600 not 200" or "delete" to cancel it (money returns; the original stays in the log)\n\n' +
         'Send expenses in any language, loans too:\n"borrowed 500 from a friend" · "repaid dad 1000"'+
         '💳 Manual debt entry (no AI):\n/lent John 200 [2026-08-28]\n/borrowed John 500\n/repaid John 200\n/collected John 200\n\n' +
         '🤝 Holds & earmarks (never in your daily budget):\n/hold John 500 · someone left money with you\n/unhold John 200 · handed it back\n/aside phone 1000 · reserved your own money\n/unaside phone 300 · released it\n/holds · the full book\n\n' +

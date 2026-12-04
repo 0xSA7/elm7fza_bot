@@ -64,15 +64,26 @@ Every save remembers its Telegram message id, so you can reply to it:
 → old row removed, corrected row written in its place, money totals move
 accordingly, runway recomputed. «اتعدلت بدل القديم: 1 حركة دلوقتي الصح».
 
-**Delete:**
+**Delete → it is a cancellation now (v51):**
 
 ```
 (you reply to any old expense message)
 امسح
 ```
 
-→ rows deleted, «🗑️ اتمسحت كلها والفلوس رجعت في حساباتك». The money
-genuinely returns: totals are computed from the sheet, not cached.
+→ «❌ **تم الإلغاء · الفلوس رجعت في كل الحسابات**». Nothing is removed from
+the sheet: the original rows stay, and a mirror `void` row is written next to
+each of them, linked by the `Void Ref` column. Every report, counter, ledger
+and envelope computes from live rows only, so the money genuinely returns —
+a cancelled deduction goes back to the remaining runway, a cancelled deposit
+is removed from the received cash, a cancelled `/spend` group restores the
+envelope to its full balance. Both movements (the action and its
+cancellation) stay in the sheet for audit, and the Drive backup carries them
+both.
+
+`/undo` cancels the last live group the same way. Cancelling an already
+cancelled group answers «دي ملغاة خلاص» and writes nothing. Editing a
+cancelled group revives it (and removes its stale cancellation rows with it).
 
 If the correction is unclear, the bot says so and touches nothing (safe
 default: never guess with money).
@@ -97,7 +108,8 @@ Report:
 🎯 سماح يومي: 183ج (لسه 25 يوم) 🔴
 ```
 
-After every save/edit/delete you get the calm one-liner:
+After every save/edit/cancel you get the calm one-liner (amounts bold since
+v51):
 
 ```
 ✈️ باقي 4,575 · سماحك 183 ج/يوم لحد 11-30 🔴
@@ -314,6 +326,47 @@ Every number is tunable from Script Properties without touching code:
 `CONFIG.ADAPTIVE`). USD debts never enter the EGP plan; each currency
 keeps its own line.
 
+## Cancellation ledger and the learning dictionary (v51)
+
+**Cancellation is a ledger entry, not a deletion.** The `Void Ref` column
+(links a `void` row to the group it cancels) is what makes «امسح» auditable:
+the sheet always keeps both the action and its cancellation, `/status` shows
+how many cancelled movements exist (`N (M ملغاة في السجل)`), the Drive
+backup carries everything, and `/export` CSV carries live movements only
+(it is the re-import format — cancelled entries should not come back alive
+on import).
+
+**The bot learns from your corrections** (design plan §5.4). Two kinds of
+rules, both stored in Script Properties (your account only), both visible in
+`/hints`, both running before the AI at zero tokens:
+
+- **Category rules** (`CATEGORY_HINTS`): reply-correct a single expense's
+  category with the amount unchanged — e.g. «قهوة 50» was Outings, you reply
+  «50 اكل» — and the word «قهوة» becomes a personal rule pointing to Food.
+  Learned rules **override** the built-in dictionary locally, in `/spend`
+  purpose resolution, and in the AI prompt (`userhints`). Learning only
+  happens when the trigger word is unambiguous; ambiguity learns nothing.
+- **Name spellings** (`PERSON_ALIASES`): correct an unknown spelling of a
+  person already in your debt book («استلفت من حسني» → «/borrowed حسن 200»)
+  and the spelling unifies itself from the next execution.
+
+`/hints` lists everything learned; `/hints reset` clears the category rules
+(name aliases stay — they are your data, not a classification guess).
+
+**Closed category list for the AI.** Expense/income categories are validated
+at the AI boundary against the built-in list plus your Categories tab.
+An invented category is recorded as `Other` with a visible «⚠️ مراجعة» badge
+and a hint in the save reply — never a made-up name in the sheet. Historical
+rows are never re-validated.
+
+**Wider local dictionary** (appendix A of the design plan): مولد، عيد، هدية،
+هدايا → Gifts · جزمة → Clothes · مية، ماية → Food · تحاليل، استشارة →
+Health · امتحان → Education · فرابية، قعدة → Outings · حلاقة → Personal —
+all instant, zero-token, before any AI call.
+
+Run `migrateToV51()` once after updating: it adds the `Void Ref` column
+(safe and additive) and regenerates the prompt with the closed-list rules.
+
 ## Commands reference
 
 **Money views**
@@ -330,7 +383,7 @@ keeps its own line.
 | `/search كلمة` | full-text search over notes and original messages |
 | `/category مواصلات` | all transactions of one category |
 | `/dashboard` | rebuilds and links the charts sheet |
-| `/export` | CSV of everything |
+| `/export` | CSV of every live movement (cancelled ones stay in the sheet and the Drive backup) |
 
 **Runway, debts, holds and plan**
 
@@ -355,8 +408,8 @@ keeps its own line.
 | Command | What it does |
 | --- | --- |
 | reply + correction text | edit that transaction |
-| reply + «امسح» | delete it, money returns |
-| `/undo` | remove the most recent transaction |
+| reply + «امسح» | cancel it: original stays in the sheet + a void row is written, money returns |
+| `/undo` | cancel the most recent live group (same cancellation ledger) |
 
 **Ops and health**
 
@@ -373,6 +426,7 @@ keeps its own line.
 | Command | What it does |
 | --- | --- |
 | `/lang ar` or `/lang en` | interface language |
+| `/hints` | 🧠 the personal dictionary learned from your corrections (`/hints reset` clears category rules) |
 | `/getprompt`, `/setprompt` | view / replace the AI extraction prompt live |
 | `/start`, `/help` | onboarding and the manual |
 

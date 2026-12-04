@@ -23,6 +23,20 @@ class IntentRouter {
       .forEach(w => { this.skipTokens[this.norm(w)] = true; });
     }
 
+  // 🧠 v51: القاموس الشخصي (CATEGORY_HINTS) · lookup حي مش مخزن في الـ constructor:
+  //    قاعدة بتتعلم من تصحيح في نفس التنفيذ لازم تشتغل في الرسالة اللي بعدها فوراً
+  //    (المصدر نفسه memo في كل تنفيذ، فالقراية رخيصة)
+  personalHint(word) {
+    try {
+      const hints = (typeof getCategoryHints === 'function') ? getCategoryHints() : {};
+      const keys = Object.keys(hints);
+      for (let i = 0; i < keys.length; i++) {
+        if (this.norm(keys[i]) === word) return hints[keys[i]];
+      }
+    } catch (e) {}
+    return null;
+  }
+
   // توحيد النص: أرقام عربية→لاتيني، شيل تشكيل، وحد ألف، افصل "480ج"→"480 ج"
   norm(s) {
     return String(s || '')
@@ -131,7 +145,9 @@ class IntentRouter {
       if (this.skipTokens[tk]) continue;
 
       const stripped = this.stripAl(tk);
-      let cat = this.quickMap[tk] || this.quickMap[stripped] || null;
+      // 🧠 v51: القاموس الشخصي الأول، وبعدين المدمج (تصحيحك بيتقدم على الافتراضي)
+      let cat = this.personalHint(tk) || this.personalHint(stripped) ||
+                this.quickMap[tk] || this.quickMap[stripped] || null;
 
       if (!cat) {
         for (let ci = 0; ci < CONFIG.DEFAULT_CATEGORIES.length; ci++) {
@@ -162,7 +178,10 @@ class IntentRouter {
     })] };
   }
   expenseTx(amount, word) {
-    const cat = this.quickMap[word] ||
+    // 🧠 v51: القاموس الشخصي الأول (تعلم من تصحيحاتك) وبعدين المدمج
+    const stripped = this.stripAl(word);
+    const cat = this.personalHint(word) || this.personalHint(stripped) ||
+      this.quickMap[word] || this.quickMap[stripped] ||
       CONFIG.DEFAULT_CATEGORIES.filter(c => c.toLowerCase() === word)[0] || null;
     if (!cat) return null;
     return { type: 'tx', transactions: [new Transaction({

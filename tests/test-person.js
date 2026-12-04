@@ -103,9 +103,10 @@ test('مسح السداد بالريبلاي بعد التوحيد: رصيد ح�
   const before = AppContext.finance().debtBook().owed['Hassan'].EGP;
 
   // ريبلاي «امسح» على رسالة السداد → الفلوس ترجع
+  // ❌ v51: إلغاء مش مسح · السداد بيفضل في السجل بس خارج دفتر الديون
   d.handleEditReply({ chat: { id: 'test' }, message_id: 9432,
     reply_to_message: { message_id: 9431 }, text: 'امسح' });
 
-  expect(repo.findByMessageId(9431).length).toBe(0);
+  expect(repo.isVoided(9431)).toBe(true);
   expect(AppContext.finance().debtBook().owed['Hassan'].EGP).toBe(before + 500);
 });

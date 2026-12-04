@@ -341,3 +341,47 @@ function clearLegacyValidations() {
   });
   Logger.log('clearLegacyValidations تمت · شغّل migrateToV48 تاني لو كنت بتعمله');
 }
+
+// ❌ v51: شغّلها مرة بعد التحديث · عمود مرجع الإلغاء (Void Ref) بيتضاف بأمان
+//    للشيت القديم: additive بس، والصفوف القديمة كلها بتفضل زي ما هي (حية).
+//    من غير العمود ده صفوف الإلغاء مش هتتربط بمجموعاتها فالفلوس مش هترجع.
+function migrateToV51() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const tx = ss.getSheetByName('Transactions');
+  let added = false;
+
+  try { AppContext.backup().snapshotSpreadsheet(); } catch (e) {}   // 📸 نسخة قبل أي حاجة
+
+  if (tx) {
+    // 🛡️ نفس حماية v48.1: أي فاليديشن يدوي قديم على أعمدة الكتابة بيتشال
+    tx.getRange(1, 1, tx.getMaxRows(), 11).clearDataValidations();
+
+    // العمود الحادي عشر (K) = Void Ref · لو الشيت قديم وعموده العاشر آخر عمود، بنزود
+    if (tx.getMaxColumns() < 11) tx.insertColumnsAfter(10, 11 - tx.getMaxColumns());
+    const head = tx.getRange(1, 11).getValue();
+    if (String(head).trim() !== 'Void Ref') {
+      tx.getRange(1, 11).setValue('Void Ref');
+      added = true;
+    }
+  }
+
+  // البرومبت المخزن بيتمسح عشان يتولد بقواعد v51:
+  // (القايمة المقفولة + قاموس أوسع + قاموسك الشخصي لو فيه قواعد متعلمة)
+  const pr = ss.getSheetByName('Prompts');
+  if (pr && pr.getLastRow() >= 2) {
+    const data = pr.getRange(2, 1, pr.getLastRow() - 1, 2).getValues();
+    for (let i = 0; i < data.length; i++) {
+      if (String(data[i][0]).trim() === CONFIG.PROMPT_KEY) { pr.deleteRow(i + 2); break; }
+    }
+  }
+
+  AppContext.dashboard().build();
+  AppContext.backup().syncTransactions();
+  Logger.log('V51 done: عمود Void Ref ' + (added ? 'اتضاف' : 'موجود') + ' · البرومبت هيتجدد مع أول رسالة ✅');
+  AppContext.telegram().send(AppContext.secrets().chatId,
+    '❌ <b>v51 جاهزة</b>\n' +
+    '«امسح» بقى إلغاء: الأصل بيفضل في الشيت وصف إلغاء بيتسجل جنبه والفلوس بترجع\n' +
+    'جديد: /undo إلغاء · /hints القاموس المتعلم من تصحيحاتك\n' +
+    'قاموس أوسع محلي + الـ AI ممنوع يخترع تصنيفات',
+    { parse_mode: 'HTML' });
+}

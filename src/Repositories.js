@@ -23,33 +23,96 @@ class SheetRepository {
 
 class TransactionRepository extends SheetRepository {
   constructor() { super(CONFIG.SHEETS.TX, CONFIG.TX_HEADERS); this._memo = null; }
+  // 👁 v51: القراية الحية · كل التقارير والعدادات والدفاتر شمالها الصفوف الملغاة
+  //    (الأصل لسه في الشيت، بس صف الإلغاء الجنبه بيخرجها من كل الحسابات)
   getAll() {
     if (this._memo) return this._memo;
-    this._memo = this.readAll().map(r => Transaction.fromRow(r));
+    const all = this.readAll().map(r => Transaction.fromRow(r));
+    const voided = {};
+    all.forEach(t => {
+      if (t.kind === 'void' && String(t.voidRef || '')) voided[String(t.voidRef)] = true;
+    });
+    this._memo = all.filter(t => t.kind !== 'void' && !voided[String(t.messageId)]);
     return this._memo;
+  }
+  // 📝 v51: القراية الكاملة بالملغي · للباكاب والمراجعة (الأصل + الإلغاء مع بعض)
+  getAllRaw() {
+    return this.readAll().map(r => Transaction.fromRow(r));
   }
   add(tx) { this.append(tx.toRow()); this._memo = null; }
 
   // 🔁 هل الرسالة دي متسجلة قبل كده؟ (عمود Message ID، نفس الرسالة عمرها ما تتسجل مرتين)
+  //    ❌ v51: صفوف الإلغاء مش بتتحسب · رسالة «امسح» مش معاملة عشان تتكرر
   existsByMessageId(mid) {
     if (!mid) return false;
     const rows = this.readAll();
     for (let i = rows.length - 1; i >= 0; i--) {
+      if (String(rows[i][3]) === 'void') continue;
       if (Number(rows[i][7]) === Number(mid)) return true;
     }
     return false;
   }
 
   // ♻️ كل صفوف الرسالة دي + أرقام صفوفها في الشيت، عشان التعديل بالريبلاي
+  //    ❌ v51: صفوف الإلغاء مستثناة · ريبلاي على رسالة الإلغاء نفسها = إضافة عادية
   findByMessageId(mid) {
     if (!mid) return [];
     const rows = this.readAll();
     const out = [];
     for (let i = 0; i < rows.length; i++) {
+      if (String(rows[i][3]) === 'void') continue;
       if (Number(rows[i][7]) === Number(mid))
         out.push({ rowIndex: i + 2, tx: Transaction.fromRow(rows[i]) });
     }
     return out;
+  }
+
+  // ❌ v51: هل المجموعة دي ملغاة خلاص؟ (امسح تاني = رسالة طمأنة مش صفوف جديدة)
+  isVoided(mid) {
+    if (!mid) return false;
+    const rows = this.readAll();
+    for (let i = 0; i < rows.length; i++) {
+      if (String(rows[i][3]) === 'void' &&
+          String(rows[i][10] || '') === String(mid)) return true;
+    }
+    return false;
+  }
+
+  // ❌ v51: صفوف الإلغاء المرتبطة بمجموعة (للتنضيف مع التعديل: الجديد يحل محل الكل)
+  findVoidRows(refMid) {
+    if (!refMid) return [];
+    const rows = this.readAll();
+    const out = [];
+    for (let i = 0; i < rows.length; i++) {
+      if (String(rows[i][3]) === 'void' &&
+          String(rows[i][10] || '') === String(refMid))
+        out.push({ rowIndex: i + 2, tx: Transaction.fromRow(rows[i]) });
+    }
+    return out;
+  }
+
+  // ❌ v51: محرك الإلغاء · لكل صف أصلي بيتسجل صف «void» مرآة بيه بنفس البيانات
+  //    وبمرجع المجموعة في Void Ref، فالفلوس بترجع في كل الحسابات (خصم أو إيداع)
+  //    والأصل بيفضل في الشيت · الفعل وإلغاؤه متسجلين للمراجعة
+  voidGroup(rows, refMid, requestMid) {
+    (rows || []).forEach(r => {
+      const t = r && r.tx ? r.tx : r;
+      this.add(new Transaction({
+        date: t.date, amount: t.amount, currency: t.currency, kind: 'void',
+        category: t.category, note: t.note, rawText: t.rawText,
+        messageId: requestMid || '', voidRef: String(refMid || '')
+      }));
+    });
+  }
+
+  // ↩️ v51: آخر مجموعة حية (لـ /undo) · آخر صف حي وكل صفوف رسالته
+  lastLiveGroup() {
+    const live = this.getAll();
+    if (!live.length) return null;
+    const last = live[live.length - 1];
+    const mid = String(last.messageId || '');
+    if (!mid) return { mid: null, rows: [{ tx: last }] };   // صف قديم من غير معرف
+    return { mid: mid, rows: this.findByMessageId(mid) };
   }
 
   // 🗑️ مسح صفوف بعينها، بالعكس من تحت لفوق عشان الأرقام ماتبطلش تزحّف

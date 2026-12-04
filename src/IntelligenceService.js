@@ -23,7 +23,8 @@ class IntelligenceService {
       'holdkinds: hold_in=someone LEFT money WITH him to keep (ساب عندي/امانة/وديعة: NOT his money, NOT a loan; handing it back later is hold_out, never a repayment) | hold_out=he handed held money back to its owner (سلمت/رجعت الامانة لصاحبها) | earmark=he sets aside HIS OWN money for a specific purpose (خصصت ١٠٠٠ للموبايل) | earmark_out=he released an earmark back to spendable (فكيت تخصيص الموبايل)\n' +
       'holdcategory: hold kinds→the person\'s name as written | earmark kinds→the purpose word as written (موبايل، العيادة). These never count as income, debt, or spending\n' +
       'category: expense→[' + cats + '] | income→Salary|Free Money|Own Money|Other | loan/repay/hold kinds→the person in ENGLISH always: Father, Mother, Brother, Sister, or friend\'s name as written. (Father=والدي/ابويا/بابا, Mother=امي/والدتي/ماما, Brother=اخويا) | earmark kinds→the purpose as written\n' +
-      'hints: أكل/غدا/عشا→Food سوق→Groceries مواصلات/أوبر/بنزين→Transport كهربا/نت→Utilities خروجة/قهوة/شيشة→Outings سينما→Entertainment هدوم→Clothes دوا→Health دراسة→Education إيجار→Home عزومة/عزمت/ضيافة/وليمة→Gifts (treating people, NOT his own food) هدية/هدايا→Gifts\n' +
+      'closedlist: pick expense/income categories ONLY from the list above. If unsure → "Other" exactly. NEVER invent a category name\n' +
+      'hints: أكل/غدا/عشا/مية→Food سوق/بقالة→Groceries مواصلات/أوبر/كريم/بنزين/توصيل→Transport كهربا/نت/غاز→Utilities خروجة/قهوة/شيشة/فرابية/قعدة→Outings سينما/العاب→Entertainment هدوم/جزمة→Clothes دوا/دكتور/عيادة/تحاليل/استشارة→Health دراسة/كتب/امتحان→Education إيجار/اثاث→Home عزومة/عزمت/ضيافة/وليمة→Gifts (treating people, NOT his own food) هدية/هدايا/عيد/مولد→Gifts موبايل/شنطة/نظارة/حلاقة→Personal{HINTS}\n' +
       'rules: EGP default; date≤today (امبارح=yesterday, اول الشهر=1st, month names = this year); word-numbers→digits (تلتمية=300); split multi-transactions; amounts>0; NEVER round amounts (28.66 stays 28.66, not 29); reply in user\'s language, confirmations ≤10 words\n' +
       'source: ""=paid from his own money (default) | "loan"=paid with borrowed money (اشتريت بفلوس السلفة/اشتريته بفلوس امي اللي استلفتها: the loan itself is its own loan_in row, the purchase gets source="loan" and must NEVER touch his salary counter) | "earmark:<purpose>"=paid from money he already reserved for that purpose (من المخصص/اللي حجزته للموبايل: use the exact purpose word from the Earmarked list in Context). Normal spending always ""\n' +
       'hist: record past-dated transactions with their REAL dates. Loans from OLD untracked cash (فلوس قديمة/خارج المحاسبة) → loan_out_off (debt book only, zero financial effect). Old pre-tracking debts on him → loan_in_off\n' +
@@ -41,9 +42,22 @@ class IntelligenceService {
     let p = tpl
       .replace('{TODAY}', DateUtils.today())
       .replace('{DAY}', days[new Date().getDay()])
+      .replace('{HINTS}', this.personalHintsLine())
       .replace('{CONTEXT}', this.contextLine(text, !!opts.voice));
     if (!opts.voice) p += '\nUser message: ' + text;
     return p;
+  }
+
+  // 🧠 v51: القاموس الشخصي (خطة التصميم §5.4) · قواعد اتعلمت من تصحيحات
+  //    المستخدم نفسه · بترفعها للـ AI عشان يستخدمها، وهي بتتقدم على hints المدمجة
+  personalHintsLine() {
+    try {
+      const hints = (typeof getCategoryHints === 'function') ? getCategoryHints() : {};
+      const words = Object.keys(hints).slice(0, 30);
+      if (!words.length) return '';
+      return '\nuserhints (learned from HIS OWN corrections, they override the hints above): ' +
+        words.map(w => w + '→' + hints[w]).join(' ');
+    } catch (e) { return ''; }
   }
 
   // لو الرسالة فيها أرقام → غالباً معاملة → بنوفر توكنز السياق

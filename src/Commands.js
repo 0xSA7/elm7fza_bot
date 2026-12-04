@@ -65,9 +65,10 @@ function registerCommands(registry) {
     .register('cycle',   (d, m) => send(d, m, d.finance.cycleReport(), HTML))
     .register('salary',  (d, m, a) => salaryCommand(d, m, a))
     .register('import',  (d, m, a) => importCommand(d, m, a))
-    .register('last',   (d, m) => send(d, m, d.finance.lastFive()))
+    .register('last',   (d, m) => send(d, m, d.finance.lastFive(), HTML))
     .register('undo',   (d, m) => {
-      send(d, m, d.finance.undo());
+      // ❌ v51: /undo = إلغاء آخر مجموعة حية (الأصل بيفضل في الشيت + صف إلغاء)
+      send(d, m, d.finance.undo(), HTML);
       try { d.backup.syncTransactions(); } catch (e) {}
     })
     .register('search', (d, m, a) => send(d, m, d.finance.search(a), HTML))
@@ -143,16 +144,22 @@ function registerCommands(registry) {
     .register('holds',       (d, m) => send(d, m, d.finance.holdsReport(), HTML))
     .register('envelopes',   (d, m) => send(d, m, d.finance.envelopesReport(), HTML))
     .register('spend',       (d, m, a) => spendCommand(d, m, a))
-    .register('plan',        (d, m, a) => planCommand(d, m, a));
+    .register('plan',        (d, m, a) => planCommand(d, m, a))
+    // 🧠 v51: القاموس الشخصي المتعلم من تصحيحاتك · قابل للتفتيش والمسح
+    .register('hints',       (d, m, a) => hintsCommand(d, m, a));
 }
 
 function statusReport(d) {
+  // ❌ v51: العدّاد بيبين الحية والملغاة · سجل المراجعة موجود ومحفوظ
+  const live = d.txRepo.getAll().length;
+  const raw = (typeof d.txRepo.getAllRaw === 'function') ? d.txRepo.getAllRaw().length : live;
+  const voided = raw - live;
   return '⚡ <b>System Status</b>\n\n' +
     '📌 Version: ' + CONFIG.VERSION + '\n' +
     '🤖 Model: ' + CONFIG.MODEL + '\n' +
     '📥 Mode: Polling (1 min + hot session)\n' +
     '🌐 Language: ' + d.lang.get() + '\n' +
-    '📊 Transactions: ' + d.txRepo.getAll().length + '\n' +
+    '📊 Transactions: ' + live + (voided > 0 ? ' (' + voided + ' ملغاة في السجل)' : '') + '\n' +
     '📂 Log entries: ' + d.log.count() + '\n' +
     '💾 Drive DB: ' + (function () { const s = d.backup.stats(); return s.files + ' files, ' + s.sizeKB + ' KB'; })() + '\n' +
     '🕒 Timezone: ' + DateUtils.tz;
@@ -253,7 +260,8 @@ function recordDebt(d, m, args, kind) {
   }
   const entry = { name: built.transactions[0].category, amount: built.transactions[0].amount,
                   date: built.transactions[0].date };
-  d.telegram.send(m.chat.id, d.finance.save(built.transactions));
+  // ✨ v51: رد الحفظ HTML (المبالغ عريضة وسطر العداد منسق)
+  d.telegram.send(m.chat.id, d.finance.save(built.transactions), { parse_mode: 'HTML' });
   d.backup.markDirty();
   d.log.info('DEBT_CMD', kind + ' | ' + entry.name + '=' + entry.amount + ' | ' + entry.date,
              { updateId: m.message_id, lang: d.lang.get() });
@@ -275,15 +283,21 @@ function spendCommand(d, m, args) {
 
   const tx = built.transactions[0];
   // 💰 الربط بيحصل جوه save: صف earmark_out بيتولد بقدر رصيد المظروف
-  d.telegram.send(m.chat.id, d.finance.save([tx]));
+  d.telegram.send(m.chat.id, d.finance.save([tx]), { parse_mode: 'HTML' });
   d.backup.markDirty();
   d.log.info('SPEND_CMD', tx.note + '=' + tx.amount + ' | ' + tx.date,
              { updateId: m.message_id, lang: d.lang.get() });
 }
 
-// 🗂️ غرض المخصص → تصنيف المصروف: من قاموس الكلمات، أو اسم تصنيف موجود، وإلا Other
+// 🗂️ غرض المخصص → تصنيف المصروف: من قاموسك الشخصي الأول (v51)، أو قاموس
+//    الكلمات، أو اسم تصنيف موجود، وإلا Other
 function purposeCategory(purpose) {
   const p = String(purpose || '').trim();
+  // 🧠 v51: تصحيحاتك المتعلمة بتتقدم على القاموس المدمج
+  try {
+    const hints = getCategoryHints();
+    if (hints[p]) return hints[p];
+  } catch (e) {}
   const words = [p, p.replace(/^ال/, ''), p.toLowerCase()];
   for (let i = 0; i < words.length; i++)
     if (CONFIG.INTENTS.QUICK_MAP[words[i]]) return CONFIG.INTENTS.QUICK_MAP[words[i]];
@@ -291,6 +305,39 @@ function purposeCategory(purpose) {
   for (let i = 0; i < cats.length; i++)
     if (cats[i].toLowerCase() === p.toLowerCase()) return cats[i];
   return 'Other';
+}
+
+// ═══ 🧠 v51: القاموس الشخصي · كل قاعدة اتعلمت من تصحيح بالريبلاي ═══
+function hintsCommand(d, m, args) {
+  const lang = d.lang.get();
+  const arg = String(args || '').trim().toLowerCase();
+
+  if (['reset', 'امسح', 'مسح', 'clear'].indexOf(arg) !== -1) {
+    clearCategoryHints();
+    return d.telegram.send(m.chat.id, I18n.t('hintsReset', lang), { parse_mode: 'HTML' });
+  }
+
+  const cats = getCategoryHints();
+  let aliases = {};
+  try {
+    aliases = TextUtils.safeJson(String(
+      PropertiesService.getScriptProperties().getProperty('PERSON_ALIASES') || '')) || {};
+  } catch (e) {}
+  const catKeys = Object.keys(cats), nameKeys = Object.keys(aliases);
+  if (!catKeys.length && !nameKeys.length)
+    return d.telegram.send(m.chat.id, I18n.t('hintsEmpty', lang), { parse_mode: 'HTML' });
+
+  let text = '🧠 <b>' + I18n.t('hintsTitle', lang) + '</b>\n';
+  if (catKeys.length) {
+    text += '\n🗂️ ' + I18n.t('hintsCats', lang) + '\n' +
+      catKeys.map(w => '• <b>' + TextUtils.esc(w) + '</b> → ' + TextUtils.esc(cats[w])).join('\n') + '\n';
+  }
+  if (nameKeys.length) {
+    text += '\n👤 ' + I18n.t('hintsNames', lang) + '\n' +
+      nameKeys.map(w => '• ' + TextUtils.esc(w) + ' → ' + TextUtils.esc(aliases[w])).join('\n') + '\n';
+  }
+  text += '\n' + I18n.t('hintsFoot', lang);
+  return d.telegram.send(m.chat.id, text, { parse_mode: 'HTML' });
 }
 
 // 📋 v47: خطة الصرف · عرض حي، أو تعديل النسب: /plan 55 5 10 15 15
@@ -427,7 +474,7 @@ function salaryCommand(d, m, args) {
     currency: CONFIG.BASE_CURRENCY || 'EGP',
     rawText: m.text, messageId: m.message_id
   });
-  d.telegram.send(m.chat.id, d.finance.save([tx]));
+  d.telegram.send(m.chat.id, d.finance.save([tx]), { parse_mode: 'HTML' });
   d.backup.markDirty();
   try { d.runway.refreshAmount(d.txRepo); } catch (e) {}
   d.log.info('SALARY_CMD', amount + ' @ ' + date, { updateId: m.message_id, lang: lang });
@@ -473,7 +520,7 @@ function importCommand(d, m, args) {
     if (!t.rawText) t.rawText = String(args || '').slice(0, 200);
   });
   const text = d.finance.save(rows);
-  d.telegram.send(m.chat.id, text + '\n\n' + I18n.t('importHint', lang));
+  d.telegram.send(m.chat.id, text + '\n\n' + I18n.t('importHint', lang), { parse_mode: 'HTML' });
   d.backup.markDirty();
   try { d.runway.refreshAmount(d.txRepo); } catch (e) {}
   d.log.info('IMPORT_CMD',

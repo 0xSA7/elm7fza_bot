@@ -30,7 +30,11 @@ test('CONFIG: BUTTONS كلها بتشاور على أوامر مسجلة', funct
 test('CONFIG: STR فيه كل النصوص المطلوبة', function() {
   var required = ['income', 'expense', 'net', 'noData', 'savedOne', 'savedMany',
                   'unknownCmd', 'unsupported', 'greetingReply', 'fallbackReply',
-                  'aiBusyQueued', 'retryTimeout', 'kLoanOutOff', 'debtCmdUsage'];
+                  'aiBusyQueued', 'retryTimeout', 'kLoanOutOff', 'debtCmdUsage',
+                  // ❌🧠 v51: الإلغاء والتصنيف والتعلم
+                  'kVoid', 'voidTitle', 'voidNote', 'voidAlready', 'reviewMark',
+                  'needsReviewNote', 'learnedCat', 'learnedName',
+                  'hintsTitle', 'hintsEmpty', 'hintsReset'];
   required.forEach(function(key) {
     expect(STR[key]).toBeTruthy();
     expect(STR[key].ar).toBeTruthy();

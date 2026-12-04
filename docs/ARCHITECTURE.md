@@ -52,22 +52,22 @@ declaring its layer and its one responsibility:
 | App.js | Entry | entry points: `pollUpdates`, `doPost`, `setup`, `doctor` |
 | Migrations.js | Entry · one-time | old-data migrations, run manually from the editor |
 | AppContext.js | Composition | composition root: lazy singletons, `secrets()` |
-| Router.js | Routing | message gateway + reply-to-edit/delete engine |
-| Commands.js | Routing | the 30 commands + status/debug + manual debt entry |
+| Router.js | Routing | message gateway + reply-to-edit engine + cancellation (void) replies |
+| Commands.js | Routing | the 30+ commands + status/debug + manual debt entry + /hints |
 | IntentRouter.js | Intelligence | the local brain: quick parse, zero AI calls |
 | IntelligenceService.js | Intelligence | extraction prompt + CORRECTION MODE for reply edits |
 | GeminiClient.js | Client | Gemini API wrapper with fallback models |
 | TelegramClient.js | Client | Bot API wrapper |
 | FinanceService.js | Domain | reports, runway math, debt book, budget warnings |
 | PlanService.js | Domain | v50 adaptive plan engine: cycle history, 8-step algorithm, health metrics |
-| Models.js | Domain | Transaction, ExtractionResult |
+| Models.js | Domain | Transaction, ExtractionResult; AI category gate (closed list) |
 | DashboardService.js | Reports | builds the Dashboard tab with charts |
-| Repositories.js | Data | sheet access layer for all 8 tabs |
-| BackupService.js | Data | Drive folder backup: jsonl, meta, log archives |
+| Repositories.js | Data | sheet access layer for all 8 tabs; live/raw reads; the void engine |
+| BackupService.js | Data | Drive folder backup: jsonl (full audit incl. voids), meta, log archives |
 | GitHubWatcher.js | Ops | deploy safety net: GitHub webhook (`?token=`), one-shot check after 20 min, fallback deploy with Drive snapshot, daily heartbeat |
 | PollingEngine.js | Engine | locked poll loop, offset ack, error triage |
 | RetryQueue.js | Reliability | write-ahead reservation + retries up to 12h |
-| Core.js | Kernel | errors, date/text utils, language, dedup, version notice |
+| Core.js | Kernel | errors, date/text utils, language, dedup, version notice, personal dictionaries (hints/aliases), category gate |
 | Config.js | Config | runtime constants: sheets, categories, intents, kinds |
 | Strings.js | Presentation | STR, MESSAGES, KEYBOARD, BUTTONS, I18n: every sentence |
 | Changelog.js | Presentation | per-version welcome messages |
@@ -145,7 +145,7 @@ three paths:
 The same update can therefore be retried any number of times and still land
 exactly once in the Transactions tab.
 
-## Edit and delete by reply (v40)
+## Edit and cancel by reply (v40; cancellation reworked in v51)
 
 Every saved row carries the Telegram `message_id`. When you reply to one of
 your old messages:
@@ -154,31 +154,50 @@ your old messages:
 reply to "كشف امي 200"  +  "كشف امي كان ب 600 مش 200"
 ```
 
-1. `handleEditReply` loads the original rows by `message_id`.
-2. Delete intent («امسح», «احذف» ...)? → rows are deleted bottom-up, the reply
-   confirms «اتمسحت كلها والفلوس رجعت في حساباتك», totals recompute from the
-   sheet, so the money genuinely returns.
-3. Quick-format correction → deterministic re-write: delete old rows, insert
-   the new one. Idempotent by construction (delete-then-insert under the lock).
+1. `handleEditReply` loads the original rows by `message_id` (void rows are
+   skipped, so replying to a cancellation message is a fresh entry).
+2. Delete intent («امسح», «احذف» ...)? → `applyVoidReply` (v51): **nothing is
+   deleted from the sheet**. For each original row a mirror `void` row is
+   appended, carrying the group's message id in the `Void Ref` column. The
+   reply confirms «تم الإلغاء · الفلوس رجعت في كل الحسابات» — totals
+   recompute from live rows, so the money genuinely returns while the audit
+   trail (the action and its cancellation) stays in the sheet. `/undo` voids
+   the last live group the same way. Cancelling twice answers «دي ملغاة
+   خلاص» and writes nothing.
+3. Quick-format correction → deterministic re-write: delete old rows (plus any
+   stale void rows referencing them), insert the new one. Idempotent by
+   construction (delete-then-insert under the lock). A correction on a
+   cancelled group revives it.
 4. Anything wordier → Gemini **CORRECTION MODE** with the original rows in the
    prompt, so it edits rather than appends.
-5. Either way the Runway amount column is refreshed and the runway line is
-   attached to the reply.
+5. Either way the Runway amount column is refreshed, the runway line is
+   attached to the reply, and `learnFromCorrection` (v51) may save a personal
+   rule from the correction — a category word (CATEGORY_HINTS) or a person
+   spelling (PERSON_ALIASES), both visible in `/hints`.
 
 ## The data model
 
 Eight tabs, one row per transaction (source of truth is always the sheet):
 
 ```
-Transactions: Date | Amount | Currency | Type | Category | Note | Original Message | Message ID | Created At
+Transactions: Date | Amount | Currency | Type | Category | Note | Original Message | Message ID | Created At | Source | Void Ref
 Runway:       Status | Start | End | Amount | Updated At
 RetryQueue:   Update ID | Message JSON | Attempts | First Try At | Next Try At
 Log:          Timestamp | Level | Event | Status | Update ID | Lang | Details | Raw   (capped 2000 rows, trimmed to 1500)
 Prompts:      Key | Prompt          ← the AI prompt, editable live via /setprompt
 Budgets:      Category | Monthly Limit
-Categories:   Category              ← 16 seeded defaults
+Categories:   Category              ← 16 seeded defaults; with CONFIG they form the closed list
 Dashboard:    charts, rebuilt by /dashboard
 ```
+
+`Source` (v49) is the funding source of an expense; `Void Ref` (v51) exists
+only on `void` rows and carries the message id of the group they cancel. The
+transaction repository exposes two read paths: `getAll()` returns **live**
+rows only (every report, counter, ledger, plan and AI context reads through
+it, which is exactly why cancellation needs no ledger changes), while
+`getAllRaw()` returns everything for backups and audit. `findByMessageId` /
+`existsByMessageId` skip void rows; `isVoided(mid)` answers whether a group
+is cancelled; `voidGroup()` writes the mirror rows.
 
 ### Transaction kinds (the debt book)
 
@@ -193,6 +212,7 @@ Dashboard:    charts, rebuilt by /dashboard
 | `loan_in_off` / `loan_out_off` | (none) | 0 | old off-book debt, tracked but excluded from cash |
 | `hold_in` / `hold_out` | (none) | 0 | v47: someone's money kept safe with me, handed back as-is (not a loan, not income) |
 | `earmark` / `earmark_out` | (none) | 0 | v47: my own money reserved for a purpose, released when done |
+| `void` | (none) | 0 | v51: a cancellation row mirroring an original, linked by `Void Ref`; excluded from every ledger, kept for audit |
 
 `/debts` groups `loan_in − repay_out` per person (what I owe), `loan_out −
 repay_in` (what I'm owed), and prints the net position. Since v47 every
@@ -206,6 +226,22 @@ merged at runtime) plus a known-people line injected into every AI prompt,
 so «حسن», «Hassan» and «HASSAN» are one person (v41, v43). No real name
 ships in the repository. Holds and earmarks never enter the debt book:
 `holdsBook()` keeps them in their own per-currency ledger (`/holds`).
+
+### Classification and learning (v51)
+
+Design plan §5: rules first, then AI. The local brain consults the built-in
+`QUICK_MAP` dictionary — widened with the design plan's appendix A — but the
+user's own corrections win: `CATEGORY_HINTS` (a Script Property JSON, max 60
+rules) is checked **before** the built-ins in the brain, in `/spend` purpose
+resolution, and is injected into the AI prompt as `userhints` that override
+the built-in hint line. At the AI boundary, `Transaction.fromGemini` validates
+expense/income categories against `knownCategories()` (the built-ins plus the
+Categories tab): an invented category becomes `Other` with a `needsReview`
+badge shown in the save reply. `fromRow` never re-validates — historical rows
+are immutable. Learning happens in `learnFromCorrection` (Router.js) after a
+successful reply edit: same amount + same kind + changed category (or changed
+person, with the new name already known in the debt book) and an unambiguous
+trigger word extracted from the original raw text.
 
 ### Runway math
 
