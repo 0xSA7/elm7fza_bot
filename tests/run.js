@@ -302,7 +302,7 @@ const context = vm.createContext(mocks);
 //  ومفيش أي تنفيذ top-level بيعتمد على ملف تاني، بس نحافظ على نفس الترتيب هنا)
 const loadOrder = [
   'src/Config.js', 'src/Strings.js', 'src/Changelog.js', 'src/Core.js', 'src/Models.js',
-  'src/Repositories.js', 'src/IntentRouter.js', 'src/FinanceService.js', 'src/IntelligenceService.js',
+  'src/Repositories.js', 'src/IntentRouter.js', 'src/FinanceService.js', 'src/PlanService.js', 'src/IntelligenceService.js',
   'src/TelegramClient.js', 'src/GeminiClient.js', 'src/Router.js', 'src/Commands.js',
   'src/RetryQueue.js', 'src/PollingEngine.js', 'src/DashboardService.js',
   'src/BackupService.js', 'src/GitHubWatcher.js', 'src/Migrations.js', 'src/AppContext.js', 'src/App.js'

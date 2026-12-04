@@ -316,6 +316,10 @@ function planCommand(d, m, args) {
     return d.telegram.send(m.chat.id, I18n.t('planReset', lang));
   }
 
+  // 🧮 v50: الخطة التكيفية من التاريخ الفعلي: /plan auto أو /plan auto 15920
+  if (['auto', 'تكيفي', 'تلقائي', 'adaptive'].indexOf(parts[0].toLowerCase()) !== -1)
+    return adaptivePlanCommand(d, m, parts[1]);
+
   const nums = parts.map(Number);
   if (nums.length !== n || nums.some(v => !isFinite(v) || v <= 0) ||
       Math.abs(nums.reduce((s, v) => s + v, 0) - 100) > 0.01)
@@ -323,6 +327,55 @@ function planCommand(d, m, args) {
 
   PropertiesService.getScriptProperties().setProperty('RUNWAY_PLAN', JSON.stringify(nums));
   d.telegram.send(m.chat.id, I18n.t('planSet', lang, { pcts: nums.join(' ') }));
+}
+
+// ═══ 🧮 v50: الخطة التكيفية · بتتعلم من الدورات المقفولة وتوجه الفائض للديون ═══
+function adaptivePlanCommand(d, m, salaryArg) {
+  const lang = d.lang.get();
+  const plan = d.plan.buildAdaptivePlan(salaryArg);
+  if (!plan)
+    return d.telegram.send(m.chat.id, I18n.t('planAutoNoSalary', lang), { parse_mode: 'HTML' });
+
+  let text = I18n.t('planAutoTitle', lang, { salary: TextUtils.fmt(plan.salary) }) + '\n';
+  plan.rows.forEach(function (r) {
+    if (r.pct <= 0 && r.amount < 1) return;            // مجموعة صفر مش بتظهر
+    text += I18n.t('planAutoLine', lang, { label: (lang === 'en' ? r.en : r.ar),
+      pct: r.pct, amount: TextUtils.fmt(r.amount) }) + '\n';
+  });
+  if (plan.debtTotal >= 0.5 && plan.monthsToClear)
+    text += I18n.t('planAutoDebtLine', lang,
+      { total: TextUtils.fmt(plan.debtTotal), months: plan.monthsToClear }) + '\n';
+  if (plan.foreignDebts) text += I18n.t('planAutoForeign', lang) + '\n';
+
+  // 📚 مصدر الأرقام: تاريخ فعلي ولا افتراضي؟
+  const hist = d.plan.cyclesHistory();
+  if (hist.length)
+    text += '\n' + I18n.t('planAutoFromHist', lang,
+      { n: hist.length, r: d.plan.opt('RESERVE_PCT', 15) }) + '\n';
+  else
+    text += '\n' + I18n.t('planAutoNoHist', lang) + '\n';
+
+  plan.warnings.forEach(function (w) {
+    if (w === 'debtMin') text += I18n.t('planAutoWarnDebtMin', lang,
+      { min: TextUtils.fmt(d.plan.opt('DEBT_MIN_EGP', 500)) }) + '\n';
+    else if (w === 'tightened') text += I18n.t('planAutoWarnTight', lang) + '\n';
+    else if (w === 'unbalanced') text += I18n.t('planAutoWarnUnbalanced', lang) + '\n';
+  });
+  if (plan.rows.filter(function (r) { return r.key === 'reserve'; })[0].amount >= 1)
+    text += I18n.t('planAutoReserveNote', lang) + '\n';
+
+  // 🩺 المؤشرات
+  const met = d.plan.healthMetrics(plan);
+  text += '\n' + I18n.t('planMetricsTitle', lang) + '\n';
+  if (met.safeDaily !== null)
+    text += I18n.t('planMetricSafe', lang, { v: TextUtils.fmt(Math.round(met.safeDaily)) }) + '\n';
+  if (met.projected !== null)
+    text += I18n.t('planMetricProj', lang, { v: TextUtils.fmt(Math.round(met.projected)),
+      icon: met.projected >= 0 ? '🟢' : '🔴' }) + '\n';
+  text += I18n.t('planMetricDti', lang, { pct: met.dtiPct }) + '\n';
+  text += I18n.t('planMetricSavings', lang, { pct: met.savingsPct }) + '\n';
+  text += '\n' + I18n.t('planHint', lang);
+  return d.telegram.send(m.chat.id, text, { parse_mode: 'HTML' });
 }
 
 function parseDebtEntry(args) {

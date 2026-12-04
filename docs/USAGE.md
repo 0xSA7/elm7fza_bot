@@ -288,6 +288,32 @@ inherit the envelope link when they are about the same purpose, so the
 expense keeps coming out of the envelope instead of hitting the counter
 while the envelope stays reserved.
 
+## The adaptive plan (v50)
+
+`/plan auto` builds the plan from your REAL history instead of fixed
+percentages (design plan §7):
+
+- **Debt payoff** = max(minimum, 25% of salary) when you owe money;
+  **savings** = 5%.
+- **Basics, health, treats & outings** = your average over the last 3
+  closed cycles + 15% reserve; with no history yet, sane defaults
+  (45/10/7/8) are used and improve every cycle.
+- Everything left is **reserve**, and whatever reserve survives the
+  cycle becomes extra debt payoff.
+- Percentages round to 5% steps and always sum to 100. Under deficit the
+  engine cuts in order: payoff down to the minimum, entertainment to
+  zero, then basics/health proportionally with a 30% basics floor, with
+  clear warnings.
+- Health metrics: safe daily allowance, projected cycle end, debt
+  service ratio (target < 25%) and savings rate (target ≥ 5%).
+- `/plan auto 15920` simulates on an explicit salary.
+
+Every number is tunable from Script Properties without touching code:
+`ADAPTIVE_DEBT_PCT`, `ADAPTIVE_DEBT_MIN_EGP`, `ADAPTIVE_SAVINGS_PCT`,
+`ADAPTIVE_RESERVE_PCT`, `ADAPTIVE_HISTORY_CYCLES`, ... (defaults in
+`CONFIG.ADAPTIVE`). USD debts never enter the EGP plan; each currency
+keeps its own line.
+
 ## Commands reference
 
 **Money views**
@@ -319,7 +345,7 @@ while the envelope stays reserved.
 | `/unaside غرض 300` | release an earmark back to spendable |
 | `/spend غرض 3000 [date]` | 💰 spend from an earmark envelope (released once, never double-counted) |
 | `/envelopes` | 💰 every envelope: set aside / spent / remaining |
-| `/plan [55 5 10 15 15]` | view the spending plan, or change the percentages (`reset` for default) |
+| `/plan [55 5 10 15 15]` | view the spending plan, change the percentages (`reset` for default), or `/plan auto` / `/plan auto 15920` for the adaptive plan |
 | `/salary 8400 [date]` | 💼 record salary (varies each cycle), rotate the cycle |
 | `/cycle` | 🔁 the current salary-cycle report (pay date to pay date) |
 | `/import` + lines | 📥 bulk import: one movement per line with its date, or send a CSV file |

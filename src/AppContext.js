@@ -40,6 +40,11 @@ const AppContext = {
     return this._cache.fin ||
         (this._cache.fin = new FinanceService(this.txRepo(), this.budgetRepo(), this.lang(), this.runwayRepo()));
   },
+  plan() {
+    // 🧮 v50: الخطة التكيفية · محرك §7 في خطة التصميم
+    return this._cache.plan || (this._cache.plan = new PlanService(
+      this.txRepo(), this.runwayRepo(), this.finance(), this.props()));
+  },
   ai()      { return this._cache.int || (this._cache.int = new IntelligenceService(
                 this.gemini(), this.promptRepo(), this.categoryRepo(), this.telegram(),
                 this.finance(), this.lang())); },
@@ -70,6 +75,7 @@ const AppContext = {
       deduper: this.deduper(), notifier: this.notifier(),
       chatId: this.secrets().chatId,
       runway: this.runwayRepo(),
+      plan: this.plan(),
     }));
   },
   polling() {

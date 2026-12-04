@@ -59,6 +59,7 @@ declaring its layer and its one responsibility:
 | GeminiClient.js | Client | Gemini API wrapper with fallback models |
 | TelegramClient.js | Client | Bot API wrapper |
 | FinanceService.js | Domain | reports, runway math, debt book, budget warnings |
+| PlanService.js | Domain | v50 adaptive plan engine: cycle history, 8-step algorithm, health metrics |
 | Models.js | Domain | Transaction, ExtractionResult |
 | DashboardService.js | Reports | builds the Dashboard tab with charts |
 | Repositories.js | Data | sheet access layer for all 8 tabs |

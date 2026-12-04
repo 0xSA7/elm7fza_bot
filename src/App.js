@@ -217,6 +217,16 @@ function doctor() {
     if (TX_EDIT_CMDS.indexOf('spend') === -1)
       throw new Error('قايمة أوامر التعديل ناقصة');
   });
+  check('الخطة التكيفية: PlanService + /plan auto + المؤشرات', function () {
+    // 🧮 v50: الخطة بتتعلم من الدورات المقفولة وتوجه الفائض للديون
+    if (typeof PlanService !== 'function' ||
+        typeof AppContext.plan().buildAdaptivePlan !== 'function' ||
+        typeof AppContext.plan().healthMetrics !== 'function' ||
+        typeof adaptivePlanCommand !== 'function')
+      throw new Error('محرك الخطة التكيفية ناقص، شغّل آخر نسخة من الكود');
+    if (!CONFIG.ADAPTIVE || !CONFIG.ADAPTIVE.DEBT_PCT || !CONFIG.ADAPTIVE.SAVINGS_PCT)
+      throw new Error('إعدادات ADAPTIVE ناقصة');
+  });
   check('تليجرام: إرسال رسالة', function () {
     AppContext.telegram().api('sendMessage', { chat_id: AppContext.secrets().chatId, text: '🔧 Doctor: send test' });
   });

@@ -1,7 +1,7 @@
 // ═══════════════ الإعدادات ═══════════════
 // الطبقة: Config · ثوابت التشغيل: تابات، تصنيفات، عقل محلي، أنواع حركات، سحب ومحاولات
 const CONFIG = {
-  VERSION: 49.1,
+  VERSION: 50,
   BASE_CURRENCY: 'EGP',   // 💱 العملة الأساسية للعداد والخطة والتقارير · الباقي خانات مستقلة
   MODEL: 'gemini-3.8-flash',
   SHEETS: {
@@ -117,6 +117,22 @@ const CONFIG = {
     { key: 'outings',   label: 'خروجات',  pct: 15, cats: ['Outings', 'Entertainment'] }
   ],
 
+  // 🧮 v50: الخطة التكيفية · كل رقم هنا قابل للتعديل من Script Properties
+  //    بـ ADAPTIVE_<KEY> (مثلاً ADAPTIVE_DEBT_PCT) من غير أي تعديل كود
+  //    (قرارات جدول 14 في خطة التصميم: السداد 25% مع حد أدنى، والادخار 5%)
+  ADAPTIVE: {
+    DEBT_PCT: 25,            // سداد الديون: نسبة المرتب (التوصية: 25%)
+    DEBT_MIN_EGP: 500,       // الحد الأدنى للسداد كل دورة
+    SAVINGS_PCT: 5,          // هدف الادخار (افتراضي 5%)
+    RESERVE_PCT: 15,         // احتياطي فوق المتوسطات التاريخية
+    BASICS_FLOOR_PCT: 30,    // أرضية الأساسيات: مهما كان العجز ما تنزلش عن كده
+    HISTORY_CYCLES: 3,       // المتوسطات من آخر كام دورة مقفولة
+    NO_HIST_BASICS_PCT: 45,  // من غير تاريخ: أساسيات 45%
+    NO_HIST_HEALTH_PCT: 10,  // صحة 10%
+    NO_HIST_TREATS_PCT: 7,   // عزومات وهدايا 7%
+    NO_HIST_OUTINGS_PCT: 8   // خروجات وشخصي 8%
+  },
+
   GEMINI: { TEMPERATURE: 0.2, RETRIES: 1, RETRY_DELAY_MS: 3000, MAX_OUTPUT_TOKENS: 1500,FALLBACK_MODELS: [ 'gemini-flash-latest', 'gemini-3.5-flash' ] },
   // 📥 v48: الاستيراد الجماعي · أقصى عدد سطور للدفعة الواحدة (نداء AI واحد لكل دفعة)
   IMPORT_MAX_LINES: 40,
@@ -165,7 +181,7 @@ const CONFIG = {
     { command: 'unhold',       description: 'سلمت أمانة: /unhold اسم 500' },
     { command: 'aside',        description: 'خصصت لغرض: /aside غرض 1000' },
     { command: 'unaside',      description: 'فك تخصيص: /unaside غرض 1000' },
-    { command: 'plan',         description: '📋 خطة الصرف: /plan 55 5 10 15 15' },
+    { command: 'plan',         description: '📋 الخطة: /plan auto تكيفية · /plan 55 5 10 15 15' },
     { command: 'getprompt',    description: 'اعرض البرومبت' },
     { command: 'setprompt',    description: 'عدّل البرومبت' }
   ],
