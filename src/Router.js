@@ -62,8 +62,11 @@ class UpdateDispatcher {
 
     if (button) return this.deps.commands.run(button, this.deps, msg, '');
 
-    if (msg.text && msg.text[0] === '/')
+    if (msg.text && msg.text[0] === '/') {
+      // ♻️ v49.1: أمر تسجيل مترود بيه على مجموعة قديمة = تعديلها مش إضافة جديدة
+      if (this.isCommandEditReply(msg)) return this.handleCommandEditReply(msg);
       return this.runCommand(msg);
+    }
 
     if (msg.text) return this.routeText(msg);
     if (msg.voice) return this.handleVoice(msg);
@@ -74,8 +77,7 @@ class UpdateDispatcher {
 
   // ⌘ v48: الأمر ممكن يجي وراه أسطر (زي /import وسطوره) ·
   //    أول سطر هو الأمر والباقي args كاملة بأسطرها من غير أي كسر
-  runCommand(msg) {
-    const raw = String(msg.text || '');
+  parseCommandText(raw) {
     const nl = raw.indexOf('\n');
     const head = (nl === -1 ? raw : raw.slice(0, nl)).trim();
     const rest = nl === -1 ? '' : raw.slice(nl + 1).trim();
@@ -83,14 +85,23 @@ class UpdateDispatcher {
     const cmd = headParts[0].split('@')[0].replace('/', '').toLowerCase();
     const inline = headParts.slice(1).join(' ');
     const args = rest ? (inline ? inline + '\n' + rest : rest) : inline;
-    this.deps.commands.run(cmd, this.deps, msg, args);
+    return { cmd: cmd, args: args };
+  }
+
+  runCommand(msg) {
+    const p = this.parseCommandText(String(msg.text || ''));
+    this.deps.commands.run(p.cmd, this.deps, msg, p.args);
   }
 
   // 🔄 إعادة معالجة من طابور المحاولات، بدون فحص تكرار
   processRetry(msg) {
     const button = this.deps.buttons.match(msg.text);
     if (button) return this.deps.commands.run(button, this.deps, msg, '');
-    if (msg.text && msg.text[0] === '/') return this.runCommand(msg);
+    if (msg.text && msg.text[0] === '/') {
+      // ♻️ v49.1: أمر تسجيل مترود على مجموعة قديمة = تعديلها، حتى من الطابور
+      if (this.isCommandEditReply(msg)) return this.handleCommandEditReply(msg);
+      return this.runCommand(msg);
+    }
     if (msg.text) return this.routeText(msg);   // ♻️ التعديل بالريبلاي شغال من الطابور كمان
     if (msg.voice) return this.handleVoice(msg);
     if (msg.photo) return this.handlePhoto(msg);
@@ -154,6 +165,63 @@ class UpdateDispatcher {
     return String(base).slice(0, 200) + ' | تصحيح: ' + String(msg.text).slice(0, 120);
   }
 
+  // ♻️ v49.1: هل ده أمر تسجيل مترود على رسالة مجموعة مسجلة؟
+  //    أوامر التقارير والقراية بتشتغل عادي حتى لو مترود بيها
+  isCommandEditReply(msg) {
+    if (!msg.reply_to_message) return false;
+    const p = this.parseCommandText(String(msg.text || ''));
+    if (TX_EDIT_CMDS.indexOf(p.cmd) === -1) return false;
+    return this.deps.txRepo.findByMessageId(msg.reply_to_message.message_id).length > 0;
+  }
+
+  // ♻️ v49.1: أمر تسجيل بالريبلاي على مجموعة قديمة = استبدالها مش إضافة عليها
+  //    «/spend موبايل 1000» ريبلاي على «/spend موبايل 300»: القديم كله يتشال
+  //    (بما فيه صف فك التخصيص) فالمظروف يرجع رصيده، والجديد يتسجل بربط صح
+  handleCommandEditReply(msg) {
+    const rootMid = msg.reply_to_message.message_id;
+    const originals = this.deps.txRepo.findByMessageId(rootMid);
+    if (!originals.length) return false;
+    const lang = this.deps.lang.get();
+    const p = this.parseCommandText(String(msg.text || ''));
+    const built = buildTxCommand(this.deps, msg, p.args, p.cmd);
+    if (!built) return this.runCommand(msg);          // أمر مش من أوامر التسجيل → مساره العادي
+    if (built.usage) return this.deps.telegram.send(msg.chat.id, built.usage, { parse_mode: 'HTML' });
+    if (built.error) return this.deps.telegram.send(msg.chat.id, built.error, { parse_mode: 'HTML' });
+
+    this.deps.log.info('MSG_EDIT',
+      p.cmd + ' ⇐ ' + originals.length + ' صفوف', { updateId: msg.message_id, lang: lang });
+
+    // 💬 من غير تاريخ صريح في التصحيح → تاريخ الأصل محفوظ (زي التعديل النصي بالظبط)
+    if (!/\d{4}-\d{1,2}-\d{1,2}/.test(String(p.args || ''))) {
+      const refDate = originals[originals.length - 1].tx.date;
+      built.transactions.forEach(function (t) { t.date = refDate; });
+    }
+    return this.applyEdit(msg, { transactions: built.transactions }, originals);
+  }
+
+  // 💰 v49.1: وراثة ربط المظروف في التصحيح السريع · الأصل مصروف من مخصص
+  //    (source=earmark:X) والتصحيح الجديد مصروف من غير مصدر ولسه في نفس
+  //    الغرض/التصنيف → نكمل من نفس المظروف، بدل ما المصروف ينزل على العداد
+  //    والمظروف يفضل محجوز (خصم مرتين، حادثة الموبايل القديمة)
+  inheritEarmarkSource(originals, transactions) {
+    try {
+      const linked = (originals || []).filter(function (o) {
+        return o.tx && o.tx.kind === 'expense' &&
+               String(o.tx.source || '').indexOf('earmark:') === 0;
+      });
+      if (linked.length !== 1) return;                 // مفيش ربط واحد واضح في الأصل
+      const purpose = String(linked[0].tx.source.slice(8));
+      const fresh = (transactions || []).filter(function (t) {
+        return t.kind === 'expense' && !t.source;
+      });
+      if (fresh.length !== 1) return;                  // التصحيح مش واضح → سيبه زي ما هو
+      const t = fresh[0];
+      const same = String(t.note || '').trim() === purpose ||
+                   t.category === purposeCategory(purpose);
+      if (same) t.source = 'earmark:' + purpose;
+    } catch (e) { /* وراثة استرشادية: أي غلطة مش بتوقف التعديل */ }
+  }
+
   applyEdit(msg, result, originals) {
     const rootMid = msg.reply_to_message.message_id;
     const lang = this.deps.lang.get();
@@ -166,6 +234,10 @@ class UpdateDispatcher {
     //    بنشيله وبنحط الجديد → نفس النتيجة مهما اتكرر (idempotent)
     this.deps.txRepo.deleteRows(this.deps.txRepo.findByMessageId(rootMid));
 
+    // 💰 v49.1: تصحيح سريع لمجموعة مربوطة بمظروف والتصحيح من غير مصدر →
+    //    وراثة ربط المظروف قبل الربط، فالخصم يفضل مرة واحدة
+    this.inheritEarmarkSource(originals, result.transactions);
+
     // 💰 v49: إعادة ربط المخصص · مسح القديم رجّع رصيد المظروف، فالصحيح
     //    الجديد لازم يطلع من المظروف تاني (صف earmark_out جديد بقدره)
     const linked = this.deps.finance.linkEarmarks(result.transactions);
@@ -173,6 +245,8 @@ class UpdateDispatcher {
 
     let text = '♻️ ' + I18n.t('editDone', lang, { n: linked.rows.length + linked.extra.length }) + ':\n' +
       linked.rows.concat(linked.extra).map(t => t.displayLine(lang)).join('\n');
+    // 💰 v49.1: تحذير نقص المظروف باين في رد التعديل كمان (زي التسجيل الجديد)
+    if (linked.warning) text += '\n' + linked.warning;
     const rw = this.deps.finance.runwayLine();
     if (rw) text += '\n\n' + rw;
     this.deps.telegram.send(msg.chat.id, text);
@@ -353,6 +427,11 @@ class UpdateDispatcher {
 const DELETE_WORDS = ['امسح', 'امسحي', 'امسحها', 'احذف', 'احذفي', 'احذفها', 'الغي', 'الغها',
   'الغاء', 'إلغاء', 'اسحب', 'اسحبها', 'كان غلط', 'غلطان', 'متسجلش', 'متبصش', 'مكرر', 'متكرر',
   'delete', 'remove', 'cancel', 'void'];
+
+// ♻️ v49.1: أوامر التسجيل · الريبلاي بيها على مجموعة قديمة = استبدالها مش إضافة.
+//    أي أمر تاني (تقارير، قراية، /import و /salary) بيشتغل عادي حتى لو مترود بيه
+const TX_EDIT_CMDS = ['spend', 'aside', 'unaside', 'hold', 'unhold',
+  'lent', 'borrowed', 'repaid', 'collected', 'lentold', 'borrowedold'];
 
 function isDeleteIntent(text) {
   const t = String(text || '')

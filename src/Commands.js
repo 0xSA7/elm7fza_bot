@@ -191,25 +191,69 @@ const DEBT_CMDS = {
   hold_in: 'hold', hold_out: 'unhold', earmark: 'aside', earmark_out: 'unaside'
 };
 
-function recordDebt(d, m, args, kind) {
+// 🔄 v49.1: الأمر ↔ النوع · الباني الموحد بيمشي على نفس منطق كل أمر
+const KIND_OF_CMD = {};
+Object.keys(DEBT_CMDS).forEach(function (k) { KIND_OF_CMD[DEBT_CMDS[k]] = k; });
+
+// ═══ ♻️ v49.1: باني حركات أوامر التسجيل ═══
+// نفس المنطق للمسار العادي ومسار التعديل بالريبلاي، عشان التعديل يحسّ بنفس
+// القواعد بالظبط (فحص المظروف، التصنيف من الغرض، المصدر):
+//   {usage} الصيغة غلط | {error} الحالة مانعة (مظروف مش موجود) | {transactions}
+function buildTxCommand(d, m, args, cmd) {
+  const lang = d.lang.get();
+
+  // 💰 /spend: مصروف من مظروف المخصص مش من عداد المرتب
+  if (cmd === 'spend') {
+    const entry = parseDebtEntry(args);
+    if (!entry) return { usage: I18n.t('spendUsage', lang) };
+    // المظروف لازم يكون موجود: /spend لغرض من غير مخصص = مكشوف مش تسجيل ع السليم
+    const marks = d.finance.holdsBook().marks;
+    const purpose = d.finance.findEnvelope(marks, entry.name);
+    if (!purpose) {
+      const list = Object.keys(marks)
+        .filter(function (p) {
+          return Object.keys(marks[p]).some(function (c) { return marks[p][c] >= 0.5; });
+        })
+        .map(function (p) { return '• ' + p + ': ' + d.finance.curLine(marks[p]); }).join('\n');
+      return { error: I18n.t('spendNoEnvelope', lang,
+        { purpose: TextUtils.esc(entry.name), list: list || '• (مفيش مخصصات لسه)' }) };
+    }
+    return { transactions: [new Transaction({
+      date: entry.date, amount: entry.amount, kind: 'expense',
+      category: purposeCategory(purpose), note: purpose,
+      currency: 'EGP', source: 'earmark:' + purpose,
+      rawText: m.text, messageId: m.message_id
+    })] };
+  }
+
+  // 💳 أوامر الديون والأمانات والمخصصات
+  const kind = KIND_OF_CMD[cmd];
+  if (!kind) return null;
   const entry = parseDebtEntry(args);
   if (!entry) {
     const usageKey = (kind === 'earmark' || kind === 'earmark_out') ? 'asideCmdUsage' : 'debtCmdUsage';
-    d.telegram.send(m.chat.id,
-      I18n.t(usageKey, d.lang.get(), { cmd: '/' + DEBT_CMDS[kind] }),
-      { parse_mode: 'HTML' });
-    return;
+    return { usage: I18n.t(usageKey, lang, { cmd: '/' + cmd }) };
   }
+  return { transactions: [new Transaction({
+    date: entry.date, amount: entry.amount, kind: kind,
+    category: entry.name, rawText: m.text, messageId: m.message_id
+  })] };
+}
+
+function recordDebt(d, m, args, kind) {
+  const built = buildTxCommand(d, m, args, DEBT_CMDS[kind]);
+  if (built && built.usage)
+    return d.telegram.send(m.chat.id, built.usage, { parse_mode: 'HTML' });
+  if (built && built.error)
+    return d.telegram.send(m.chat.id, built.error, { parse_mode: 'HTML' });
   // 🔒 نفس أمر الدين مش هيـتسجل مرتين (إعادة محاولة من الطابور مثلاً)
   if (d.txRepo.existsByMessageId(m.message_id)) {
     d.log.info('TX_DUP_SKIP', 'debt cmd message ' + m.message_id + ' متسجلة قبل كده', { updateId: m.message_id });
     return;
   }
-  const tx = new Transaction({
-    date: entry.date, amount: entry.amount, kind: kind,
-    category: entry.name, rawText: m.text, messageId: m.message_id
-  });
-  d.telegram.send(m.chat.id, d.finance.save([tx]));
+  const entry = { name: built.transactions[0].category, amount: built.transactions[0].amount,
+                  date: built.transactions[0].date };
+  d.telegram.send(m.chat.id, d.finance.save(built.transactions));
   d.backup.markDirty();
   d.log.info('DEBT_CMD', kind + ' | ' + entry.name + '=' + entry.amount + ' | ' + entry.date,
              { updateId: m.message_id, lang: d.lang.get() });
@@ -217,10 +261,11 @@ function recordDebt(d, m, args, kind) {
 
 // ═══ 💰 v49: الصرف من مخصص · المبلغ يطلع من مظروف الغرض مش من عداد المرتب ═══
 function spendCommand(d, m, args) {
-  const lang = d.lang.get();
-  const entry = parseDebtEntry(args);
-  if (!entry)
-    return d.telegram.send(m.chat.id, I18n.t('spendUsage', lang), { parse_mode: 'HTML' });
+  const built = buildTxCommand(d, m, args, 'spend');
+  if (built.usage)
+    return d.telegram.send(m.chat.id, built.usage, { parse_mode: 'HTML' });
+  if (built.error)
+    return d.telegram.send(m.chat.id, built.error, { parse_mode: 'HTML' });
 
   // 🔒 نفس أمر الصرف مش هيتسجل مرتين (إعادة محاولة من الطابور مثلاً)
   if (d.txRepo.existsByMessageId(m.message_id)) {
@@ -228,29 +273,12 @@ function spendCommand(d, m, args) {
     return;
   }
 
-  // المظروف لازم يكون موجود: /spend لغرض من غير مخصص = مكشوف مش تسجيل ع السليم
-  const marks = d.finance.holdsBook().marks;
-  const purpose = d.finance.findEnvelope(marks, entry.name);
-  if (!purpose) {
-    const list = Object.keys(marks)
-      .filter(p => Object.keys(marks[p]).some(c => marks[p][c] >= 0.5))
-      .map(p => '• ' + p + ': ' + d.finance.curLine(marks[p])).join('\n');
-    return d.telegram.send(m.chat.id, I18n.t('spendNoEnvelope', lang,
-      { purpose: TextUtils.esc(entry.name), list: list || '• (مفيش مخصصات لسه)' }),
-      { parse_mode: 'HTML' });
-  }
-
-  const tx = new Transaction({
-    date: entry.date, amount: entry.amount, kind: 'expense',
-    category: purposeCategory(purpose), note: purpose,
-    currency: 'EGP', source: 'earmark:' + purpose,
-    rawText: m.text, messageId: m.message_id
-  });
+  const tx = built.transactions[0];
   // 💰 الربط بيحصل جوه save: صف earmark_out بيتولد بقدر رصيد المظروف
   d.telegram.send(m.chat.id, d.finance.save([tx]));
   d.backup.markDirty();
-  d.log.info('SPEND_CMD', purpose + '=' + entry.amount + ' | ' + entry.date,
-             { updateId: m.message_id, lang: lang });
+  d.log.info('SPEND_CMD', tx.note + '=' + tx.amount + ' | ' + tx.date,
+             { updateId: m.message_id, lang: d.lang.get() });
 }
 
 // 🗂️ غرض المخصص → تصنيف المصروف: من قاموس الكلمات، أو اسم تصنيف موجود، وإلا Other

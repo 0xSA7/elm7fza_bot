@@ -206,6 +206,17 @@ function doctor() {
     const n = txValidationCount();
     if (n > 0) throw new Error(n + ' خلية عندها فاليديشن · شغّل clearLegacyValidations من المحرر');
   });
+  check('التعديل بالأمر: ريبلاي بـ /spend أو دين = استبدال + وراثة المظروف', function () {
+    // ♻️ v49.1: أمر تسجيل مترود على مجموعة قديمة بيعدلها بدل ما يضيف عليها
+    const d = AppContext.dispatcher();
+    if (typeof buildTxCommand !== 'function' ||
+        typeof d.isCommandEditReply !== 'function' ||
+        typeof d.handleCommandEditReply !== 'function' ||
+        typeof d.inheritEarmarkSource !== 'function')
+      throw new Error('محرك تعديل الأوامر ناقص، شغّل آخر نسخة من الكود');
+    if (TX_EDIT_CMDS.indexOf('spend') === -1)
+      throw new Error('قايمة أوامر التعديل ناقصة');
+  });
   check('تليجرام: إرسال رسالة', function () {
     AppContext.telegram().api('sendMessage', { chat_id: AppContext.secrets().chatId, text: '🔧 Doctor: send test' });
   });

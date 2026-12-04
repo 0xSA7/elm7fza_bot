@@ -268,7 +268,7 @@ const GitHubWatcher = {
     const conf = this.gh('GET', '/contents/src/Config.js?ref=' + encodeURIComponent(sha),
       { raw: true, headers: { 'Accept': 'application/vnd.github.raw' } });
     if (conf.status === 200 && conf.data) {
-      const m = String(conf.data).match(/VERSION:\s*(\d+)/);
+      const m = String(conf.data).match(/VERSION:\s*([\d.]+)/);
       if (m) out.version = m[1];
     }
     const list = this.gh('GET', '/contents/src?ref=' + encodeURIComponent(sha));

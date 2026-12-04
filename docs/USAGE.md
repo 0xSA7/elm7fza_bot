@@ -259,6 +259,35 @@ get a calm note that the counter is unaffected.
 Run `migrateToV49()` once after updating: it adds the `Source` column (safe
 and additive) and regenerates the prompt with the source rules.
 
+## Editing with a command reply (v49.1)
+
+Before v49.1, replying to a recorded group with a **recording command**
+registered a SECOND group on top (the 3:31 AM test: `/aside موبايل 1000` →
+`/spend موبايل 300` → reply `/spend موبايل 1000` recorded موبايل twice, 1300
+total, with a fake "300 on the counter" warning).
+
+Now a reply with one of the recording commands — `/spend`, `/aside`,
+`/unaside`, `/hold`, `/unhold`, `/lent`, `/borrowed`, `/repaid`,
+`/collected`, `/lentold`, `/borrowedold` — **replaces** that group exactly
+like a free-text correction:
+
+- the old rows are removed first (including the generated `earmark_out`),
+  so the envelope balance is restored before the new amount is deducted:
+  the deduction happens exactly once, no fake shortfall;
+- the original message stays the group's reference (you can reply again);
+- without an explicit date, the original group's date is kept;
+- if the new amount exceeds the envelope, the warning shows in the edit
+  reply too;
+- bad usage or a missing envelope replies with the error and touches
+  nothing;
+- every other command (reports, `/salary`, `/import`...) runs normally
+  even when sent as a reply.
+
+Quick free-text corrections of a `/spend` group (like «موبايل 1000») now
+inherit the envelope link when they are about the same purpose, so the
+expense keeps coming out of the envelope instead of hitting the counter
+while the envelope stays reserved.
+
 ## Commands reference
 
 **Money views**

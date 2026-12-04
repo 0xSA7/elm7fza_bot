@@ -304,3 +304,269 @@ test('البرومبت: قواعد مصدر التمويل موجودة في ا�
   expect(p).toContain('earmark:<purpose>');
   expect(p).toContain('must NEVER touch his salary counter');
 });
+
+// ═══ v49.1: التعديل بالأمر · ريبلاي بأمر تسجيل على مجموعة قديمة = استبدال مش إضافة ═══
+// حادثة الاختبار الحقيقي: /aside موبايل 1000 ثم /spend موبايل 300 ثم ريبلاي على
+// رسالة السبند بـ /spend موبايل 1000 → قبل v49.1 كانت بتتسجل زيادة (موبايل 1300!)
+// والفرق 300 بيتحسب على العداد غلط. دلوقتي: استبدال نظيف والمظروف بيتحسب صح.
+
+test('v49.1: ريبلاي بـ /spend سماعات 1000 على مجموعة /spend سماعات 300 = استبدال نظيف', function () {
+  const repo = AppContext.txRepo();
+  const deps = AppContext.dispatcher().deps;
+  const OLD = DateUtils.today(-60);          // برة أي شباك عداد عشان مايلوثش حسابات اللي بعدنا
+
+  AppContext.commands().run('aside', deps,
+    { chat: { id: 'test' }, message_id: 9985, text: '/aside سماعات 1000 ' + OLD }, 'سماعات 1000 ' + OLD);
+  AppContext.commands().run('spend', deps,
+    { chat: { id: 'test' }, message_id: 9986, text: '/spend سماعات 300 ' + OLD }, 'سماعات 300 ' + OLD);
+  expect(repo.findByMessageId(9986).length).toBe(2);
+
+  __mockFetchLog.calls = [];
+  const ret = AppContext.dispatcher().handleCommandEditReply({ chat: { id: 'test' }, message_id: 9987,
+    reply_to_message: { message_id: 9986 }, text: '/spend سماعات 1000' });
+
+  expect(ret).toBe(true);
+  const group = repo.findByMessageId(9986);           // الأصل لسه مرجع المجموعة
+  expect(group.length).toBe(2);                       // مصروف 1000 + فك تخصيص 1000 (مش مجموعتين!)
+  const exp = group.filter(function (r) { return r.tx.kind === 'expense'; })[0].tx;
+  const rel = group.filter(function (r) { return r.tx.kind === 'earmark_out'; })[0].tx;
+  expect(exp.amount).toBe(1000);
+  expect(exp.source).toBe('earmark:سماعات');
+  expect(rel.amount).toBe(1000);                      // فك كامل: القديم رجّع رصيد المظروف
+  expect(repo.findByMessageId(9987).length).toBe(0);  // الريبلاي نفسه ما اتسجلش رسالة جديدة
+  expect(AppContext.finance().holdsBook().marks['سماعات'].EGP).toBe(0);
+
+  const sent = __mockFetchLog.calls.map(function (c) { return c.payload; }).join('\n');
+  expect(sent).toContain('اتعدلت');                   // رد تعديل مش «اتسجلت»
+  expect(sent).not.toContain('الفرق');                // ومفيش تحذير نقص غلط
+});
+
+test('v49.1: التوجيه نفسه: dispatch لأمر تسجيل مترود على مجموعة = مسار التعديل', function () {
+  const repo = AppContext.txRepo();
+  const d = AppContext.dispatcher();
+  const deps = d.deps;
+  const OLD = DateUtils.today(-60);
+
+  AppContext.commands().run('aside', deps,
+    { chat: { id: 'test' }, message_id: 9988, text: '/aside كتب دراسة 500 ' + OLD }, 'كتب دراسة 500 ' + OLD);
+  AppContext.commands().run('spend', deps,
+    { chat: { id: 'test' }, message_id: 9989, text: '/spend كتب دراسة 200 ' + OLD }, 'كتب دراسة 200 ' + OLD);
+
+  d.dispatch({ chat: { id: 'test' }, message_id: 9990,
+    reply_to_message: { message_id: 9989 }, text: '/spend كتب دراسة 400' }, 990001);
+
+  const group = repo.findByMessageId(9989);
+  expect(group.length).toBe(2);
+  expect(group.filter(function (r) { return r.tx.kind === 'expense'; })[0].tx.amount).toBe(400);
+  expect(group.filter(function (r) { return r.tx.kind === 'earmark_out'; })[0].tx.amount).toBe(400);
+  expect(repo.findByMessageId(9990).length).toBe(0);   // مفيش مجموعة جديدة
+  expect(AppContext.finance().holdsBook().marks['كتب دراسة'].EGP).toBe(100);
+});
+
+test('v49.1: التعديل لمبلغ أصغر بيرجع الفرق للمظروف', function () {
+  const repo = AppContext.txRepo();
+  const d = AppContext.dispatcher();
+  const deps = d.deps;
+  const OLD = DateUtils.today(-60);
+
+  AppContext.commands().run('aside', deps,
+    { chat: { id: 'test' }, message_id: 9991, text: '/aside عيد ميلاد 800 ' + OLD }, 'عيد ميلاد 800 ' + OLD);
+  AppContext.commands().run('spend', deps,
+    { chat: { id: 'test' }, message_id: 9992, text: '/spend عيد ميلاد 600 ' + OLD }, 'عيد ميلاد 600 ' + OLD);
+
+  d.handleCommandEditReply({ chat: { id: 'test' }, message_id: 9993,
+    reply_to_message: { message_id: 9992 }, text: '/spend عيد ميلاد 250' });
+
+  const group = repo.findByMessageId(9992);
+  expect(group.filter(function (r) { return r.tx.kind === 'expense'; })[0].tx.amount).toBe(250);
+  expect(AppContext.finance().holdsBook().marks['عيد ميلاد'].EGP).toBe(550);   // 800 - 250
+});
+
+test('v49.1: التعديل لأكبر من المظروف: تحذير الفرق ظاهر في رد التعديل', function () {
+  const repo = AppContext.txRepo();
+  const d = AppContext.dispatcher();
+  const deps = d.deps;
+  const OLD = DateUtils.today(-60);
+  __mockFetchLog.calls = [];
+
+  AppContext.commands().run('aside', deps,
+    { chat: { id: 'test' }, message_id: 9994, text: '/aside صيانة 1000 ' + OLD }, 'صيانة 1000 ' + OLD);
+  AppContext.commands().run('spend', deps,
+    { chat: { id: 'test' }, message_id: 9995, text: '/spend صيانة 300 ' + OLD }, 'صيانة 300 ' + OLD);
+
+  d.handleCommandEditReply({ chat: { id: 'test' }, message_id: 9996,
+    reply_to_message: { message_id: 9995 }, text: '/spend صيانة 5000' });
+
+  const group = repo.findByMessageId(9995);
+  const rel = group.filter(function (r) { return r.tx.kind === 'earmark_out'; })[0].tx;
+  expect(rel.amount).toBe(1000);                      // فك بقدر رصيد المظروف بس
+  expect(AppContext.finance().holdsBook().marks['صيانة'].EGP).toBe(0);
+  const sent = __mockFetchLog.calls.map(function (c) { return c.payload; }).join('\n');
+  expect(sent).toContain('الفرق');                    // التحذير باين في رد التعديل
+  expect(sent).toContain('اتعدلت');
+});
+
+test('v49.1: ريبلاي بأمر دين (/lent) بيستبدل المجموعة القديمة', function () {
+  const repo = AppContext.txRepo();
+  const d = AppContext.dispatcher();
+  const deps = d.deps;
+  const OLD = DateUtils.today(-60);
+
+  AppContext.commands().run('lent', deps,
+    { chat: { id: 'test' }, message_id: 9997, text: '/lent Karim 200 ' + OLD }, 'Karim 200 ' + OLD);
+  expect(repo.findByMessageId(9997).length).toBe(1);
+
+  d.handleCommandEditReply({ chat: { id: 'test' }, message_id: 9998,
+    reply_to_message: { message_id: 9997 }, text: '/lent Karim 500' });
+
+  const group = repo.findByMessageId(9997);
+  expect(group.length).toBe(1);                       // استبدال مش إضافة
+  expect(group[0].tx.amount).toBe(500);
+  expect(group[0].tx.kind).toBe('loan_out');
+  expect(group[0].tx.date).toBe(OLD);                 // تاريخ الأصل محفوظ
+  expect(repo.findByMessageId(9998).length).toBe(0);
+});
+
+test('v49.1: صيغة غلط أو مظروف مش موجود بالريبلاي = رسالة استخدام والقديم سليم', function () {
+  const repo = AppContext.txRepo();
+  const d = AppContext.dispatcher();
+  const deps = d.deps;
+  const OLD = DateUtils.today(-60);
+  __mockFetchLog.calls = [];
+
+  AppContext.commands().run('aside', deps,
+    { chat: { id: 'test' }, message_id: 23997, text: '/aside غرزة 400 ' + OLD }, 'غرزة 400 ' + OLD);
+  AppContext.commands().run('spend', deps,
+    { chat: { id: 'test' }, message_id: 23998, text: '/spend غرزة 100 ' + OLD }, 'غرزة 100 ' + OLD);
+  const before = repo.getAll().length;
+
+  // صيغة ناقصة → استخدام، من غير أي مسح
+  d.handleCommandEditReply({ chat: { id: 'test' }, message_id: 23999,
+    reply_to_message: { message_id: 23998 }, text: '/spend' });
+  // غرض من غير مظروف → مكشوف، من غير أي مسح
+  d.handleCommandEditReply({ chat: { id: 'test' }, message_id: 24000,
+    reply_to_message: { message_id: 23998 }, text: '/spend مفيش-كده 100' });
+
+  expect(repo.findByMessageId(23998).length).toBe(2); // المجموعة القديمة ملمستهاش
+  expect(repo.getAll().length).toBe(before);          // ولا صف اتحرك
+  const sent = __mockFetchLog.calls.map(function (c) { return c.payload; }).join('\n');
+  expect(sent).toContain('الصيغة');
+  expect(sent).toContain('مفيش مخصص');
+});
+
+test('v49.1: التعديل بالأمر بيحافظ على تاريخ الأصل، والتاريخ الصريح بيغلب', function () {
+  const repo = AppContext.txRepo();
+  const d = AppContext.dispatcher();
+  const deps = d.deps;
+  const D1 = DateUtils.today(-45), D2 = DateUtils.today(-40);
+
+  AppContext.commands().run('aside', deps,
+    { chat: { id: 'test' }, message_id: 24001, text: '/aside شبكة 900 ' + D1 }, 'شبكة 900 ' + D1);
+  AppContext.commands().run('spend', deps,
+    { chat: { id: 'test' }, message_id: 24002, text: '/spend شبكة 300 ' + D1 }, 'شبكة 300 ' + D1);
+
+  // من غير تاريخ → تاريخ الأصل
+  d.handleCommandEditReply({ chat: { id: 'test' }, message_id: 24003,
+    reply_to_message: { message_id: 24002 }, text: '/spend شبكة 600' });
+  let group = repo.findByMessageId(24002);
+  expect(group.filter(function (r) { return r.tx.kind === 'expense'; })[0].tx.date).toBe(D1);
+
+  // بتاريخ صريح → التاريخ الجديد
+  d.handleCommandEditReply({ chat: { id: 'test' }, message_id: 24004,
+    reply_to_message: { message_id: 24002 }, text: '/spend شبكة 600 ' + D2 });
+  group = repo.findByMessageId(24002);
+  expect(group.filter(function (r) { return r.tx.kind === 'expense'; })[0].tx.date).toBe(D2);
+});
+
+test('v49.1: إعادة نفس الريبلاي (طابور المحاولات) مش بتضاعف', function () {
+  const repo = AppContext.txRepo();
+  const d = AppContext.dispatcher();
+  const deps = d.deps;
+  const OLD = DateUtils.today(-60);
+
+  AppContext.commands().run('aside', deps,
+    { chat: { id: 'test' }, message_id: 24005, text: '/aside قرطاسية 700 ' + OLD }, 'قرطاسية 700 ' + OLD);
+  AppContext.commands().run('spend', deps,
+    { chat: { id: 'test' }, message_id: 24006, text: '/spend قرطاسية 100 ' + OLD }, 'قرطاسية 100 ' + OLD);
+
+  const reply = { chat: { id: 'test' }, message_id: 24007,
+                  reply_to_message: { message_id: 24006 }, text: '/spend قرطاسية 500' };
+  d.handleCommandEditReply(reply);
+  const after1 = repo.getAll().length;
+  d.handleCommandEditReply(reply);                    // 🔁 نفس الريبلاي تاني
+  const after2 = repo.getAll().length;
+
+  expect(after2).toBe(after1);
+  const group = repo.findByMessageId(24006);
+  expect(group.length).toBe(2);
+  expect(group.filter(function (r) { return r.tx.kind === 'expense'; })[0].tx.amount).toBe(500);
+});
+
+test('v49.1: أمر مش من أوامر التسجيل بالريبلاي بيشتغل عادي من غير تعديل', function () {
+  const repo = AppContext.txRepo();
+  const d = AppContext.dispatcher();
+  const deps = d.deps;
+  const OLD = DateUtils.today(-60);
+  __mockFetchLog.calls = [];
+
+  AppContext.commands().run('aside', deps,
+    { chat: { id: 'test' }, message_id: 24008, text: '/aside كرسي 600 ' + OLD }, 'كرسي 600 ' + OLD);
+  AppContext.commands().run('spend', deps,
+    { chat: { id: 'test' }, message_id: 24009, text: '/spend كرسي 150 ' + OLD }, 'كرسي 150 ' + OLD);
+  const before = repo.getAll().length;
+
+  // /today أمر قراية: ريبلاي بيه على المجموعة = تقرير عادي، مش تعديل
+  d.dispatch({ chat: { id: 'test' }, message_id: 24010,
+    reply_to_message: { message_id: 24009 }, text: '/today' }, 990002);
+
+  expect(repo.findByMessageId(24009).length).toBe(2);  // المجموعة زي ما هي
+  expect(repo.getAll().length).toBe(before);           // ولا صف اتزاد
+  expect(repo.findByMessageId(24010).length).toBe(0);
+});
+
+test('v49.1: التصحيح السريع النصي «موبايل 1000» لمجموعة /spend بيرث ربط المظروف', function () {
+  const repo = AppContext.txRepo();
+  const d = AppContext.dispatcher();
+  const deps = d.deps;
+  const OLD = DateUtils.today(-60);
+
+  AppContext.commands().run('aside', deps,
+    { chat: { id: 'test' }, message_id: 24011, text: '/aside موبايل 1000 ' + OLD }, 'موبايل 1000 ' + OLD);
+  AppContext.commands().run('spend', deps,
+    { chat: { id: 'test' }, message_id: 24012, text: '/spend موبايل 300 ' + OLD }, 'موبايل 300 ' + OLD);
+
+  // العقل المحلي بيفهمها Personal 1000 من غير مصدر → الوراثة بتكمل الربط
+  const ret = d.handleEditReply({ chat: { id: 'test' }, message_id: 24013,
+    reply_to_message: { message_id: 24012 }, text: 'موبايل 1000' });
+
+  expect(ret).toBe(true);
+  const group = repo.findByMessageId(24012);
+  expect(group.length).toBe(2);                       // مصروف + فك تخصيص
+  const exp = group.filter(function (r) { return r.tx.kind === 'expense'; })[0].tx;
+  expect(exp.amount).toBe(1000);
+  expect(exp.source).toBe('earmark:موبايل');          // الربط اتبورّث مش ضاع
+  expect(AppContext.finance().holdsBook().marks['موبايل'].EGP).toBe(0);
+});
+
+test('v49.1: تصحيح سريع لغرض تاني (قهوة) مش بيرث مظروف الموبايل', function () {
+  const repo = AppContext.txRepo();
+  const d = AppContext.dispatcher();
+  const deps = d.deps;
+  const OLD = DateUtils.today(-60);
+
+  AppContext.commands().run('aside', deps,
+    { chat: { id: 'test' }, message_id: 24014, text: '/aside تابلت 1000 ' + OLD }, 'تابلت 1000 ' + OLD);
+  AppContext.commands().run('spend', deps,
+    { chat: { id: 'test' }, message_id: 24015, text: '/spend تابلت 300 ' + OLD }, 'تابلت 300 ' + OLD);
+
+  // «قهوة 100» = Outings ≠ تصنيف غرض التابلت → على العداد، والمظروف محدوش دعوة
+  d.handleEditReply({ chat: { id: 'test' }, message_id: 24016,
+    reply_to_message: { message_id: 24015 }, text: 'قهوة 100' });
+
+  const group = repo.findByMessageId(24015);
+  const exp = group.filter(function (r) { return r.tx.kind === 'expense'; })[0].tx;
+  expect(exp.amount).toBe(100);
+  expect(exp.category).toBe('Outings');
+  expect(exp.source).toBe('');                        // من غير وراثة غلط
+  expect(AppContext.finance().holdsBook().marks['تابلت'].EGP).toBe(1000);   // المظروف رجع كله محجوز
+});
