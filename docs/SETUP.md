@@ -62,7 +62,7 @@ clasp clone <SCRIPT_ID>     # or: clasp create --type sheets
 Notes:
 
 - `clasp clone` pulls the (empty) project into a folder; copy this repo's
-  `src/` contents (20 modules + `appsscript.json`) into it.
+  `src/` contents (22 modules + `appsscript.json`) into it.
 - `.clasp.json` in the repo root holds the `scriptId` and points `rootDir` at
   `src/`, so a manual `clasp push` pushes exactly the bot's code and manifest.
   It is not a secret, but if you prefer not to publish your project id, keep it
@@ -74,7 +74,7 @@ Push:
 clasp push
 ```
 
-You should now see the 20 code files in the Apps Script editor (flat and
+You should now see the 22 code files in the Apps Script editor (flat and
 alphabetical: GAS itself has no folders, so the payload sends file names
 without the `src/` prefix; the folder structure only exists in the repo).
 
@@ -111,8 +111,8 @@ permission prompts):
 
 1. `setup()` · creates the 8 tabs, headers, default categories, dashboard.
 2. `installPolling()` · installs the 1-minute polling trigger, the 4am backup
-   sync, and the 23:30 daily digest, then sends you a “نظام السحب شغال ✅”
-   message on Telegram.
+   sync, the 23:30 daily digest, and the Saturday 5am weekly deep backup, then
+   sends you a “نظام السحب شغال ✅” message on Telegram.
 
 Now send your bot: `50 مواصلات`. You should get a confirmation plus a runway
 line (once a runway is set). If nothing happens, see the troubleshooting table
@@ -128,7 +128,7 @@ cd elm7fza_bot
 node tests/run.js
 ```
 
-Expected: `125 passed | 0 failed`. If you changed nothing and something is red,
+Expected: `266 passed | 0 failed`. If you changed nothing and something is red,
 stop and fix before deploying: the deploy pipeline hard-stops on red tests.
 
 ## Part F · GitHub + CI deployment
@@ -210,6 +210,52 @@ deployed sha it alerts once per commit. No spam.
   Watcher is coverage, not a competitor.
 - `GHD_CFG.AUTO_DEPLOY_ON_HEARTBEAT` is `false` by default: the daily check only
   alerts. Flip it to let the heartbeat deploy too.
+
+## Weekly backups (the deep copy)
+
+Three backup layers run by themselves — you never configure them by hand:
+
+| Layer | When | What lands in the Drive folder `WalletBot DB` | Kept |
+| --- | --- | --- | --- |
+| Continuous sync | after every change | `transactions.jsonl.gz` (compressed, full ledger incl. cancellations) + `meta.json` | 1 (replaced) |
+| Daily snapshot | 4am trigger | `wallet-snapshot-YYYY-MM-DD` — a full copy of the **entire spreadsheet file, every tab** | last 30 days |
+| Weekly deep snapshot | Saturday 5am | `wallet-weekly-YYYY-MM-DD` — same full copy, separate archive | last 12 weeks |
+
+Plus `/backup` from Telegram forces a sync + snapshot right now, and `/export`
+downloads a live-rows CSV. The monthly log archive (12 months) keeps every
+ERROR/WARN the bot ever wrote.
+
+### Setting the weekly trigger from the GAS UI (no code)
+
+`installPolling()` already creates the weekly trigger automatically (Saturday
+5am). If you would rather pick the day and hour yourself from the Apps Script
+editor, this is the manual path:
+
+1. Open the Apps Script editor: from the Sheet **Extensions → Apps Script**, or
+   [script.google.com](https://script.google.com) → your project.
+2. In the left sidebar, click the **clock icon (Triggers)**.
+3. Bottom right, click **+ Add Trigger**.
+4. Fill the form exactly like this:
+   - **Choose which function to run:** `weeklyBackup`
+   - **Select event source:** *Time-driven*
+   - **Select type of time based trigger:** *Week timer*
+   - **Select day of week:** any day you like (Saturday by default)
+   - **Select hour:** e.g. *5am to 6am* (early morning = quietest)
+5. Click **Save**. Google may ask you to authorize the script the first time:
+   choose your account → *Advanced* → *Go to project (unsafe)* → *Allow* (the
+   standard prompt for your own unverified scripts).
+6. Verify: the trigger now appears in the list with the flame/clock icon. The
+   first time it fires (or when you run `/backup` manually) a
+   `wallet-weekly-YYYY-MM-DD` file appears in the `WalletBot DB` Drive folder.
+
+Two honest notes:
+
+- Running `installPolling()` again later **resets** the weekly trigger to its
+  default (Saturday 5am): it deletes any existing `weeklyBackup` trigger first,
+  then recreates it. If you customized the schedule manually, just re-create it
+  after calling `installPolling()`.
+- The daily and weekly archives prune independently (`pruneByPrefix`), so a
+  weekly cleanup never touches your daily snapshots and vice versa.
 
 ## Troubleshooting
 

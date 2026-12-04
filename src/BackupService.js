@@ -47,34 +47,51 @@ class BackupService {
   // 📸 v48: نسخة كاملة من ملف الشيت كله · كل التبويبات (حتى الجديدة اللي بتتحجز بعدين)
   //    التراجع الأقصى لو أي حاجة راحت غلط، مش بس المعاملات
   snapshotSpreadsheet() {
+    return this.snapshotAs(CONFIG.BACKUP.SNAPSHOT_PREFIX);
+  }
+
+  // 💾 المحرك المشترك: نسخة كاملة بس_prefix معين (يومي أو أسبوعي)
+  snapshotAs(prefix) {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const folder = this.folder();
-    const name = CONFIG.BACKUP.SNAPSHOT_PREFIX + DateUtils.today();
+    const name = prefix + DateUtils.today();
     // نسخة اليوم موجودة (أمر /backup تاني نفس اليوم)؟ بنشيلها ونعملها من جديد
     const old = folder.getFilesByName(name);
     while (old.hasNext()) old.next().setTrashed(true);
     DriveApp.getFileById(ss.getId()).makeCopy(name, folder);
-    const pruned = this.pruneSnapshots();
+    const pruned = this.pruneByPrefix(prefix,
+      prefix === CONFIG.BACKUP.SNAPSHOT_PREFIX ? CONFIG.BACKUP.SNAPSHOT_KEEP : CONFIG.BACKUP.WEEKLY_KEEP);
     return { name: name, removed: pruned.removed };
   }
 
-  // 🧹 الاحتفاظ بآخر N نسخة (الأحدث بالاسم · التاريخ جوه الاسم)
-  pruneSnapshots() {
+  // 🗓️ v52: النسخة الأسبوعية العميقة · تريجر weeklyBackup بيناديها
+  //    نفس ملف الشيت كله، بس بأرشيف أطول (آخر 12 أسبوع) مستقل عن اليومية
+  weeklySnapshot() {
+    return this.snapshotAs(CONFIG.BACKUP.WEEKLY_PREFIX);
+  }
+
+  // 🧹 الاحتفاظ بآخر N نسخة بادئة معينة (الأحدث بالاسم · التاريخ جوه الاسم)
+  pruneByPrefix(prefix, keep) {
     try {
       const names = [];
       const files = this.folder().getFiles();
       while (files.hasNext()) {
         const n = String(files.next().getName());
-        if (n.indexOf(CONFIG.BACKUP.SNAPSHOT_PREFIX) === 0) names.push(n);
+        if (n.indexOf(prefix) === 0) names.push(n);
       }
       names.sort().reverse();   // الأحدث أول (المقارنة النصية للتواريخ ISO شغالة صح)
       let removed = 0;
-      names.slice(CONFIG.BACKUP.SNAPSHOT_KEEP).forEach(n => {
+      names.slice(keep).forEach(n => {
         const it = this.folder().getFilesByName(n);
         while (it.hasNext()) { it.next().setTrashed(true); removed++; }
       });
       return { removed: removed };
     } catch (e) { return { removed: 0, error: String(e) }; }
+  }
+
+  // 🧹 الاحتفاظ بآخر N نسخة (الأحدث بالاسم · التاريخ جوه الاسم)
+  pruneSnapshots() {
+    return this.pruneByPrefix(CONFIG.BACKUP.SNAPSHOT_PREFIX, CONFIG.BACKUP.SNAPSHOT_KEEP);
   }
 
   // ⏰ نسخة واحدة في اليوم بالظبط (بيناديها المزامنة اليومية) ·

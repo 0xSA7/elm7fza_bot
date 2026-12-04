@@ -192,6 +192,33 @@ class FinanceService {
       if (overs.length) out += '\n' + this.t('planOver') + ': ' +
         overs.map(b => b.label + ' +' + TextUtils.fmt(b.spent - b.budget) + 'ج').join(' · ');
     }
+    // 🩺 v52: مؤشرات صحة الدورة (جدول 9 في خطة التصميم) تحت الخطة
+    out += this.cycleHealth();
+    return out;
+  }
+
+  // 🩺 v52: صحة الدورة · معدل الحرق مقابل السماح + توقع آخر الدورة + خدمة الدين
+  //    (نفس أرقام /plan auto بس لصيقة بالواقع: من حركة الدورة الفعلية مش من التوقع)
+  cycleHealth() {
+    const st = this.runwayStatus();
+    if (!st) return '';
+    let out = '\n\n🩺 <b>' + this.t('cycleHealthTitle') + '</b>';
+    out += '\n' + this.t('cycleBurnLine', {
+      burn: '<b>' + TextUtils.fmt(st.burn) + '</b>',
+      allow: TextUtils.fmt(st.allowed), icon: st.icon });
+    // التوقع: لو مشيت بنفس معدلك الحالي، فاضل كام آخر الدورة
+    const proj = st.remaining - Math.max(0, st.burn - st.allowed) * st.daysLeft;
+    out += '\n' + this.t('cycleProjLine', {
+      v: '<b>' + TextUtils.fmt(proj) + '</b>', icon: proj >= 0 ? '🟢' : '🔴' });
+    // 💳 DTI: سداد الديون جوه الدورة ÷ دخل الدورة (المستهدف أقل من 25%)
+    const rw = this.runway.getActive();
+    let repay = 0;
+    this.tx.getAll().forEach(t => {
+      if (t.kind === 'repay_out' && t.currency === (CONFIG.BASE_CURRENCY || 'EGP') &&
+          t.date >= rw.start && t.date <= rw.end) repay += t.amount;
+    });
+    if (st.inSince > 0)
+      out += '\n' + this.t('planMetricDti', { pct: Math.round(repay / st.inSince * 100) });
     return out;
   }
 

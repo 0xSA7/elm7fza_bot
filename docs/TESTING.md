@@ -1,4 +1,4 @@
-# TESTING · 235 tests against a fake Apps Script
+# TESTING · 266 tests against a fake Apps Script
 
 ## The problem
 
@@ -47,7 +47,7 @@ A tiny in-context framework (`test()`, `expect()` with `toBe/toEqual/toContain/
 toBeTruthy/not`) runs the suites and exits 1 on any failure. That exit code is
 the deploy gate, locally (`deploy.sh` Gate 1) and in CI (workflow stage 2).
 
-## What the 235 tests cover
+## What the 266 tests cover
 
 | Suite | Focus |
 | --- | --- |
@@ -71,6 +71,8 @@ the deploy gate, locally (`deploy.sh` Gate 1) and in CI (workflow stage 2).
 | `test-plan.js` | v50 adaptive plan: 8-step algorithm, cycle history averages, debt payoff with minimum, deficit order, health metrics, Script Property overrides |
 | `test-void.js` | v51 cancellation ledger: money returns to the runway, cancelled deposits leave received cash, `/spend` groups restore the envelope, double-cancel guard, revival cleans stale voids, `/undo` voids the last live group, backups carry the full audit, live/raw read split, mirror-row shape, the real 4:45-AM long-sentence deletion, the AI delete flag |
 | `test-classify.js` | v51 classification: appendix-A dictionary words local and instant, closed-list demotion to Other with the review badge, historical rows untouched, category learning + priority over built-ins + prompt line, ambiguous corrections learn nothing, person-alias learning, `/hints` view/reset |
+| `test-history.js` | v52 WhatsApp history: date extraction (pure headers, year headers, «الجمعة ٢٧/11», «امبارح» relative vs explicit, mid-line dates, decimals never dates, yearless-future fallback), the full real-world transcript end-to-end (local rows at their dates, salary top-up as income, one HISTORY-MODE AI call, dedup vs the sheet, retry-idempotency), void-by-reply of a whole paste, late-log warning inside the cycle, outside-cycle reassurance, top-up grows the live cycle's Amount, batch limit and usage help |
+| `test-backup-weekly.js` | v52 weekly deep backups: `weeklySnapshot` naming and same-day replacement, keep-last-12 pruning, full isolation between weekly and daily archives, the `weeklyBackup` entry point (sync + snapshot), `/history` registered in the command registry and menu, cycleHealth metrics, `/doctor` self-healing the missing weekly trigger |
 | `test-queue`/others | save guarantees, notification behavior |
 
 ### The guard tests (the ones that keep past mistakes dead)

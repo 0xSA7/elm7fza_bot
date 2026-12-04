@@ -13,6 +13,103 @@ The same announcements users receive on Telegram live in `src/Changelog.js`
 
 ---
 
+## v52 · الهستوري والتقارير — 2026-12-04
+
+Design plan §8 (التقارير) + §6 (التسجيل التاريخي), the final stage of the
+implementation roadmap (جدول 12), plus three owner requests: WhatsApp history
+import, weekly deep backups, and a documentation professionalization pass.
+
+### 📜 WhatsApp history import: `/history` (owner request)
+
+- **Paste an old chat log as-is.** The user kept a spending log in a WhatsApp
+  chat with himself; `/history` reads that paste directly instead of forcing
+  one-dated-line-per-movement like `/import`.
+- **The date resolver** (`resolveHistoryDates` + `extractHistoryDate` in
+  `Commands.js`) understands the layered context of a chat log:
+  - WhatsApp message metadata is stripped and remembered: iOS `[11:05 AM, 12/1/2026] SA7:` and Android `11:05 PM - SA7:` (single-word sender names; the meta date is parsed month/day, swapped when day>12).
+  - A new WhatsApp message resets the date context to its send date, because each message usually logs that day's spending.
+  - Pure date headers («٣٠/١١», «١/١٢», «الجمعة ٢٧/11», «امبارح 3/12») set the context for every line below them until the next header. Day/month order (Egyptian convention), Arabic-Indic digits, optional year; yearless future dates fall back to the previous year.
+  - «امبارح» resolves from the *message's own send date* minus one day, not from today — «امبارح» in a message sent Dec 1 means Nov 30 even if you import it on Dec 20.
+  - An explicit date inside a line («تيتة يوم الجمعة ٢٧/11») dates that line *and* becomes the context for the lines after it.
+  - `.` is deliberately not a date separator, so «استلفت 2.5 دولار» never turns into a date.
+- **Salary top-up** (`matchSalaryTopup`): a line like «نزلي باقي مرتبي (اجمعه
+  على المرتب القديم ف نفس ال runway) 12750» is recorded locally (zero tokens)
+  as a `Salary` income dated from the history context. The parenthetical
+  instruction executes itself: `maybeOpenFromIncome` never reopens a running
+  cycle, and `refreshAmount` grows the cycle's `Amount` column by the remainder.
+  The cycle stays open; the counter simply gets bigger. Repayment lines
+  («سددت باقي المرتب...») are excluded and go to the AI.
+- **Local-first parsing:** simple lines («مواصلات ٤٠ج», «اكل ب ٣٠٠ج», «قهوة
+  20ج») parse through the local brain with the resolved date; everything else
+  (names, multi-part lines, half sentences like «قبضت») goes to the AI in ONE
+  call via `IntelligenceService.processHistory` — each numbered line prefixed
+  with its resolved `[YYYY-MM-DD]` and a HISTORY MODE rulebook.
+- **Sheet-wide dedup:** before saving, every parsed row is checked against the
+  live sheet by (date, amount, kind, category). Matches are skipped **and
+  listed in the reply** — nothing disappears silently, and re-pasting the same
+  history a second time records zero duplicates. Repeats *inside* one batch
+  (two real coffees, same day, same price) are kept.
+- **Budget continuation mid-month:** rows dated inside the running cycle fire
+  the v49 late-log warning and refresh the runway immediately; rows dated
+  before the cycle start get the «مش هيتأثر» reassurance. The whole batch is
+  one reply-editable group (void-by-reply works on it, v51 engine).
+- Dictionary additions: صدقة/زكاة → Gifts, قسط → Home, اشتراك → Utilities;
+  «طلعت» and «نزلت» joined the local spend verbs.
+
+### 🗓️ Weekly deep backups (owner request)
+
+- `BackupService.weeklySnapshot()`: a full copy of the whole spreadsheet file
+  under `wallet-weekly-YYYY-MM-DD`, retention of the last 12 weeks, fully
+  independent from the daily `wallet-snapshot-` series (last 30 days).
+  `pruneSnapshots` was generalized into `pruneByPrefix(prefix, keep)`.
+- New `weeklyBackup()` entry point in `App.js`: syncs transactions + takes the
+  weekly snapshot. `installPolling` now creates the weekly trigger
+  automatically (Saturday 5 AM), and `/doctor` **self-heals it** like it
+  already does for `dailySummary` — after updating, one `/doctor` run is the
+  whole post-update ritual. The manual GAS-UI path (Triggers → Add Trigger →
+  `weeklyBackup` → Week timer) is documented in SETUP.md for custom
+  day/hour.
+- So the backup answer to "فين الباكاب؟": every change → compressed `transactions.jsonl.gz`;
+  daily at 4 AM → full file snapshot (30 kept); weekly (Saturday 5 AM) →
+  deep snapshot (12 kept); log archive monthly, 12 months kept.
+
+### 🩺 Cycle health and dashboard (design plan §8.3)
+
+- `/cycle` now ends with health metrics computed from the *live* cycle:
+  burn vs daily allowance, projected cycle-end balance
+  (`remaining − max(0, burn − allowance) × daysLeft`), and debt service (DTI)
+  as repayments ÷ cycle income (target < 25%).
+- The Dashboard sheet grew two blocks: **Current Cycle** extended with Days
+  Left / Allow-Day / Burn-Day / Projected End (live formulas) plus a Debt
+  Service + DTI row, and a new **Foreign Currencies** block (income / expense
+  / net per currency with an estimated EGP value from the `FX_<CUR>` Script
+  Property, e.g. `FX_USD`).
+
+### 📚 Documentation pass (owner request: professional but Egyptian)
+
+- README rewritten: accurate counts (43 commands, 265 tests, 52 versions), a
+  بالديالك المصري intro, complete v48–v52 feature table and version history,
+  updated repository map (PlanService, 21 test suites).
+- USAGE.md: full `/history` walkthrough with a realistic WhatsApp paste,
+  the weekly-backup trigger how-to, cycle health reading.
+- SETUP.md: weekly backup trigger section (code path and GAS-UI path).
+- ARCHITECTURE.md: the history date resolver, backup layers, new blocks.
+- TESTING.md and the docs index updated; CHANGELOG.md added to the index.
+
+### Numbers
+
+- Tests: 235 → **266** (two new suites: `test-history.js` 23 tests,
+  `test-backup-weekly.js` 8 tests, plus registry/health checks), all green.
+- Files touched: `Config.js`, `Commands.js`, `IntelligenceService.js`,
+  `FinanceService.js`, `BackupService.js`, `DashboardService.js`, `App.js`,
+  `Strings.js`, `Changelog.js`, plus all docs.
+- No schema change, no migration needed. After updating: just run `/doctor`
+  from Telegram — it registers `/history` in the menu and creates the weekly
+  backup trigger if missing (or `setupMenuCommands()` + `installPolling()`
+  from the editor, same effect).
+
+---
+
 ## v51 · الإلغاء والتصنيف — 2026-12-04
 
 Design plan §5 (التصنيف) + three owner decisions: deletion becomes a recorded

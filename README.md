@@ -1,11 +1,17 @@
-# elm7fza (المحفظة) 
+# elm7fza (المحفظة)
 ### · an Egyptian-Arabic Telegram money bot
 
 > A personal finance bot you talk to in Egyptian Arabic. It lives in your Telegram
 > chat, thinks with Gemini, keeps its books in Google Sheets, and runs for $0/month
 > on Google Apps Script.
 
-**Bot:** @elm7fza_bot · **Stack:** Google Apps Script + Google Sheets + Gemini + Telegram Bot API + GitHub Actions · **Tests:** 235, all green · **Released versions:** 51 · **License:** MIT
+**Bot:** @elm7fza_bot · **Stack:** Google Apps Script + Google Sheets + Gemini + Telegram Bot API + GitHub Actions · **Tests:** 266, all green · **Released versions:** 52 · **License:** MIT
+
+**بالمصري، لو مش حابب تقرا الإنجليزي:** ده بوت محاسبة شخصية بتكلمه بالعامية
+المصرية زي ما بتتكلم مع صاحبك: «صرفت ٣٥ مواصلات»، «استلفت ٥٠٠ من أمي»،
+«لزّقلي هيستوري الواتساب بتاع الشهر اللي فات». هو بيفهم، بيسجل في شيت جوجل،
+بيحسبلك باقي فلوسك لحد آخر الشهر، بيفتكر مين عليك ومين لك، وبيتعلم من
+تصحيحاتك. كل حاجة مفتوحة المصدر هنا، وبتشتغل ببلاش ضمن حصص جوجل الشخصية.
 
 This repo is fully documented: what the system is, how to use it, how every
 piece works, and how to build your own from zero.
@@ -26,14 +32,20 @@ piece works, and how to build your own from zero.
 | --- | --- |
 | Input | Quick text («50 مواصلات»), free-form narrative, voice notes, receipt photos |
 | Local brain | Common phrases and simple expenses parse instantly with zero AI calls |
-| AI parsing | Gemini turns messy Egyptian Arabic into structured transactions |
+| AI parsing | Gemini turns messy Egyptian Arabic into structured transactions; it may only pick categories from a closed list, never invent one |
+| History import | `/history`: paste an old WhatsApp log as-is — `[11:05 AM, 12/1/2026] SA7:` metadata is stripped, date headers («٣٠/١١») carry to the lines below, «امبارح» resolves from the message's own send date, and «نزلي باقي مرتبي 12750» tops up the current salary cycle without reopening it. Already-recorded movements are skipped, so re-pasting never double-counts |
+| Bulk import | `/import`: one dated line per movement (local-first, one AI call for the batch), CSV files, or forwarded old messages (original dates kept) |
 | Correction | Reply to any old message to edit it, or say «امسح» to cancel it: the original stays in the sheet with a void row next to it, and the money returns in every total |
-| Runway | «فلوسي لازم تكفيني لحد آخر الشهر»: live daily allowance and burn tracking; salary-anchored: first income after expiry opens a fresh monthly runway automatically, with a percentage spending plan (default 55/5/10/15/15, `/plan`) |
+| Salary cycle | `/salary 8400` opens a cycle from the pay date; the runway is salary-anchored and reopens itself on income; `/cycle` reports on the cycle (not the misleading calendar month) with health metrics: burn vs allowance, projected cycle end, debt service (DTI) |
+| Adaptive plan | `/plan auto`: a plan that learns from your last three closed cycles — basics, health and treats from real averages + reserve, 25% debt payoff with a floor, 5% savings; every number editable from Script Properties |
+| Funding sources | Every expense knows where its money came from: your counter, an earmark envelope (`/spend`), or borrowed money (never touches the salary counter); late logging triggers an immediate honest warning |
 | Debt book | What I owe, what I'm owed, repayments that actually reduce balances, every currency on its own line (EGP + USD never mixed) |
-| Holds & earmarks | «حد ساب عندي فلوس» or «خصصت للموبايل»: money in your pocket the daily allowance never touches (`/hold`, `/aside`, `/holds`) |
-| Reports | today, week, month, 3-month stats, top items, budgets, dashboard with charts |
+| Holds & earmarks | «حد ساب عندي فلوس» or «خصصت للموبايل»: money in your pocket the daily allowance never touches (`/hold`, `/aside`, `/envelopes`) |
+| Learning | Correct a category once and the rule is learned, saved, and applied locally at zero tokens from then on (`/hints`) |
+| Reports | today, week, month, 3-month stats, top items, budgets, dashboard with charts (monthly trend, categories, debt book per currency, cycle health, foreign currencies with FX estimate) |
 | Reliability | Global poll lock, ack-before-process, write-ahead retry queue (12h), dedup by update id |
-| Ops | `/doctor` self-heals triggers and menus, `/status`, `/debug`, Drive backups, CSV export |
+| Backups | Every change syncs a compressed JSONL to Drive; a full copy of the whole spreadsheet (all tabs) lands daily (last 30 kept) **and weekly** (last 12 weeks kept, `weeklyBackup` trigger); `/export` gives you CSV anytime |
+| Ops | `/doctor` self-heals triggers and menus, `/status`, `/debug` |
 | Deploy | One command: tests, version bump, commit, push, CI ships to Google and reports on Telegram |
 | Watcher | GitHub webhook + one-shot check: if Actions never ran or failed after green tests, GAS deploys the code itself (snapshot first); daily heartbeat alerts once per undeployed commit |
 
@@ -41,52 +53,54 @@ piece works, and how to build your own from zero.
 
 | File | Contents |
 | --- | --- |
-| [docs/SETUP.md](docs/SETUP.md) | Build your own instance from zero: Telegram, Gemini, Sheet, clasp, CI |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Every file, the message lifecycle, idempotency design, data model, runway math |
-| [docs/USAGE.md](docs/USAGE.md) | The full user manual with Egyptian Arabic examples for every command |
+| [docs/SETUP.md](docs/SETUP.md) | Build your own instance from zero: Telegram, Gemini, Sheet, clasp, CI, triggers (incl. the weekly backup) |
+| [docs/USAGE.md](docs/USAGE.md) | The full user manual with Egyptian Arabic examples for every command, including the WhatsApp-history import |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Every file, the message lifecycle, idempotency design, data model, runway math, the history date resolver |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | deploy.sh gates, the GitHub Actions pipeline, secrets, rollback |
-| [docs/TESTING.md](docs/TESTING.md) | The vm-based test harness, the 125 tests, how to add your own |
+| [docs/TESTING.md](docs/TESTING.md) | The vm-based test harness, the 266 tests, how to add your own |
+| [docs/CHANGELOG.md](docs/CHANGELOG.md) | The full engineering record, version by version |
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model, what is secret and where it lives, going-public checklist |
 
 ## Repository map
 
 ```
 elm7fza_bot/
-├── src/                       the bot: 21 modules + manifest, exactly what lands on Google
-│   ├── App.js                 entry points: pollUpdates, doPost (Telegram + GitHub webhook), setup, doctor
+├── src/                       the bot: 23 modules + manifest, exactly what lands on Google
+│   ├── App.js                 entry points: pollUpdates, doPost, setup, doctor, dailySync, weeklyBackup
 │   ├── GitHubWatcher.js       deploy safety net: webhook, one-shot check, fallback deploy, heartbeat
 │   ├── Migrations.js          one-time data migrations, run manually from the editor
 │   ├── AppContext.js          composition root: lazy singletons, secrets()
-│   ├── Router.js              message gateway + reply-to-edit/delete engine
-│   ├── Commands.js            the 36 Telegram commands + status/debug + manual debt/hold entry
-│   ├── FinanceService.js      reports, runway math, debt book, budget warnings
+│   ├── Router.js              message gateway + reply-to-edit/cancel engine
+│   ├── Commands.js            the 43 Telegram commands, /import + /history parsers, debt/hold entry
+│   ├── FinanceService.js      reports, runway math, cycle health, debt book, budget warnings
+│   ├── PlanService.js         the adaptive spending plan (v50): history averages, debt payoff, metrics
 │   ├── IntentRouter.js        the local brain: quick parse, zero AI calls
-│   ├── IntelligenceService.js Gemini prompt building, extraction, corrections
+│   ├── IntelligenceService.js Gemini prompt building, extraction, corrections, IMPORT/HISTORY modes
 │   ├── GeminiClient.js        Gemini API wrapper with fallback models
 │   ├── TelegramClient.js      Bot API wrapper
 │   ├── PollingEngine.js       locked poll loop, offset ack, error triage
 │   ├── RetryQueue.js          write-ahead retry sheet (12h, 60s interval)
 │   ├── Repositories.js        sheet access layer for all 8 tabs
-│   ├── BackupService.js       Drive folder backup: jsonl, meta, log archives
-│   ├── DashboardService.js    builds the Dashboard sheet with charts
+│   ├── BackupService.js       Drive backups: jsonl sync, daily snapshots, weekly deep snapshots
+│   ├── DashboardService.js    builds the Dashboard sheet with charts (5 blocks)
 │   ├── Core.js                kernel: errors, date/text utils, dedup, notifier
 │   ├── Models.js              Transaction, ExtractionResult
-│   ├── Config.js              runtime constants: sheets, categories, intents, kinds
+│   ├── Config.js              runtime constants: sheets, categories, intents, kinds, plan
 │   ├── Strings.js             every sentence the bot says: STR, MESSAGES, KEYBOARD, I18n
 │   ├── Changelog.js           per-version welcome messages
 │   └── appsscript.json        the manifest (Africa/Cairo, V8, explicit oauth scopes)
 ├── deploy.sh                  TESTS → BUMP → COMMIT → PUSH gate script
 ├── docs/                      this documentation set
-├── tests/                     run.js harness + 11 suites (125 tests)
+├── tests/                     run.js harness + 21 suites (266 tests)
 ├── .ci/                       auth.sh, build-payload.py, push.sh, verify.sh
-└── .github/workflows/         deploy.yml: the 6-step pipeline (paths-filtered, least-privilege;
+└── .github/workflows/         deploy.yml: the pipeline (paths-filtered, least-privilege;
                               the Telegram report lives in the Watcher, src/GitHubWatcher.js)
 ```
 
 The layout note: GAS itself has no folders, so CI sends each file to Google by
 its bare name (`src/App.js` becomes `App`). The folder structure is the repo's
 to keep the engineering sane; the runtime stays flat. `src/` holds exactly
-what ships to Google: the 20 modules plus `appsscript.json`, nothing else.
+what ships to Google: the modules plus `appsscript.json`, nothing else.
 Every code file in `src/` carries a two-line header declaring its layer and
 single responsibility.
 
@@ -94,11 +108,12 @@ single responsibility.
 
 | Fact | Value |
 | --- | --- |
-| Source files | 20 JavaScript modules + appsscript.json in src/ (Apps Script V8, flat on GAS) |
+| Source files | 22 JavaScript modules + appsscript.json in src/ (Apps Script V8, flat on GAS) |
 | Storage | Google Sheets, 8 tabs: Transactions, Categories, Budgets, Log, Prompts, Dashboard, RetryQueue, Runway |
 | AI model | gemini-3.8-flash (temperature 0.2, fallbacks: gemini-flash-latest, gemini-3.5-flash) |
 | Polling | 1-minute time trigger, 20s long-poll hot session, capped at 50s per run |
 | Retry budget | 12 hours, 60s between attempts, 5 per cycle |
+| Backups | jsonl sync on every change + daily full-file snapshot (30 kept) + weekly deep snapshot (12 kept) |
 | Monthly cost | $0 within personal-use quotas |
 | Language of the UI | Egyptian Arabic (with English strings available via /lang) |
 
@@ -114,9 +129,17 @@ single responsibility.
 | v39 | Write-ahead queue reservation before AI calls (no more silent message loss) |
 | v40 | Reply-to-edit, delete-by-reply with money-back, live Runway amount column |
 | v41 | Unified debt-book names (any spelling of a person = one entry), calm runway line, yearless dates, zero em dashes |
-| v42 | Repository restructure: src/ layout, single-responsibility modules (Config/Strings/Changelog, Router/Commands, App/Migrations). Zero behavior change |
+| v42 | Repository restructure: src/ layout, single-responsibility modules. Zero behavior change |
 | v43 | Privacy pass: friend names live in the `PERSON_ALIASES` Script Property instead of code, all fixtures and doc examples are synthetic |
-| v47 | Holds & earmarks (`/hold`, `/aside`), per-currency debt book, salary-anchored runway that reopens itself on income, spending plan with `/plan` |
+| v44–v46 | Calmer deploy line: license neutralized, verified Telegram reports, retrying transient network blips, docs edits never trigger a deploy |
+| v47 | Holds & earmarks (`/hold`, `/aside`), per-currency debt book, salary-anchored runway that reopens itself on income, spending plan with `/plan`, the Watcher (webhook + fallback deploy + heartbeat) |
+| v48 | Salary cycle (`/salary`, `/cycle`), currency-separated reports, bulk import (`/import`, CSV, forwarded messages), full-Drive daily snapshots, treats merged into Gifts (owner decision) |
+| v48.1 | Migration clears legacy sheet validation that blocked writing (the E195 incident) |
+| v49 | Funding sources (Source column), `/spend` from earmark envelopes, purchases with borrowed money stay off the salary counter, late-log warning, `/envelopes` |
+| v49.1 | Command replies edit recorded groups (replace, not duplicate), envelope rebinding on edit |
+| v50 | Adaptive plan (`/plan auto`, PlanService): learns from closed cycles, 25% debt payoff with a floor, health metrics, everything tunable from Script Properties |
+| v51 | Cancellation ledger: «امسح» records a void row instead of deleting, money returns in every account; closed category list + personal dictionary learned from corrections (`/hints`); formatted messages; the 4:45 AM incident fixed |
+| v52 | Reports stage: WhatsApp history import (`/history`) with date-header/امبارح resolution and salary top-up into the live cycle, sheet-wide dedup on import, cycle health metrics (burn, projection, DTI), dashboard cycle-health + foreign-currency blocks, weekly deep backups (`weeklyBackup`), docs professionalized |
 
 ## Quick start
 

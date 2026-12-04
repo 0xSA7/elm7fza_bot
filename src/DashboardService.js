@@ -112,23 +112,72 @@ class DashboardService {
 
     // ── Block 4: ✈️ الدورة الحالية (v48) · الدورة هي وحدة القياس، مش الشهر الميلادي ──
     //    (تحت بلوك الديبات في نفس العمود، عشان مفيش أي تعارض مع بلوك التصنيفات)
+    //    🩺 v52: + صحة العداد: الأيام الباقية والسماح والحرق والتوقع آخر الدورة (§8.3)
     const rw = this.runway ? this.runway.getActive() : null;
     if (rw) {
       sh.getRange(nextRow, 11).setValue('✈️ Current Cycle (live)');
       const cStart = rw.start, cEnd = rw.end;
       const dateCond = TX + '!$A:$A,">=' + cStart + '",' + TX + '!$A:$A,"<=' + cEnd + '"';
+      const r = nextRow + 2;   // صف الأرقام تحت الهيدر
       sh.getRange(nextRow + 1, 11).setValues([
-        ['Start', 'End', 'Income (' + base + ')', 'Spent (' + base + ')', 'Left'],
+        ['Start', 'End', 'Income (' + base + ')', 'Spent (' + base + ')', 'Left',
+         'Days Left', 'Allow/Day', 'Burn/Day', 'Projected End'],
         [cStart, cEnd,
           '=SUMIFS(' + TX + '!$B:$B,' + TX + '!$D:$D,"income",' + TX + '!$C:$C,"' + base + '",' + dateCond + ')',
           '=SUMIFS(' + TX + '!$B:$B,' + TX + '!$D:$D,"expense",' + TX + '!$C:$C,"' + base + '",' + dateCond + ')',
-          '=M' + (nextRow + 2) + '-N' + (nextRow + 2)]
+          '=M' + r + '-N' + r,
+          '=MAX(1, VALUE($L$' + r + ')-TODAY()+1)',
+          '=O' + r + '/P' + r,
+          '=N' + r + '/MAX(1, TODAY()-VALUE($K$' + r + ')+1)',
+          '=O' + r + '-MAX(0, R' + r + '-Q' + r + ')*P' + r]
       ]);
-      sh.getRange(nextRow + 1, 11, 1, 5).setFontWeight('bold');
+      sh.getRange(nextRow + 1, 11, 1, 9).setFontWeight('bold');
+      // 💳 خدمة الدين جوه الدورة + DTI (المستهدف أقل من 25%)
+      const repayFormula =
+        '=SUMIFS(' + TX + '!$B:$B,' + TX + '!$D:$D,"repay_out",' + TX + '!$C:$C,"' + base + '",' + dateCond + ')';
+      sh.getRange(nextRow + 4, 11).setValues([
+        ['Debt Service (' + base + ')', 'DTI %'],
+        [repayFormula, '=IF(M' + r + '>0, K' + (nextRow + 5) + '/M' + r + ', 0)']
+      ]);
+      sh.getRange(nextRow + 4, 11, 1, 2).setFontWeight('bold');
+    }
+
+    // ── Block 5: 🌍 العملات الأجنبية (v52 · §8.3) · كل عملة لوحدها + قيمة تقديرية بالجنيه ──
+    //    سعر الصرف من Script Properties (FX_USD مثلاً، خطة التصميم §6) · من غيره = من غير تقدير
+    const foreign = {};
+    this.tx.getAll().forEach(t => {
+      const cur = t.currency || base;
+      if (cur !== base) foreign[cur] = true;
+    });
+    const curs = Object.keys(foreign).sort();
+    if (curs.length) {
+      sh.getRange(1, 21).setValue('🌍 Foreign Currencies (live, est. via FX_* property)');
+      const fHead = ['Currency', 'Income', 'Expense', 'Net', 'FX Rate', 'Est. ' + base];
+      const fRows = [fHead];
+      curs.forEach(c => {
+        const rate = this.fxRate(c);
+        const row = [c,
+          '=SUMIFS(' + TX + '!$B:$B,' + TX + '!$D:$D,"income",' + TX + '!$C:$C,"' + c + '")',
+          '=SUMIFS(' + TX + '!$B:$B,' + TX + '!$D:$D,"expense",' + TX + '!$C:$C,"' + c + '")',
+          '=V' + (fRows.length + 2) + '-W' + (fRows.length + 2),
+          rate || '',
+          rate ? '=X' + (fRows.length + 2) + '*' + rate : ''];
+        fRows.push(row);
+      });
+      sh.getRange(2, 21, fRows.length, 6).setValues(fRows);
+      sh.getRange(2, 21, 1, 6).setFontWeight('bold');
     }
 
     sh.setFrozenRows(2);
     return sh;
+  }
+
+  // 💱 v52: سعر صرف عملة من Script Properties (FX_USD = 48.5 مثلاً) · مفيش → null
+  fxRate(cur) {
+    try {
+      const v = Number(PropertiesService.getScriptProperties().getProperty('FX_' + cur));
+      return (isFinite(v) && v > 0) ? v : null;
+    } catch (e) { return null; }
   }
 
   addChart(sh, type, range, title, row, col) {

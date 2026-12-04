@@ -30,6 +30,13 @@ function installPolling() {
     if (t.getHandlerFunction() === 'dailySummary') ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger('dailySummary').timeBased().atHour(23).nearMinute(30).everyDays(1).create();
+  // 🗓️ v52: تريجر الباكاب الأسبوعي العميق (السبت 5 صباحاً · نسخة كاملة مستقلة، آخر 12 أسبوع)
+  //    لو حابب تظبط اليوم/الساعة من إعدادات GAS بدل الكود: شوف docs/SETUP.md §Weekly backup
+  ScriptApp.getProjectTriggers().forEach(t => {
+    if (t.getHandlerFunction() === 'weeklyBackup') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('weeklyBackup').timeBased()
+    .onWeekDay(ScriptApp.WeekDay.SATURDAY).atHour(5).create();
 }
 function stopPolling() {
   AppContext.polling().uninstall();
@@ -67,6 +74,16 @@ function dailySummary() {
   const lang = AppContext.lang().get();
   AppContext.telegram().send(AppContext.secrets().chatId,
     (lang === 'ar' ? '🌙 قبل ما تنام:\n\n' : '🌙 End of day:\n\n') + AppContext.finance().today());
+}
+
+// 🗓️ v52: الباكاب الأسبوعي العميق · التريجر بيناديها (السبت 5 صباحاً افتراضياً)
+//    نسخة كاملة من ملف الشيت كله بأرشيف مستقل: آخر 12 أسبوع، بعيد عن اليومية (30 يوم)
+//    للتغيير من إعدادات GAS (من غير كود): Triggers → Add Trigger → weeklyBackup → Week timer
+function weeklyBackup() {
+  const n = AppContext.backup().syncTransactions();
+  const snap = AppContext.backup().weeklySnapshot();
+  AppContext.logRepo().info('BACKUP', 'weekly deep: ' + n + ' tx | ' + snap.name +
+    (snap.removed ? ' | pruned ' + snap.removed : ''));
 }
 function monthlyReport() {
   const lang = AppContext.lang().get();
@@ -251,6 +268,20 @@ function doctor() {
     if (AppContext.ai().buildPrompt('test').indexOf('closedlist') === -1)
       throw new Error('قاعدة القايمة المقفولة مش في البرومبت، شغّل migrateToV51');
   });
+  check('الهستوري والباكاب الأسبوعي: أوامر v52', function () {
+    // 📜🗓️ v52: خطة التصميم §8 (التقارير) + §6 (التسجيل التاريخي)
+    if (typeof resolveHistoryDates !== 'function' ||
+        typeof AppContext.ai().processHistory !== 'function' ||
+        typeof AppContext.backup().weeklySnapshot !== 'function' ||
+        typeof weeklyBackup !== 'function' ||
+        typeof AppContext.finance().cycleHealth !== 'function')
+      throw new Error('ميزات v52 ناقصة، شغّل آخر نسخة من الكود');
+    const map = AppContext.commands().map;
+    if (typeof map.history !== 'function')
+      throw new Error('أمر /history ناقص');
+    if (!CONFIG.HISTORY_MAX_LINES || !CONFIG.BACKUP.WEEKLY_PREFIX)
+      throw new Error('إعدادات v52 ناقصة');
+  });
   check('تليجرام: إرسال رسالة', function () {
     AppContext.telegram().api('sendMessage', { chat_id: AppContext.secrets().chatId, text: '🔧 Doctor: send test' });
   });
@@ -263,6 +294,14 @@ function doctor() {
     if (!ok) {   // 🌙 ناقص؟ هنعمله هنا، عشان الديجست اليومي مايفوتش أبداً
       ScriptApp.newTrigger('dailySummary').timeBased().atHour(23).nearMinute(30).everyDays(1).create();
       AppContext.logRepo().info('TRIGGER_CREATED', 'dailySummary 23:30');
+    }
+  });
+  check('التريجر: weeklyBackup', function () {
+    const ok = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'weeklyBackup'; });
+    if (!ok) {   // 🗓️ v52: ناقص؟ الاتجاه الافتراضي (السبت 5 ص) · عايز يوم/ساعة تانية؟ SETUP.md §Weekly backups
+      ScriptApp.newTrigger('weeklyBackup').timeBased()
+        .onWeekDay(ScriptApp.WeekDay.SATURDAY).atHour(5).create();
+      AppContext.logRepo().info('TRIGGER_CREATED', 'weeklyBackup Saturday 5am');
     }
   });
   check('المنيو: مسجل عند تليجرام', function () {

@@ -65,6 +65,7 @@ function registerCommands(registry) {
     .register('cycle',   (d, m) => send(d, m, d.finance.cycleReport(), HTML))
     .register('salary',  (d, m, a) => salaryCommand(d, m, a))
     .register('import',  (d, m, a) => importCommand(d, m, a))
+    .register('history', (d, m, a) => historyCommand(d, m, a))
     .register('last',   (d, m) => send(d, m, d.finance.lastFive(), HTML))
     .register('undo',   (d, m) => {
       // ❌ v51: /undo = إلغاء آخر مجموعة حية (الأصل بيفضل في الشيت + صف إلغاء)
@@ -561,4 +562,225 @@ function parseImportLine(line, brain) {
   tx.date = date;
   if (!tx.rawText) tx.rawText = String(line).slice(0, 200);
   return tx;
+}
+
+// ═══ 📜 v52: هيستوري الواتساب · لزق المحادثة القديمة زي ما هي والبوت يفكها ═══
+// الفرق عن /import: التاريخ مش لازم يكون في كل سطر · بيتحدد من سياق المحادثة:
+// هيدرات التاريخ «٣٠/١١» وتاريخ إرسال كل رسالة واتساب و«امبارح» وكلام زي
+// «نزلي باقي مرتبي» · والحركات بتدخل الميزانية الحالية فوراً حتى لو الدورة شغالة
+function historyCommand(d, m, args) {
+  const lang = d.lang.get();
+  const lines = splitImportLines(args);
+  if (!lines.length)
+    return d.telegram.send(m.chat.id, I18n.t('historyUsage', lang), { parse_mode: 'HTML' });
+  if (lines.length > CONFIG.HISTORY_MAX_LINES)
+    return d.telegram.send(m.chat.id, I18n.t('importTooMany', lang,
+      { n: lines.length, max: CONFIG.HISTORY_MAX_LINES }));
+
+  // 🔒 نفس رسالة الهستوري مش هتتسجل مرتين أبداً
+  if (d.txRepo.existsByMessageId(m.message_id)) {
+    d.log.info('TX_DUP_SKIP', 'history cmd message ' + m.message_id + ' متسجلة قبل كده', { updateId: m.message_id });
+    d.telegram.send(m.chat.id, '✅ ' + I18n.t('dupSkipped', lang));
+    return;
+  }
+
+  // 1️⃣ فك التواريخ: ميتا واتساب + هيدرات + امبارح → تاريخ لكل سطر
+  const items = resolveHistoryDates(lines);
+
+  // 2️⃣ الطبقة المحلية الأول (صفر توكنز): باقي المرتب + السطور البسيطة
+  const localRows = [], aiItems = [];
+  let topup = null;
+  items.forEach(function (it) {
+    const amt = matchSalaryTopup(it.line);
+    if (amt) { topup = { amount: amt, date: it.date || DateUtils.today() }; return; }
+    const parsed = parseHistoryLine(it.line, it.date, d.brain);
+    if (parsed) localRows.push(parsed);
+    else aiItems.push(it);
+  });
+
+  // 💼 باقي المرتب: دخل بيتجمع على الدورة الحالية من غير ما يقفلها ويفتح واحدة جديدة
+  //    (maybeOpenFromIncome مش بيفتح عداد لو في عداد شغال، و refreshAmount بيزود المبلغ)
+  let rows = localRows;
+  if (topup) {
+    rows.push(new Transaction({
+      date: topup.date, amount: topup.amount, kind: 'income', category: 'Salary',
+      currency: CONFIG.BASE_CURRENCY || 'EGP',
+      note: lang === 'ar' ? 'باقي المرتب' : 'salary remainder',
+      rawText: 'باقي المرتب ' + topup.amount
+    }));
+  }
+
+  // 3️⃣ السطور الحرة في نداء AI واحد بوضع الهستوري (كل سطر بتابعه المحسوب)
+  if (aiItems.length) {
+    const result = d.ai.processHistory(aiItems, m.message_id);
+    rows = rows.concat(result.transactions);
+  }
+
+  if (!rows.length)
+    return d.telegram.send(m.chat.id, I18n.t('historyNothing', lang));
+
+  // 4️⃣ مانع التكرار ضد الشيت: نفس اليوم + المبلغ + النوع + التصنيف = متسجل قبل كده
+  //    (بيتقال في الرد مش بيختفي بصمت · التكرار جوه نفس الدفعة بيفضل عادي)
+  const existing = {};
+  d.txRepo.getAll().forEach(function (t) {
+    existing[t.date + '|' + t.amount + '|' + t.kind + '|' + t.category] = true;
+  });
+  const kept = [], skipped = [];
+  rows.forEach(function (t) {
+    const k = t.date + '|' + t.amount + '|' + t.kind + '|' + t.category;
+    if (existing[k]) { skipped.push(t); return; }
+    existing[k] = true;
+    kept.push(t);
+  });
+
+  if (!kept.length)
+    return d.telegram.send(m.chat.id, I18n.t('historyAllDup', lang, { n: skipped.length }),
+                           { parse_mode: 'HTML' });
+
+  kept.forEach(function (t) {
+    t.messageId = m.message_id;                 // ♻️ الدفعة كلها مجموعة واحدة للتعديل بالريبلاي
+    if (!t.rawText) t.rawText = String(args || '').slice(0, 200);
+  });
+
+  // 5️⃣ الحفظ: تحذير التأخير + ملاحظة خارج الدورة + سطر العداد بيتولوا تلقائي
+  const dates = kept.map(function (t) { return t.date; }).sort();
+  let out = '📜 <b>' + I18n.t('historySaved', lang, {
+    n: kept.length, from: DateUtils.shortDate(dates[0]), to: DateUtils.shortDate(dates[dates.length - 1])
+  }) + '</b>\n\n' + d.finance.save(kept);
+  if (topup) out += '\n\n💼 ' + I18n.t('historyTopup', lang, { v: '<b>' + TextUtils.fmt(topup.amount) + '</b>' });
+  if (skipped.length) {
+    out += '\n\n' + I18n.t('historySkipped', lang, { n: skipped.length }) + '\n' +
+      skipped.slice(0, 8).map(function (t) {
+        return '⏭️ ' + t.displayLine(lang);
+      }).join('\n') + (skipped.length > 8 ? '\n…' : '');
+  }
+  out += '\n\n' + I18n.t('importHint', lang);
+  d.telegram.send(m.chat.id, out, { parse_mode: 'HTML' });
+  d.backup.markDirty();
+  try { d.runway.refreshAmount(d.txRepo); } catch (e) {}
+  d.log.info('HISTORY_CMD',
+    kept.length + ' حركة (' + localRows.length + ' محلي + ' + (kept.length - localRows.length) + ' AI)' +
+    (topup ? ' + باقي مرتب ' + topup.amount : '') + (skipped.length ? ' | ' + skipped.length + ' مكرر' : ''),
+    { updateId: m.message_id, lang: lang });
+}
+
+// 🔎 فك التواريخ من لزقة المحادثة · المخرج: [{line, date}] جاهزين للطبقتين
+//    القاعدة: كل رسالة واتساب جديدة بتحدد سياق جديد = يوم إرسالها، وهيدر التاريخ
+//    جواها («٣٠/١١») بيتقدم عليه، والتاريخ الصريح جوه سطر بيحدد السطر واللي بعده
+function resolveHistoryDates(lines) {
+  const out = [];
+  let ctx = null, sendDate = null;
+  lines.forEach(function (raw) {
+    let line = String(raw || '').trim();
+    if (!line) return;
+
+    // 🧹 ميتا واتساب (تصدير iOS): «[11:05 AM, 12/1/2026] SA7: كلام»
+    //    التاريخ جوه القوس = يوم إرسال الرسالة → «امبارح» بتتحسب منه مش من النهارده
+    const ios = line.match(/^\[[^\]]*?(\d{1,2})\/(\d{1,2})\/(\d{4})[^\]]*\]\s*[^\s:]{1,40}:\s*(.*)$/);
+    // 🧹 ميتا واتساب (تصدير أندرويد): «11:05 PM - SA7: كلام»
+    const droid = line.match(/^\d{1,2}:\d{2}\s*(?:AM|PM|ص|م)?\s*-\s*[^\s:]{1,40}:\s*(.*)$/);
+    if (ios) {
+      let mm = Number(ios[1]), dd = Number(ios[2]);
+      if (mm > 12 && dd <= 12) { const t = mm; mm = dd; dd = t; }   // التصدير يوم/شهر → اقلبها
+      if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31)
+        sendDate = Number(ios[3]) + '-' + ('0' + mm).slice(-2) + '-' + ('0' + dd).slice(-2);
+      line = (ios[4] || '').trim();
+      if (sendDate) ctx = sendDate;     // رسالة جديدة: سياقها يوم ما اتكتبت
+    } else if (droid) {
+      line = (droid[1] || '').trim();
+      if (sendDate) ctx = sendDate;
+    }
+    if (!line) return;
+
+    const found = extractHistoryDate(line);
+    if (found && found.headerOnly) {
+      // «امبارح» هيدر لوحده → امبارح بتاريخ إرسال الرسالة مش امبارح النهارده
+      ctx = found.relative ? historyShiftIso(sendDate || DateUtils.today(), -1) : found.date;
+      return;
+    }
+    if (found) ctx = found.date;        // تاريخ صريح جوه السطر بيحدد اللي بعده كمان
+    out.push({ line: line, date: found ? found.date : ctx });
+  });
+  return out;
+}
+
+// 🔎 تاريخ في نص السطر: هيدر نقي («٣٠/١١» / «الجمعة ٢٧/11» / «امبارح 3/12»)
+//    أو تاريخ صريح جوه جملة («تيتة يوم الجمعة ٢٧/11») · يوم/شهر بالتقويم المصري
+function extractHistoryDate(line) {
+  const s = arabicToLatinDigits(line).trim();
+  const weekday = '(?:يوم\s*)?(?:السبت|الاحد|الاثنين|الاتنين|الثلاثاء|التلاتاء|التلات|الاربعاء|الاربع|الخميس|الجمعة|سبت|احد|اتنين|تلات|اربع|خميس|جمعة)';
+  const rel = '(?:امبارح|امس|مبارح|النهارده|اليوم)';
+  // هيدر نقي؟ كله (كلمة نسبية و/أو يوم أسبوع و) تاريخ وبس
+  //    الفواصل / و - بس: النقطة مستثناة عشان مبلغ زي «2.5 دولار» ميتحسبش تاريخ
+  const pure = s.replace(new RegExp('^' + weekday + '\\s+'), '')
+                .replace(new RegExp('^' + rel + '\\s+'), '')
+                .replace(new RegExp('\\s+' + weekday + '$'), '').trim();
+  const hm = pure.match(/^(\d{1,2})\s*[\/\-]\s*(\d{1,2})(?:\s*[\/\-]\s*(\d{2,4}))?$/);
+  if (hm) {
+    const iso = isoFromDayMonth(hm[1], hm[2], hm[3]);
+    if (iso) return { date: iso, headerOnly: true };
+  }
+  // «امبارح» لوحدها هيدر: التاريخ بيتحدد في resolveHistoryDates من تاريخ الإرسال
+  if (new RegExp('^' + rel + '$').test(s)) return { date: '', headerOnly: true, relative: true };
+  // تاريخ صريح جوه جملة: «مواصلات 30/11» · «تيتة يوم الجمعة ٢٧/11»
+  //    (كمان من غير نقطة: مبلغ عشري على سطر مايتلخبطش بتاريخ)
+  const im = s.match(/(?:^|\s)(\d{1,2})\s*[\/\-]\s*(\d{1,2})(?:\s*[\/\-]\s*(\d{2,4}))?(?:\s|$)/);
+  if (im) {
+    const iso = isoFromDayMonth(im[1], im[2], im[3]);
+    if (iso) return { date: iso, headerOnly: false };
+  }
+  return null;
+}
+
+// 📅 يوم/شهر (تقويم مصر) → ISO · من غير سنة: السنة الحالية، ولو طلع مستقبلي → اللي فات
+function isoFromDayMonth(dd, mm, yy) {
+  const day = Number(dd), mon = Number(mm);
+  if (mon < 1 || mon > 12 || day < 1 || day > 31) return null;
+  let year = yy ? Number(yy) : Number(DateUtils.today().slice(0, 4));
+  if (year < 100) year += 2000;
+  let iso = year + '-' + ('0' + mon).slice(-2) + '-' + ('0' + day).slice(-2);
+  if (iso > DateUtils.today() && !yy) {
+    year -= 1;
+    iso = year + '-' + ('0' + mon).slice(-2) + '-' + ('0' + day).slice(-2);
+  }
+  if (iso > DateUtils.today()) return null;   // مستقبلي صريح → مش تاريخ هيستوري
+  return iso;
+}
+
+// ➕ إزاحة ISO بمقدار أيام (لسنة «امبارح» من تاريخ إرسال الرسالة)
+function historyShiftIso(iso, days) {
+  const d = new Date(iso + 'T00:00:00');
+  d.setDate(d.getDate() + days);
+  return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+}
+
+// 🔢 أرقام عربية → لاتيني (للتفتيش في التواريخ والأرقام)
+function arabicToLatinDigits(s) {
+  return String(s || '').replace(/[٠-٩]/g, function (c) {
+    return String('٠١٢٣٤٥٦٧٨٩'.indexOf(c));
+  });
+}
+
+// 🧠 سطر هيستوري بصيغة بسيطة: «٥٠ج اكل» / «مواصلات ٤٠ج» → العقل المحلي بنفس التاريخ المحسوب
+function parseHistoryLine(line, date, brain) {
+  const intent = brain ? brain.quickEntry(brain.norm(line)) : null;
+  if (!intent || intent.type !== 'tx' || intent.transactions.length !== 1) return null;
+  const tx = intent.transactions[0];
+  if (date) tx.date = date;
+  if (!tx.rawText) tx.rawText = String(line).slice(0, 200);
+  return tx;
+}
+
+// 💼 «نزلي باقي مرتبي 12750» / «تكملة مرتب 2000» → دخل مرتب بيتجمع على الدورة الحالية
+//    بيتسجل محلياً من غير AI، والتعليمات جوه القوس (زي «اجمعه على المرتب القديم»)
+//    بتتنفذ لوحدها: الدورة الشغالة بتفضل مفتوحة والعداد بيكبر بالمرتب الجديد
+function matchSalaryTopup(line) {
+  const s = String(line || '')
+    .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+  if (!/(باقي|تكمله)\s*(ال)?مرتب/.test(s) && !/مرتب.{0,25}(باقي|تكمله)/.test(s)) return null;
+  if (/سددت|سداد|رد\s*دين|رديت/.test(s)) return null;   // سداد حاجة تانية خالص → للـ AI
+  const nums = arabicToLatinDigits(s).match(/\d+(?:[.,]\d+)?/g);
+  if (!nums) return null;
+  const amount = Math.max.apply(null, nums.map(Number));
+  return (isFinite(amount) && amount > 0) ? amount : null;
 }

@@ -1,7 +1,7 @@
 // ═══════════════ الإعدادات ═══════════════
 // الطبقة: Config · ثوابت التشغيل: تابات، تصنيفات، عقل محلي، أنواع حركات، سحب ومحاولات
 const CONFIG = {
-  VERSION: 51,
+  VERSION: 52,
   BASE_CURRENCY: 'EGP',   // 💱 العملة الأساسية للعداد والخطة والتقارير · الباقي خانات مستقلة
   MODEL: 'gemini-3.8-flash',
   SHEETS: {
@@ -86,9 +86,12 @@ const CONFIG = {
       'فرابية':'Outings','قعدة':'Outings',
       'جزمة':'Clothes','مية':'Food','ميه':'Food','ماية':'Food',
       'تحاليل':'Health','استشارة':'Health','امتحان':'Education','حلاقة':'Personal',
+      // 📜 v52: كلمات هيستوري الواتساب الشائعة (خطة التصميم §5.1 + جدول 15)
+      'صدقة':'Gifts','زكاة':'Gifts','خيرية':'Gifts','قسط':'Home','اشتراك':'Utilities',
       'food':'Food','coffee':'Outings','transport':'Transport','lunch':'Food'
     },
     SPEND_VERBS: ['صرفت', 'صرفت', 'دفعت', 'شريت', 'ولعت', 'وليت', 'خدت', 'اخدت',
+                  'طلعت', 'نزلت',
                   'spent', 'paid', 'bought'],
     INCOME_VERBS: ['كسبت', 'حسنت', 'قبضت', 'حصلت', 'استلمت'],
     UNITS: ['ج', 'جنيه', 'جنيها', 'جنيها', 'egp', ' leverage', 'pounds'],
@@ -149,6 +152,8 @@ const CONFIG = {
   // 📥 v48: الاستيراد الجماعي · أقصى عدد سطور للدفعة الواحدة (نداء AI واحد لكل دفعة)
   IMPORT_MAX_LINES: 40,
   IMPORT_CSV_MAX_ROWS: 500,
+  // 📜 v52: هيستوري الواتساب · نفس سقف الاستيراد (هيدرات التواريخ بتتشال قبل العد)
+  HISTORY_MAX_LINES: 40,
   POLLING: { LIMIT: 50, LONG_POLL_SEC: 20, MAX_SESSION_MS: 50000 },
   PROMPT_KEY: 'EXTRACT_PROMPT',
   RETRY: { MAX_WAIT_MS: 43200000, INTERVAL_MS: 60000, MAX_PER_CYCLE: 5 },
@@ -167,6 +172,7 @@ const CONFIG = {
     { command: 'salary',       description: '💼 سجّل المرتب وافتح الدورة: /salary 8400' },
     { command: 'cycle',        description: '🔁 تقرير دورة المرتب الحالية' },
     { command: 'import',       description: '📥 استيراد دفعة قديمة: سطر لكل حركة' },
+    { command: 'history',      description: '📜 لزّق هيستوري واتساب قديم بالتواريخ' },
     { command: 'debts',        description: '💳 دفتر الديون' },
     { command: 'last',         description: 'آخر ٥ حركات' },
     { command: 'undo',         description: 'امسح آخر حركة' },
@@ -208,6 +214,9 @@ const CONFIG = {
     ARCHIVE_LEVELS: ['ERROR', 'WARN'],
     // 📸 v48: نسخة Drive كاملة لملف الشيت كله (كل التبويبات) · نسخة يومية، والاحتفاظ بآخر 30
     SNAPSHOT_PREFIX: 'wallet-snapshot-',
-    SNAPSHOT_KEEP: 30
+    SNAPSHOT_KEEP: 30,
+    // 🗓️ v52: نسخة أسبوعية عميقة (تريجر weeklyBackup) · احتياطي بعيد المدى، آخر 12 أسبوع
+    WEEKLY_PREFIX: 'wallet-weekly-',
+    WEEKLY_KEEP: 12
   }
 };

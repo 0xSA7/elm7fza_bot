@@ -367,6 +367,102 @@ all instant, zero-token, before any AI call.
 Run `migrateToV51()` once after updating: it adds the `Void Ref` column
 (safe and additive) and regenerates the prompt with the closed-list rules.
 
+## WhatsApp history, cycle health and weekly backups (v52)
+
+**`/history` — paste the old chat, dates and all.** You kept your spending log
+in a WhatsApp chat with yourself? Don't retype it and don't bend it into
+one-dated-line-per-movement (`/import`'s format). Paste it as-is after
+`/history` and the date resolver does the reading. Real shape it handles:
+
+```
+/history
+[11:05 AM, 12/1/2026] SA7: ٣٠/١١
+قبضت
+ ١٣٠ج فطار وغدا
+٦٥٠٠ج ل farry
+عزمت مختار ومهند ٣٨٠ج
+مواصلات ٤٠ج
+ ١/١٢ 
+مواصلات ٣٥ج
+[11:55 AM, 12/1/2026] SA7: سددت شلبي ٣٠٥٠ ج
+[11:56 AM, 12/1/2026] SA7: تيتة يوم الجمعة ٢٧/11
+ادتني ٣٠٠٠ج لعبد الرحمن 
+و ١٠٠٠ج جمعية معايا
+[11:57 AM, 12/1/2026] SA7: دفعت قسط الشقة بتاعت عبدالرحمن 1015ج يوم 30/11
+[6:00 PM, 12/1/2026] SA7: ٥٠ج اكل
+[8:49 PM, 12/1/2026] SA7: ٣٠ ج مواصلات
+[10:53 AM, 12/2/2026] SA7: ١٣٥ج اوبر للشغل
+[9:33 PM, 12/2/2026] SA7: 145 اكل
+٣٠ج مواصلات
+[10:52 PM, 12/2/2026] SA7: سددت دين ابي ٢٥٠٠ج
+وطلعت صدقة ٥٠ج ف لجنة الزكاة
+[1:31 AM, 12/4/2026] SA7: امبارح 3/12
+ نزلي باقي مرتبي (اجمعه على المرتب القديم ف نفس ال runway) 12750
+اكل ب 300ج
+مواصلات 30 ج
+قهوة 20ج
+```
+
+How it reads this:
+
+- **WhatsApp metadata is stripped** (`[11:05 AM, 12/1/2026] SA7:` iOS style,
+  `11:05 PM - SA7:` Android style) and the message's own send date becomes the
+  context for its lines.
+- **Date headers** — a line that is just «٣٠/١١» or «١/١٢» (also «الجمعة ٢٧/11»,
+  with Arabic-Indic or Western digits, with or without a year) — set the date
+  for every line below until the next header. A yearless date that would land
+  in the future resolves to the previous year (it's an old log, not a plan).
+- **«امبارح» resolves from the message's send date**, not from today: the
+  message sent 12/4 saying «امبارح 3/12» really means 12/3, even if you import
+  the whole log three weeks later.
+- **An explicit date inside a line** («... يوم الجمعة ٢٧/11», «... يوم 30/11»)
+  dates that line and carries to the lines after it. A decimal point is never
+  a date separator, so «استلفت 2.5 دولار» stays money.
+- **Simple lines parse locally** (zero AI tokens): «مواصلات ٤٠ج», «٥٠ج اكل», «١٣٥ج اوبر»
+  (→ Transport), «صدقة ٥٠ج» (→ Gifts), «قهوة 20ج». Lines carrying extra context —
+  «١٣٥ج اوبر للشغل», «وطلعت صدقة ٥٠ج ف لجنة الزكاة», «قبضت» alone, «عزمت مختار
+  ومهند ٣٨٠ج», repayments like «سددت شلبي ٣٠٥٠ ج» — go to the AI in ONE call, each
+  line prefixed with its resolved date.
+- **«نزلي باقي مرتبي ... 12750» is a salary top-up, recorded locally:** a
+  `Salary` income dated from the context that **adds to the running cycle** —
+  the cycle stays open, no new cycle opens, and the runway's actual-received
+  amount grows by the remainder. The parenthetical «اجمعه على المرتب القديم ف
+  نفس ال runway» executes itself; it is treated as an instruction to the
+  system, not a transaction. (سداد lines never match the top-up rule.)
+- **Already-recorded movements are skipped by (date, amount, kind, category),
+  and listed in the reply** — re-pasting the same log a second time records
+  zero duplicates. Repeats inside one batch (two real coffees, same day, same
+  price) are kept: they're real.
+- **The budget continues mid-cycle.** Rows dated inside the running cycle fire
+  the late-logging warning and refresh the counter immediately (your mid-month
+  paste makes the runway honest about the whole month); rows dated before the
+  cycle start get the calm «العداد مش هيتأثر» note and land in history only.
+- The whole batch is **one reply-editable group**: reply with a fix, or «امسح»
+  to cancel the entire paste (void rows, money returns — the v51 ledger).
+
+Limit: 40 lines per paste (same as `/import`); bigger logs split into two
+pastes. Same Telegram message pasted twice (a queue retry) never double-writes.
+
+**Cycle health (design plan §8.3).** `/cycle` now ends with 🩺 health metrics
+computed from the live cycle: your burn rate vs the daily allowance, the
+projected end-of-cycle balance if you keep your current pace, and debt service
+(DTI: repayments ÷ cycle income, target under 25%). The Dashboard sheet grew a
+cycle-health row (Days Left / Allow-Day / Burn-Day / Projected End, live
+formulas) and a Foreign Currencies block (per-currency income/expense/net with
+an estimated EGP value if you set an `FX_USD` Script Property).
+
+**Weekly deep backups.** On top of the continuous sync and the 4am daily
+snapshot, the `weeklyBackup` trigger (Saturday 5am) takes a full copy of the
+whole spreadsheet file into its own archive: `wallet-weekly-YYYY-MM-DD`, last
+12 weeks kept, independent from the daily series. The trigger is created by
+`installPolling()` and self-healed by `/doctor` (default Saturday 5am); the
+manual GAS-UI path for a custom day/hour is in
+[SETUP.md](SETUP.md#weekly-backups-the-deep-copy).
+
+Run `/doctor` once from Telegram after updating: it registers `/history` in
+the menu and creates the weekly backup trigger if missing. No migration
+needed — no schema changed.
+
 ## Commands reference
 
 **Money views**
@@ -402,6 +498,7 @@ Run `migrateToV51()` once after updating: it adds the `Void Ref` column
 | `/salary 8400 [date]` | 💼 record salary (varies each cycle), rotate the cycle |
 | `/cycle` | 🔁 the current salary-cycle report (pay date to pay date) |
 | `/import` + lines | 📥 bulk import: one movement per line with its date, or send a CSV file |
+| `/history` + paste | 📜 paste an old WhatsApp log as-is: metadata stripped, date headers («٣٠/١١») and «امبارح» resolved, salary remainder tops up the live cycle, duplicates skipped |
 
 **Editing**
 
@@ -444,5 +541,7 @@ the queue message is honest about it and confirms on success (up to 12h later).
 - When Gemini is slammed you'll see «⏳ سيرفرات الذكاء الاصطناعي عليها ضغط
   دلوقتي...». Do nothing. It will confirm when it lands.
 - `/doctor` first when anything feels off; it fixes most things by itself.
-- `/export` before any big experiment. The Drive backup runs daily at 4am too,
-  and now keeps a full snapshot of every tab each day (last 30 kept).
+- `/export` before any big experiment. The Drive backup runs daily at 4am
+  (full snapshot, last 30 kept), and every Saturday at 5am a weekly deep
+  snapshot lands in its own archive (last 12 weeks kept) — see
+  [SETUP.md](SETUP.md#weekly-backups-the-deep-copy).

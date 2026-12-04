@@ -105,6 +105,37 @@ three paths:
 `needsSlowAi()` is the switch: it also decides whether the message gets a
 **write-ahead reservation** before the call (see below).
 
+## The history date resolver (v52)
+
+`/history` accepts a pasted WhatsApp log where the date lives in the
+conversation's structure, not on every line. `resolveHistoryDates()` +
+`extractHistoryDate()` (in `Commands.js`) walk the paste once and attach a date
+to every line, following three rules in priority order:
+
+1. **A new WhatsApp message resets the context.** iOS `[11:05 AM, 12/1/2026]
+   SA7:` and Android `11:05 PM - SA7:` metadata is stripped; the message's own
+   send date becomes the context for its lines. That is why «امبارح» in a
+   message sent Dec 1 means Nov 30 even when the log is imported weeks later —
+   relative words resolve against the send date, never today.
+2. **A pure date header sets the context.** A line that is nothing but a date
+   («٣٠/١١», «١/١٢», «الجمعة ٢٧/11», optional year, Arabic-Indic or Western
+   digits, day/month Egyptian order) applies to every line below until the
+   next header. A yearless date that would land in the future falls back to
+   the previous year (old logs, not plans). `.` is never a date separator, so
+   «استلفت 2.5 دولار» stays a decimal.
+3. **An explicit date inside a line dates that line** («... يوم الجمعة ٢٧/11»)
+   and becomes the context for the lines after it.
+
+The dated lines then split in two: simple ones («مواصلات ٤٠ج») parse through
+the local brain at zero tokens, and «نزلي باقي مرتبي 12750» is recognized by
+`matchSalaryTopup()` as a Salary income that tops up the **running** cycle
+(`maybeOpenFromIncome` never reopens a live cycle; `refreshAmount` grows the
+Amount column). Everything else goes to the AI in ONE call
+(`IntelligenceService.processHistory`), each line prefixed with its resolved
+`[YYYY-MM-DD]` and a HISTORY MODE rulebook. Before saving, every parsed row is
+checked against the live sheet by (date, amount, kind, category): matches are
+skipped and listed in the reply, so re-pasting a log records zero duplicates.
+
 ## The message lifecycle (happy path)
 
 1. Trigger fires `pollUpdates()` every minute (`src/App.js`).
@@ -286,6 +317,27 @@ After every save/edit/delete you get one calm line:
 `/runway` with no arguments prints the full report: income in period, spent,
 left, daily allowance, days left. Dates render without the year (the sheet
 always stores full `yyyy-MM-dd`).
+
+## Backup layers (v48; weekly archive since v52)
+
+Everything lands in one Drive folder (`WalletBot DB`, its id cached in the
+`DB_FOLDER_ID` Script Property), in three independent layers:
+
+| Layer | Trigger | File(s) | Pruning |
+| --- | --- | --- | --- |
+| Continuous sync | after every recorded change | `transactions.jsonl.gz` (compressed, **raw read** incl. cancelled rows — the audit reference) + `meta.json` | replaced, 1 kept |
+| Daily snapshot | 4am trigger | `wallet-snapshot-YYYY-MM-DD` — `DriveApp.makeCopy` of the entire spreadsheet file, every tab | last 30 (`pruneByPrefix`) |
+| Weekly deep snapshot | Saturday 5am (`weeklyBackup`) | `wallet-weekly-YYYY-MM-DD` — same full copy, separate prefix | last 12 weeks |
+
+`pruneByPrefix(prefix, keep)` made the pruner generic in v52: the weekly and
+daily archives never touch each other's files. The monthly log archive
+(`log_*`, 12 months) is a fourth, slower layer for ERROR/WARN history.
+
+The Dashboard sheet (rebuilt by `/dashboard`) carries five blocks: monthly
+trend + categories charts, the debt book per currency, the current-cycle block
+with live health formulas (Days Left / Allow-Day / Burn-Day / Projected End +
+debt service and DTI, v52), and a Foreign Currencies block estimating EGP via
+the `FX_<CUR>` Script Property (v52).
 
 ## Polling vs webhook
 
