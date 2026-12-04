@@ -63,7 +63,7 @@ class TransactionRepository extends SheetRepository {
   deleteLast() {
     const sh = this.open();
     if (sh.getLastRow() < 2) return null;
-    const tx = Transaction.fromRow(sh.getRange(sh.getLastRow(), 1, 1, 9).getValues()[0]);
+    const tx = Transaction.fromRow(sh.getRange(sh.getLastRow(), 1, 1, this.headers.length).getValues()[0]);
     sh.deleteRow(sh.getLastRow());
     this._memo = null;
     return tx;

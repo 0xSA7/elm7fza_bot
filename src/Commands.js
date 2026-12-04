@@ -141,6 +141,8 @@ function registerCommands(registry) {
     .register('aside',       (d, m, a) => recordDebt(d, m, a, 'earmark'))
     .register('unaside',     (d, m, a) => recordDebt(d, m, a, 'earmark_out'))
     .register('holds',       (d, m) => send(d, m, d.finance.holdsReport(), HTML))
+    .register('envelopes',   (d, m) => send(d, m, d.finance.envelopesReport(), HTML))
+    .register('spend',       (d, m, a) => spendCommand(d, m, a))
     .register('plan',        (d, m, a) => planCommand(d, m, a));
 }
 
@@ -211,6 +213,56 @@ function recordDebt(d, m, args, kind) {
   d.backup.markDirty();
   d.log.info('DEBT_CMD', kind + ' | ' + entry.name + '=' + entry.amount + ' | ' + entry.date,
              { updateId: m.message_id, lang: d.lang.get() });
+}
+
+// ═══ 💰 v49: الصرف من مخصص · المبلغ يطلع من مظروف الغرض مش من عداد المرتب ═══
+function spendCommand(d, m, args) {
+  const lang = d.lang.get();
+  const entry = parseDebtEntry(args);
+  if (!entry)
+    return d.telegram.send(m.chat.id, I18n.t('spendUsage', lang), { parse_mode: 'HTML' });
+
+  // 🔒 نفس أمر الصرف مش هيتسجل مرتين (إعادة محاولة من الطابور مثلاً)
+  if (d.txRepo.existsByMessageId(m.message_id)) {
+    d.log.info('TX_DUP_SKIP', 'spend cmd message ' + m.message_id + ' متسجلة قبل كده', { updateId: m.message_id });
+    return;
+  }
+
+  // المظروف لازم يكون موجود: /spend لغرض من غير مخصص = مكشوف مش تسجيل ع السليم
+  const marks = d.finance.holdsBook().marks;
+  const purpose = d.finance.findEnvelope(marks, entry.name);
+  if (!purpose) {
+    const list = Object.keys(marks)
+      .filter(p => Object.keys(marks[p]).some(c => marks[p][c] >= 0.5))
+      .map(p => '• ' + p + ': ' + d.finance.curLine(marks[p])).join('\n');
+    return d.telegram.send(m.chat.id, I18n.t('spendNoEnvelope', lang,
+      { purpose: TextUtils.esc(entry.name), list: list || '• (مفيش مخصصات لسه)' }),
+      { parse_mode: 'HTML' });
+  }
+
+  const tx = new Transaction({
+    date: entry.date, amount: entry.amount, kind: 'expense',
+    category: purposeCategory(purpose), note: purpose,
+    currency: 'EGP', source: 'earmark:' + purpose,
+    rawText: m.text, messageId: m.message_id
+  });
+  // 💰 الربط بيحصل جوه save: صف earmark_out بيتولد بقدر رصيد المظروف
+  d.telegram.send(m.chat.id, d.finance.save([tx]));
+  d.backup.markDirty();
+  d.log.info('SPEND_CMD', purpose + '=' + entry.amount + ' | ' + entry.date,
+             { updateId: m.message_id, lang: lang });
+}
+
+// 🗂️ غرض المخصص → تصنيف المصروف: من قاموس الكلمات، أو اسم تصنيف موجود، وإلا Other
+function purposeCategory(purpose) {
+  const p = String(purpose || '').trim();
+  const words = [p, p.replace(/^ال/, ''), p.toLowerCase()];
+  for (let i = 0; i < words.length; i++)
+    if (CONFIG.INTENTS.QUICK_MAP[words[i]]) return CONFIG.INTENTS.QUICK_MAP[words[i]];
+  const cats = CONFIG.DEFAULT_CATEGORIES.concat(['Salary', 'Free Money', 'Own Money']);
+  for (let i = 0; i < cats.length; i++)
+    if (cats[i].toLowerCase() === p.toLowerCase()) return cats[i];
+  return 'Other';
 }
 
 // 📋 v47: خطة الصرف · عرض حي، أو تعديل النسب: /plan 55 5 10 15 15

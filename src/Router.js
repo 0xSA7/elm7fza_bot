@@ -166,15 +166,18 @@ class UpdateDispatcher {
     //    بنشيله وبنحط الجديد → نفس النتيجة مهما اتكرر (idempotent)
     this.deps.txRepo.deleteRows(this.deps.txRepo.findByMessageId(rootMid));
 
-    result.transactions.forEach(t => this.deps.txRepo.add(t));
+    // 💰 v49: إعادة ربط المخصص · مسح القديم رجّع رصيد المظروف، فالصحيح
+    //    الجديد لازم يطلع من المظروف تاني (صف earmark_out جديد بقدره)
+    const linked = this.deps.finance.linkEarmarks(result.transactions);
+    linked.rows.concat(linked.extra).forEach(t => this.deps.txRepo.add(t));
 
-    let text = '♻️ ' + I18n.t('editDone', lang, { n: result.transactions.length }) + ':\n' +
-      result.transactions.map(t => t.displayLine(lang)).join('\n');
+    let text = '♻️ ' + I18n.t('editDone', lang, { n: linked.rows.length + linked.extra.length }) + ':\n' +
+      linked.rows.concat(linked.extra).map(t => t.displayLine(lang)).join('\n');
     const rw = this.deps.finance.runwayLine();
     if (rw) text += '\n\n' + rw;
     this.deps.telegram.send(msg.chat.id, text);
     this.deps.log.info('TX_EDIT',
-      result.transactions.map(t => t.category + '=' + t.amount).join(', '),
+      linked.rows.concat(linked.extra).map(t => t.category + '=' + t.amount).join(', '),
       { updateId: rootMid, lang: lang });
     this.deps.backup.markDirty();
     this.refreshRunwayAmount();

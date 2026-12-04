@@ -7,14 +7,18 @@ class FinanceService {
   t(key, params) { return I18n.t(key, this.i18n.get(), params); }
 
   save(transactions) {
-    transactions.forEach(t => this.tx.add(t));
+    // 💰 v49: الربط الأول · مصروف من مخصص بيسحب من المظروف ويولد صف earmark_out
+    const linked = this.linkEarmarks(transactions);
+    const rows = linked.rows.concat(linked.extra);
+    rows.forEach(t => this.tx.add(t));
     // 🛫 v47: دخل والعداد مقفول/خلص → عداد شهر جديد يفتح لوحده من تاريخ القبض
     const opened = this.runway ? this.runway.maybeOpenFromIncome(
-      transactions.filter(t => t.kind === 'income' && t.currency === 'EGP')) : null;
+      rows.filter(t => t.kind === 'income' && t.currency === 'EGP')) : null;
     const lang = this.i18n.get();
-    const head = transactions.length === 1
-      ? this.t('savedOne') : this.t('savedMany', { n: transactions.length });
-    let text = '✅ ' + head + ':\n' + transactions.map(t => t.displayLine(lang)).join('\n');
+    const head = rows.length === 1
+      ? this.t('savedOne') : this.t('savedMany', { n: rows.length });
+    let text = '✅ ' + head + ':\n' + rows.map(t => t.displayLine(lang)).join('\n');
+    if (linked.warning) text += '\n' + linked.warning;
     if (opened) {
       let banner = this.t('runwayAuto', { start: DateUtils.shortDate(opened.start),
                                          end: DateUtils.shortDate(opened.end) });
@@ -23,12 +27,85 @@ class FinanceService {
       if (pl) banner += '\n📋 ' + pl;
       text = banner + '\n\n' + text;
     }
-    const warn = this.budgetWarnings(transactions);
+    const warn = this.budgetWarnings(rows);
+    // ⏰ v49: تسجيل متأخر جوه الدورة → تحذير فوري، والعداد بيتحدث من نفسه
+    const late = this.lateLogWarning(rows);
+    if (late) text += '\n\n' + late;
+    // ℹ️ v49: حركات بتواريخ قبل الدورة → طمأنة إن العداد مش هيتأثر بيها
+    const outNote = this.outOfCycleNote(rows);
+    if (outNote) text += '\n' + outNote;
     // ← الميثود الجاهزة اللي بترجع سطر العداد كامل (أو '' لو مفيش عداد)
     const rw = this.runwayLine();
     if (rw) text += '\n\n' + rw;
     if (warn) text += '\n\n' + warn;
     return text;
+  }
+
+  // 💰 v49: ربط المخصص · الصرف على غرض ليه مظروف بيفك جزء من المحجوز
+  //    (earmark_out) بقدر المبلغ أو رصيد المظروف (اللي أقل)، فالخصم يحصل
+  //    مرة واحدة: مرة كمحجوز ومرة كمصروف، مش الاتنين مع بعض.
+  //    المصدر 'earmark:موبايل' أو اسم الغرض لوحده · لو المظروف مش موجود
+  //    أو رصيده صفر → المصدر بيرجع '' (على العداد) من غير أي مفاجآت.
+  linkEarmarks(transactions) {
+    const marks = this.holdsBook().marks;   // {الغرض: {EGP: رصيد}}
+    const extra = [];
+    let warning = '';
+    (transactions || []).forEach(t => {
+      if (t.kind !== 'expense') return;
+      let purpose = '';
+      if (String(t.source).indexOf('earmark:') === 0) purpose = t.source.slice(8).trim();
+      else if (t.source) purpose = this.findEnvelope(marks, t.source) || '';
+      if (!purpose) { t.source = ''; return; }
+      const cur = t.currency || 'EGP';
+      const bal = (marks[purpose] && marks[purpose][cur]) || 0;
+      if (bal < 0.5) { t.source = ''; return; }   // المظروف فضي → عداد عادي
+      if (t.amount > bal && !warning)
+        warning = this.t('spendOverEnvelope',
+          { bal: TextUtils.fmt(bal), diff: TextUtils.fmt(t.amount - bal) });
+      const rel = Math.min(bal, t.amount);
+      extra.push(new Transaction({
+        date: t.date, amount: rel, kind: 'earmark_out',
+        category: purpose, currency: cur, note: '',
+        rawText: t.rawText, messageId: t.messageId
+      }));
+      t.source = 'earmark:' + purpose;
+      marks[purpose][cur] = bal - rel;   // الرصيد بيتحدث للي سطر بعده في نفس الدفعة
+    });
+    return { rows: transactions, extra: extra, warning: warning };
+  }
+
+  // 🔎 مطابقة اسم الغرض: مسافات زايدة أو حالة مختلفة مش مشكلة
+  findEnvelope(marks, name) {
+    const want = String(name || '').trim().toLowerCase();
+    if (!want) return '';
+    const hit = Object.keys(marks).filter(function (k) {
+      return String(k).trim().toLowerCase() === want;
+    })[0];
+    return hit || '';
+  }
+
+  // ⏰ v49: تحذير التسجيل المتأخر · حركة بتاريخ قديم جوه الدورة معناها إن
+  //    السماح اليومي اللي كنت شايفه طول الفترة دي كان أعلى من الحقيقة.
+  //    العداد بيتحدث تلقائياً (بيتقاس من الشيت)، بس لازم تعرف إن حصل.
+  lateLogWarning(transactions) {
+    const rw = this.runway ? this.runway.getActive() : null;
+    const days = CONFIG.LATE_LOG_DAYS || 2;
+    const late = (transactions || []).filter(t =>
+      t.kind === 'expense' && t.date <= DateUtils.today(-days) &&
+      (!rw || (t.date >= rw.start && t.date <= rw.end)));
+    if (!late.length) return '';
+    const oldest = late.reduce(function (a, b) { return a.date < b.date ? a : b; });
+    const diff = Math.max(1, Math.round(
+      (new Date(DateUtils.today()) - new Date(oldest.date)) / 86400000));
+    return '⏰ ' + this.t('lateLogWarn', { d: diff, date: DateUtils.shortDate(oldest.date) });
+  }
+
+  // ℹ️ v49: حركة بتاريخ قبل بداية الدورة → طمأنة إن العداد مش هيتأثر
+  outOfCycleNote(transactions) {
+    const rw = this.runway ? this.runway.getActive() : null;
+    if (!rw) return '';
+    const old = (transactions || []).some(t => t.date && t.date < rw.start);
+    return old ? 'ℹ️ ' + this.t('outOfCycle', { start: DateUtils.shortDate(rw.start) }) : '';
   }
 
   // التحذيرات للمصاريف بس، السلف عمرها ما تنقص من الميزانية
@@ -62,7 +139,10 @@ class FinanceService {
     this.tx.getAll().forEach(t => {
       if (t.date < rw.start || t.date > rw.end) return;
       if (t.kind === 'income') inSince += t.amount;
-      else if (t.kind === 'expense') spentSince += t.amount;
+      // 💰 v49: الصرف من فلوس سلفة عمره ما يدخل العداد · الفلوس دي أصلاً
+      //    ماهيتها دخل (مستلافة في دفتر الديون)، فحين تشتري بيها العداد
+      //    مالوش دعوة. الصرف من مخصص بيفضل محسوب: المحجوز بيتفك بقدره.
+      else if (t.kind === 'expense' && t.source !== 'loan') spentSince += t.amount;
       // 🤝✋ v47: الأمانات والمخصصات بالجنيه بتتخصم من المتبقي (اللي مش بتاعك ماتصرفهوش)
       else if (t.kind === 'hold_in' && t.currency === 'EGP') holdNet += t.amount;
       else if (t.kind === 'hold_out' && t.currency === 'EGP') holdNet -= t.amount;
@@ -214,6 +294,43 @@ class FinanceService {
     return (h ? h + '\n\n' : '') + mk;
   }
 
+  // 💰 v49: المظاريف · لكل مخصص: اتحجز كام · اتصرف منه كام · باقي كام،
+  //    وللأمانات الرصيد بس (بتترجع لصاحبها زي ما هي). اللي خلص بيتعرض
+  //    مشطوب عشان تشوف تاريخ المظروف لا تحتاج تفكركتش.
+  envelopesReport() {
+    const book = this.holdsBook();
+    const setBy = {}, spentBy = {};   // اتحجز / اتصرف لكل غرض وكل عملة
+    this.tx.getAll().forEach(t => {
+      if (t.kind !== 'earmark' && t.kind !== 'earmark_out') return;
+      const cur = t.currency || 'EGP';
+      const box = (t.kind === 'earmark' ? setBy : spentBy);
+      box[t.category] = box[t.category] || {};
+      box[t.category][cur] = (box[t.category][cur] || 0) + t.amount;
+    });
+
+    const holdsLines = Object.keys(book.holds)
+      .filter(p => Object.keys(book.holds[p]).some(c => book.holds[p][c] >= 0.5))
+      .map(p => '• ' + TextUtils.esc(p) + ': ' + this.curLine(book.holds[p]))
+      .join('\n');
+
+    const markLines = Object.keys(setBy).map(p => {
+      const bal = book.marks[p] || {};
+      const has = Object.keys(bal).some(c => Math.abs(bal[c]) >= 0.5);
+      const line = '• ' + TextUtils.esc(p) + ': ' +
+        (has ? this.curLine(bal) : this.t('envEmpty')) + '\n    ' +
+        this.t('envDetail', {
+          set: this.curLine(setBy[p] || {}),
+          spent: this.curLine(spentBy[p] || {}) || '0' });
+      return has ? line : '▪️ ' + line.slice(2);   // المظروف الفاضي أخف
+    }).join('\n');
+
+    if (!holdsLines && !markLines) return this.t('holdsNone');
+    let text = '💰 <b>' + this.t('envTitle') + '</b>\n\n';
+    if (holdsLines) text += this.t('holdsTitle') + '\n' + holdsLines + '\n\n';
+    if (markLines) text += this.t('marksTitle') + '\n' + markLines;
+    return text;
+  }
+
   // 📋 v47: نسب الخطة من RUNWAY_PLAN property لو محفوظة صح، وإلا افتراض CONFIG
   runwayPlan() {
     let pcts = null;
@@ -239,6 +356,7 @@ class FinanceService {
     this.tx.getAll().forEach(t => {
       if (t.kind !== 'expense' || t.date < rw.start || t.date > rw.end) return;
       if (t.currency !== 'EGP') return;          // الخطة بالجنيه
+      if (t.source === 'loan') return;           // 💰 v49: مشتريات السلفة بره خطة المرتب
       spentByCat[t.category] = (spentByCat[t.category] || 0) + t.amount;
     });
     const buckets = this.runwayPlan().map(b => {

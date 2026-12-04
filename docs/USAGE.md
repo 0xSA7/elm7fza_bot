@@ -222,6 +222,43 @@ one snapshot per day and prunes to the last 30.
 (they were hiding inside Food). Run `migrateToV48()` once after updating to
 move the old rows and regenerate the prompt.
 
+## Funding sources: earmarks, loans and late logging (v49)
+
+**Every expense has a source** (a new optional `Source` column, empty for old
+rows = your own money):
+
+- `""` (empty) - paid from your own money: counts against the salary counter.
+- `earmark:<purpose>` - paid from a reserved earmark: the reservation is
+  released by the same amount, so the money is deducted exactly once (the old
+  double-deduction bug: the phone was counted as reserved AND as spending).
+- `loan` - paid with borrowed money: never touches the salary counter. The
+  borrowed cash was never income, so buying with it is none of the counter's
+  business; the debt itself lives in the debt book.
+
+**Spending from an earmark:** `/spend موبايل 3000` (a date is optional, like
+the other manual commands). The purpose must have an envelope
+(`/aside موبايل 7000` first); if it doesn't, the bot shows your envelopes
+instead of guessing. If the amount exceeds the envelope, the covered part is
+released from the envelope and the difference simply counts on the counter
+(with a warning). The generated expense + release rows are one group: reply
+to fix, «امسح» to undo both.
+
+The AI tags the source by itself when you say it: «اشتريته بفلوس امي اللي
+استلفتها» → `loan`, «من المخصص» → the earmark purpose.
+
+**`/envelopes`** lists every envelope: earmarks with set-aside / spent /
+remaining per purpose and currency, and holds with their balances.
+
+**Late-logging warning.** An expense dated more than 2 days back inside the
+active cycle triggers an immediate warning: your daily allowance was
+overstated the whole time (the November phone incident: the counter looked
+fine for 7 days, then collapsed). The counter recalculates by itself; the
+warning is so you know it happened. Movements dated before the cycle start
+get a calm note that the counter is unaffected.
+
+Run `migrateToV49()` once after updating: it adds the `Source` column (safe
+and additive) and regenerates the prompt with the source rules.
+
 ## Commands reference
 
 **Money views**
@@ -251,6 +288,8 @@ move the old rows and regenerate the prompt.
 | `/unhold اسم 200` | you handed held money back |
 | `/aside غرض 1000` | earmark your own money for a purpose |
 | `/unaside غرض 300` | release an earmark back to spendable |
+| `/spend غرض 3000 [date]` | 💰 spend from an earmark envelope (released once, never double-counted) |
+| `/envelopes` | 💰 every envelope: set aside / spent / remaining |
 | `/plan [55 5 10 15 15]` | view the spending plan, or change the percentages (`reset` for default) |
 | `/salary 8400 [date]` | 💼 record salary (varies each cycle), rotate the cycle |
 | `/cycle` | 🔁 the current salary-cycle report (pay date to pay date) |

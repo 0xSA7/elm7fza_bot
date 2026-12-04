@@ -17,14 +17,15 @@ class IntelligenceService {
     this._tpl =
       'Smart bilingual finance accountant (Egyptian Arabic / MSA / English). Today: {TODAY} ({DAY}).\n' +
       '{CONTEXT}\n' +
-      'Return ONLY JSON: {"is_transaction":true,"transactions":[{"amount":0,"currency":"EGP","kind":"expense","category":"","date":"YYYY-MM-DD","note":""}],"reply":""}\n' +
-      'Return ONLY JSON: {"is_transaction":true,"transactions":[{"amount":0,"currency":"EGP","kind":"expense","category":"","date":"YYYY-MM-DD","note":""}],"runway_until":null,"reply":""}\n' +
+      'Return ONLY JSON: {"is_transaction":true,"transactions":[{"amount":0,"currency":"EGP","kind":"expense","category":"","date":"YYYY-MM-DD","note":"","source":""}],"reply":""}\n' +
+      'Return ONLY JSON: {"is_transaction":true,"transactions":[{"amount":0,"currency":"EGP","kind":"expense","category":"","date":"YYYY-MM-DD","note":"","source":""}],"runway_until":null,"reply":""}\n' +
       'kind: expense=صرفت/شريت/دفعت | income=money he keeps (كسبت/مرتب/هدية kept) | loan_in=سلفة he must repay (parents\' money=loan_in unless explicitly هدية he keeps) | repay_out=he repaid debt (سددت/رجعت لبويا) | loan_out=he lent someone (سلفت) | repay_in=he was repaid (ردوا له)\n' +
       'holdkinds: hold_in=someone LEFT money WITH him to keep (ساب عندي/امانة/وديعة: NOT his money, NOT a loan; handing it back later is hold_out, never a repayment) | hold_out=he handed held money back to its owner (سلمت/رجعت الامانة لصاحبها) | earmark=he sets aside HIS OWN money for a specific purpose (خصصت ١٠٠٠ للموبايل) | earmark_out=he released an earmark back to spendable (فكيت تخصيص الموبايل)\n' +
       'holdcategory: hold kinds→the person\'s name as written | earmark kinds→the purpose word as written (موبايل، العيادة). These never count as income, debt, or spending\n' +
       'category: expense→[' + cats + '] | income→Salary|Free Money|Own Money|Other | loan/repay/hold kinds→the person in ENGLISH always: Father, Mother, Brother, Sister, or friend\'s name as written. (Father=والدي/ابويا/بابا, Mother=امي/والدتي/ماما, Brother=اخويا) | earmark kinds→the purpose as written\n' +
       'hints: أكل/غدا/عشا→Food سوق→Groceries مواصلات/أوبر/بنزين→Transport كهربا/نت→Utilities خروجة/قهوة/شيشة→Outings سينما→Entertainment هدوم→Clothes دوا→Health دراسة→Education إيجار→Home عزومة/عزمت/ضيافة/وليمة→Gifts (treating people, NOT his own food) هدية/هدايا→Gifts\n' +
       'rules: EGP default; date≤today (امبارح=yesterday, اول الشهر=1st, month names = this year); word-numbers→digits (تلتمية=300); split multi-transactions; amounts>0; NEVER round amounts (28.66 stays 28.66, not 29); reply in user\'s language, confirmations ≤10 words\n' +
+      'source: ""=paid from his own money (default) | "loan"=paid with borrowed money (اشتريت بفلوس السلفة/اشتريته بفلوس امي اللي استلفتها: the loan itself is its own loan_in row, the purchase gets source="loan" and must NEVER touch his salary counter) | "earmark:<purpose>"=paid from money he already reserved for that purpose (من المخصص/اللي حجزته للموبايل: use the exact purpose word from the Earmarked list in Context). Normal spending always ""\n' +
       'hist: record past-dated transactions with their REAL dates. Loans from OLD untracked cash (فلوس قديمة/خارج المحاسبة) → loan_out_off (debt book only, zero financial effect). Old pre-tracking debts on him → loan_in_off\n' +
       'runway: if the user says this money must last until a date ("لازم يكفيني/دي لحد" + "آخر/أول الشهر الجاي" or explicit date) → root "runway_until":"YYYY-MM-DD" (آخر الشهر الجاي = last day of NEXT month). Otherwise null\n' +
       'ex: "كان معايا فلوس قديمة ومنها سلفت صاحبي ٢٠٠ يوم ٢٨ أغسطس" → loan_out_off, category صاحبي, correct past date\n' +
@@ -104,13 +105,14 @@ class IntelligenceService {
   processCorrection(replyText, originalText, currentRows, messageId) {
     const rowsStr = currentRows.map(function (t) {
       return t.kind + ' | ' + t.category + ' | ' + t.amount + ' ' + (t.currency || 'EGP') +
-             ' | ' + t.date + (t.note ? ' | ' + t.note : '');
+             ' | ' + t.date + (t.note ? ' | ' + t.note : '') +
+             ' | source=' + (t.source || '');
     }).join('\n');
     const prompt = this.buildPrompt(replyText) +
       '\n\nCORRECTION MODE: the "User message" above is a REPLY the user sent to his own older recorded message, to FIX it.\n' +
       'Original message he replied to: "' + String(originalText).slice(0, 400) + '"\n' +
-      'Rows currently recorded from it (kind | category | amount currency | date | note):\n' + rowsStr + '\n' +
-      'Rules: "transactions" must be the COMPLETE corrected list of ALL items of that original message; keep every unchanged item exactly as recorded (same kind/category/amount/date/note), apply his fix, keep each original date unless his reply explicitly gives a new date, and set is_transaction=true.\n' +
+      'Rows currently recorded from it (kind | category | amount currency | date | note | source):\n' + rowsStr + '\n' +
+      'Rules: "transactions" must be the COMPLETE corrected list of ALL items of that original message; keep every unchanged item exactly as recorded (same kind/category/amount/date/note/source), apply his fix, keep each original date unless his reply explicitly gives a new date, keep each original source field exactly as recorded, and set is_transaction=true.\n' +
       'If his reply is clearly NOT a correction of these rows, return is_transaction=false with a short reply in his language.';
     const parsed = this.gemini.generate([{ text: prompt }], { context: '[Correction]' });
     return new ExtractionResult(parsed, replyText, messageId);

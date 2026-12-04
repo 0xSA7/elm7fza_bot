@@ -188,6 +188,19 @@ function doctor() {
         typeof parseCsvTransactions !== 'function')
       throw new Error('ميزات v48 ناقصة، شغّل آخر نسخة من الكود');
   });
+  check('التمويل: عمود Source + /spend و /envelopes + الربط', function () {
+    // 💰 v49: مصدر التمويل لكل مصروف · الصرف من مخصص بفك المحجوز، ومن سلفة بره العداد
+    const map = AppContext.commands().map;
+    if (CONFIG.TX_HEADERS.indexOf('Source') === -1 ||
+        typeof map.spend !== 'function' || typeof map.envelopes !== 'function')
+      throw new Error('ميزات v49 ناقصة، شغّل آخر نسخة من الكود');
+    const f = AppContext.finance();
+    if (typeof f.linkEarmarks !== 'function' || typeof f.envelopesReport !== 'function' ||
+        typeof f.lateLogWarning !== 'function')
+      throw new Error('محرك التمويل ناقص، شغّل آخر نسخة من الكود');
+    if (!CONFIG.LATE_LOG_DAYS)
+      throw new Error('LATE_LOG_DAYS ناقصة في الإعدادات');
+  });
   check('الفاليديشن: مفيش قواعد قديمة بتمنع الكتابة في الشيت', function () {
     // 🛡️ v48.1: قايمة مقفولة يدوية على عمود الفئة رفضت كتابة الميجرايشن (حادثة E195)
     const n = txValidationCount();

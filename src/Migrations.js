@@ -276,6 +276,49 @@ function txValidationCount() {
   return n;
 }
 
+// 💰 v49: شغّلها مرة بعد التحديث · عمود مصدر التمويل (Source) بيتضاف
+//    بأمان للشيت القديم: additive بس، الصفوف القديمة فضلت '' (على العداد)
+function migrateToV49() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const tx = ss.getSheetByName('Transactions');
+  let added = false;
+
+  try { AppContext.backup().snapshotSpreadsheet(); } catch (e) {}   // 📸 نسخة قبل أي حاجة
+
+  if (tx) {
+    // 🛡️ نفس حماية v48.1: أي فاليديشن يدوي قديم على أعمدة الكتابة بيتشال
+    tx.getRange(1, 1, tx.getMaxRows(), 10).clearDataValidations();
+
+    // العمود العاشر (J) = Source · لو الشيت قديم وعموده التاسع آخر عمود، بنزود
+    if (tx.getMaxColumns() < 10) tx.insertColumnsAfter(9, 10 - tx.getMaxColumns());
+    const head = tx.getRange(1, 10).getValue();
+    if (String(head).trim() !== 'Source') {
+      tx.getRange(1, 10).setValue('Source');
+      added = true;
+    }
+  }
+
+  // البرومبت المخزن بيتمسح عشان يتولد بقواعد مصدر التمويل الجديدة
+  // (سلفة بره العداد + ربط المخصص)
+  const pr = ss.getSheetByName('Prompts');
+  if (pr && pr.getLastRow() >= 2) {
+    const data = pr.getRange(2, 1, pr.getLastRow() - 1, 2).getValues();
+    for (let i = 0; i < data.length; i++) {
+      if (String(data[i][0]).trim() === CONFIG.PROMPT_KEY) { pr.deleteRow(i + 2); break; }
+    }
+  }
+
+  AppContext.dashboard().build();
+  AppContext.backup().syncTransactions();
+  Logger.log('V49 done: عمود Source ' + (added ? 'اتضاف' : 'موجود') + ' · البرومبت هيتجدد مع أول رسالة ✅');
+  AppContext.telegram().send(AppContext.secrets().chatId,
+    '💰 <b>v49 جاهزة</b>\n' +
+    'مصدر التمويل لكل مصروف: عداد / مخصص / سلفة\n' +
+    'جديد: /spend (صرف من مخصص) و /envelopes (أرصدة المظاريف)\n' +
+    'الصرف من فلوس السلفة بقى بره عداد المرتب خالص',
+    { parse_mode: 'HTML' });
+}
+
 // 🧹 v48.1: شغّلها من المحرر لو ظهرت رسالة «violates the data validation rules» تاني
 //    بتمسح القواعد القديمة من أعمدة كتابة المعاملات (A:I كله، حتى تحت آخر صف،
 //    عشان الحفظ اليومي كمان ما يقعش فيها) وبتفحص باقي التبويبات تقريرياً

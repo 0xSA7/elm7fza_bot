@@ -1,7 +1,7 @@
 // ═══════════════ الإعدادات ═══════════════
 // الطبقة: Config · ثوابت التشغيل: تابات، تصنيفات، عقل محلي، أنواع حركات، سحب ومحاولات
 const CONFIG = {
-  VERSION: 48,
+  VERSION: 49,
   BASE_CURRENCY: 'EGP',   // 💱 العملة الأساسية للعداد والخطة والتقارير · الباقي خانات مستقلة
   MODEL: 'gemini-3.8-flash',
   SHEETS: {
@@ -10,8 +10,12 @@ const CONFIG = {
     RETRY: 'RetryQueue', RUNWAY: 'Runway',
   },
   RUNWAY_HEADERS: ['Status', 'Start', 'End', 'Amount', 'Updated At'],
+  // 💰 v49: عمود مصدر التمويل · '' = من فلوسك (العداد) · 'earmark:<الغرض>' = من مخصص · 'loan' = من فلوس سلفة
+  //    الصرف من سلفة عمره ما يدخل عداد المرتب: الفلوس أصلاً ماهيتها دخل
   TX_HEADERS: ['Date', 'Amount', 'Currency', 'Type', 'Category', 'Note',
-               'Original Message', 'Message ID', 'Created At'],
+               'Original Message', 'Message ID', 'Created At', 'Source'],
+  // ⏰ v49: حركة بتاريخ أقدم من كده يوم (وجوه الدورة) = تسجيل متأخر → تحذير فوري وإعادة حساب
+  LATE_LOG_DAYS: 2,
   LOG_HEADERS: ['Timestamp', 'Level', 'Event', 'Status', 'Update ID', 'Lang', 'Details', 'Raw'],
   LOG_MAX_ROWS: 2000,
   LOG_TRIM_TO: 1500,
@@ -72,6 +76,8 @@ const CONFIG = {
       'دوا':'Health','دكتور':'Health','عيادة':'Health',
       'دراسة':'Education','كتب':'Education','مدرسة':'Education','جامعة':'Education',
       'شخصي':'Personal','ايجار':'Home','اثاث':'Home',
+      // 💰 v49: من قاموس الخطة (جدول 15): غرض مخصص شائع → تصنيفه الصح
+      'موبايل':'Personal','موبايلي':'Personal','تليفون':'Personal','شنطة':'Personal','نظارة':'Personal',
       'food':'Food','coffee':'Outings','transport':'Transport','lunch':'Food'
     },
     SPEND_VERBS: ['صرفت', 'صرفت', 'دفعت', 'شريت', 'ولعت', 'وليت', 'خدت', 'اخدت',
@@ -153,6 +159,8 @@ const CONFIG = {
     { command: 'lentold',      description: 'سلفة قديمة: /lentold اسم 200' },
     { command: 'borrowedold',  description: 'دين قديم: /borrowedold اسم 500' },
     { command: 'holds',        description: '🤝 الأمانات والمخصصات' },
+    { command: 'envelopes',   description: '💰 المظاريف: رصيد كل مخصص وأمانة' },
+    { command: 'spend',       description: '💰 صرف من مخصص: /spend موبايل 3000' },
     { command: 'hold',         description: 'استلمت أمانة: /hold اسم 500' },
     { command: 'unhold',       description: 'سلمت أمانة: /unhold اسم 500' },
     { command: 'aside',        description: 'خصصت لغرض: /aside غرض 1000' },

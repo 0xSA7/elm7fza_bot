@@ -105,6 +105,11 @@ function mockSheet(name) {
         if (!store.data[row - 1]) store.data[row - 1] = [];
         store.data[row - 1][col - 1] = val;
       },
+      // 💰 v49: قراءة خلية واحدة (الميجريشنز بتستخدمها لفحص الهيدرز)
+      getValue: () => {
+        const r = store.data[row - 1] || [];
+        return r[col - 1] !== undefined ? r[col - 1] : '';
+      },
       setFontWeight: () => {}
     }),
     deleteRow: (row) => { store.data.splice(row - 1, 1); },

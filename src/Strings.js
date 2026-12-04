@@ -80,6 +80,17 @@ const STR = {
   marksTitle:   { ar: '✋ مخصصات (فلوسي محجوزة لغرض):', en: '✋ Earmarked (mine, reserved):' },
   holdsNone:    { ar: 'مفيش أمانات ولا مخصصات مسجلة 🎉', en: 'No holds or earmarks 🎉' },
   asideCmdUsage:{ ar: '⚠️ الصيغة: {cmd} <الغرض> <المبلغ>\nمثال: <code>{cmd} موبايل 1000</code>', en: '⚠️ Usage: {cmd} <purpose> <amount>\nExample: <code>{cmd} phone 1000</code>' },
+  // 💰 v49: التمويل · مصدر كل مصروف
+  spendUsage:   { ar: '⚠️ الصيغة: <code>/spend <الغرض> <المبلغ> [التاريخ]</code>\nمثال: <code>/spend موبايل 3000</code>\nالمبلغ بيطلع من مظروف المخصص مش من عداد المرتب، والغرض لازم يكون ليه مخصص (/aside).', en: '⚠️ Usage: <code>/spend <purpose> <amount> [date]</code>\nThe amount leaves the earmark envelope, not the salary counter.' },
+  spendNoEnvelope: { ar: '🤔 مفيش مخصص اسمه «{purpose}».\nالمخصصات اللي عندك:\n{list}\n\nاعمل واحد: <code>/aside {purpose} المبلغ</code>\nولا عايز مخصص؟ ابعت المصروف عادي وهيتسجل على العداد', en: '🤔 No earmark named "{purpose}".\n{list}\nCreate one: <code>/aside {purpose} amount</code>' },
+  spendOverEnvelope: { ar: '⚠️ المظروف فيه {bal} بس · الفرق {diff} هيتحسب على العداد', en: '⚠️ Envelope has only {bal}; the remaining {diff} goes on the counter' },
+  lateLogWarn:  { ar: 'تسجيل متأخر: فيه حركة بتاريخ {date} (من {d} يوم). السماح اليومي اللي كنت شايفه طول الفترة دي كان أعلى من الحقيقة · العداد اتحدّث دلوقتي بالأرقام الصح.', en: 'Late logging: a movement dated {date} ({d} days ago). Your daily allowance was overstated this whole time; the counter is recalculated now.' },
+  outOfCycle:   { ar: 'حركة بتاريخ قبل بداية الدورة ({start}) · عداد الدورة مش هيتأثر بيها', en: 'Dated before the current cycle ({start}); the counter is unaffected' },
+  srcLoan:      { ar: 'من سلفة (بره العداد)', en: 'from a loan (off the counter)' },
+  srcEarmark:   { ar: 'من مخصص', en: 'from an earmark' },
+  envTitle:     { ar: 'المظاريف · أمانات ومخصصات', en: 'Envelopes · holds and earmarks' },
+  envEmpty:     { ar: 'خلص', en: 'empty' },
+  envDetail:    { ar: 'اتحجز {set} · اتصرف {spent}', en: 'set aside {set} · spent {spent}' },
   // 🛫 العداد من المرتب (v47)
   runwayAuto:   { ar: '🛫 <b>العداد فتح لوحده من الدخل</b> · من {start} لحد {end}', en: '🛫 <b>Runway opened from income</b> · {start} to {end}' },
   runwayHold:   { ar: '✋ محجوز (أمانات ومخصصات): {v}ج', en: '✋ Reserved (holds/earmarks): {v}' },

@@ -17,6 +17,9 @@ class Transaction {
     this.rawText = f.rawText || '';
     this.messageId = f.messageId || '';
     this.createdAt = f.createdAt || new Date();
+    // 💰 v49: مصدر التمويل · '' = من فلوسك (العداد) · 'loan' = من فلوس سلفة
+    //    'earmark:<الغرض>' = من مخصص · أي قيمة تانية بتتقبل هنا وتتطهر في linkEarmarks
+    this.source = String(f.source || '').slice(0, 60);
   }
 
   static fromGemini(data, rawText, messageId) {
@@ -24,7 +27,7 @@ class Transaction {
       date: DateUtils.normalizeIso(data.date),
       amount: data.amount, currency: data.currency, kind: data.kind,
       person: data.person,                     // ✅ جديد: لو جيميناي بعت person منفصل
-      category: data.category, note: data.note,
+      category: data.category, note: data.note, source: data.source,
       rawText: rawText, messageId: messageId
     });
   }
@@ -35,7 +38,8 @@ class Transaction {
       amount: row[1], currency: row[2],
       kind: CONFIG.KINDS[row[3]] ? row[3] : 'expense',
       category: row[4], note: row[5], rawText: row[6],
-      messageId: row[7], createdAt: row[8]
+      messageId: row[7], createdAt: row[8],
+      source: row[9] || ''   // 💰 v49: الصفوف القديمة مالهاش العمود → عداد عادي
     });
   }
 
@@ -49,13 +53,18 @@ class Transaction {
     if (this.note) line += ' (' + this.note + ')';
     if (this.kind !== 'income' && this.kind !== 'expense')
       line += ' · ' + I18n.t(k.strKey, lang);
+    // 💰 v49: شارة مصدر التمويل · الصرف من سلفة بره العداد، ومن المخصص محسوب في المحجوز
+    if (this.kind === 'expense' && this.source === 'loan')
+      line += ' · ' + I18n.t('srcLoan', lang);
+    else if (this.kind === 'expense' && String(this.source).indexOf('earmark') === 0)
+      line += ' · ' + I18n.t('srcEarmark', lang);
     if (this.date !== DateUtils.today()) line += ' 📅 ' + this.date;
     return line;
   }
 
   toRow() {
     return [this.date, this.amount, this.currency, this.kind, this.category,
-            this.note, this.rawText, this.messageId, this.createdAt];
+            this.note, this.rawText, this.messageId, this.createdAt, this.source];
   }
 }
 
