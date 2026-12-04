@@ -228,6 +228,11 @@ function migrateToV48() {
   const tx = ss.getSheetByName('Transactions');
   let moved = 0;
 
+  // 🛡️ v48.1: قايمة فاليديشن يدوية قديمة على عمود الفئة (E) كانت بترفض الكتابة
+  //    وتكسر الميجرايشن كله (حادثة E195). بنمسح أي قواعد من أعمدة الكتابة
+  //    A:I كله قبل أي setValues · القاعدة دي عمرها ما كانت من الكود
+  if (tx) tx.getRange(1, 1, tx.getMaxRows(), 9).clearDataValidations();
+
   if (tx && tx.getLastRow() >= 2) {
     const last = tx.getLastRow();
     const data = tx.getRange(2, 1, last - 1, 9).getValues();
@@ -256,4 +261,40 @@ function migrateToV48() {
     '🎁 <b>v48 جاهزة</b>\n' + moved + ' حركة عزومات اتنقلت من «أكل» لـ «هدايا»\n' +
     'جديد: /salary و /cycle و /import (سطور أو ملف CSV) و الفوروارد والباكاب الكامل',
     { parse_mode: 'HTML' });
+}
+
+// 🧹 v48.1: عدّاد قواعد الفاليديشن على أعمدة كتابة المعاملات (الدكتور بيستخدمها)
+//    صفر = مفيش قايمة مقفولة ممكن ترفض حفظ أو ميجرايشن
+function txValidationCount() {
+  const tx = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Transactions');
+  if (!tx) return 0;
+  const rules = tx.getRange(1, 1, tx.getMaxRows(), 9).getDataValidations();
+  let n = 0;
+  for (let i = 0; i < rules.length; i++)
+    for (let j = 0; j < rules[i].length; j++)
+      if (rules[i][j]) n++;
+  return n;
+}
+
+// 🧹 v48.1: شغّلها من المحرر لو ظهرت رسالة «violates the data validation rules» تاني
+//    بتمسح القواعد القديمة من أعمدة كتابة المعاملات (A:I كله، حتى تحت آخر صف،
+//    عشان الحفظ اليومي كمان ما يقعش فيها) وبتفحص باقي التبويبات تقريرياً
+function clearLegacyValidations() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const tx = ss.getSheetByName('Transactions');
+  if (!tx) { Logger.log('مفيش شيت Transactions'); return; }
+
+  tx.getRange(1, 1, tx.getMaxRows(), 9).clearDataValidations();
+  Logger.log('✅ Transactions: كل قواعد الفاليديشن اتشالت من A:I');
+
+  ss.getSheets().forEach(function (sh) {
+    if (sh.getName() === 'Transactions') return;
+    const rules = sh.getRange(1, 1, sh.getMaxRows(), Math.min(sh.getMaxColumns(), 9)).getDataValidations();
+    let n = 0;
+    for (let i = 0; i < rules.length; i++)
+      for (let j = 0; j < rules[i].length; j++)
+        if (rules[i][j]) n++;
+    if (n > 0) Logger.log('⚠️ «' + sh.getName() + '»: ' + n + ' خلية عندها فاليديشن · لو مش بتحتاجها بلّغنا ونشيلها');
+  });
+  Logger.log('clearLegacyValidations تمت · شغّل migrateToV48 تاني لو كنت بتعمله');
 }

@@ -16,8 +16,33 @@ const vm = require('vm');
 
 const mockSheetStore = {};
 
+// 🛡️ v48.1: محاكاة فاليديشن جوجل · قايمة مقفولة (reject) بترفض كتابة
+//    قيمة مش منها بنفس رسالة الإنتاج (حادثة E195) عشان التيستز تفحص الحماية
+function colLetter_(n) {
+  let s = '';
+  while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); }
+  return s;
+}
+
+function ruleAt_(name, row, col) {
+  const store = mockSheetStore[name];
+  if (!store) return null;
+  for (const v of store.validations)
+    if (row >= v.r1 && row <= v.r2 && col >= v.c1 && col <= v.c2) return v.rule;
+  return null;
+}
+
+function enforceValidation_(name, row, col, val) {
+  const rule = ruleAt_(name, row, col);
+  if (!rule || !rule.reject) return;
+  if (val === '' || val === null || val === undefined) return;
+  if ((rule.values || []).indexOf(String(val)) !== -1) return;
+  throw new Error('The data you entered in cell ' + colLetter_(col) + row +
+    ' violates the data validation rules set on this cell.');
+}
+
 function mockSheet(name) {
-  if (!mockSheetStore[name]) mockSheetStore[name] = { data: [], frozen: 0 };
+  if (!mockSheetStore[name]) mockSheetStore[name] = { data: [], frozen: 0, validations: [] };
   const store = mockSheetStore[name];
 
   function ensureRows(upto) {
@@ -28,7 +53,13 @@ function mockSheet(name) {
     getName: () => name,
     getSheetId: () => 12345,
     getLastRow: () => store.data.length + (store.frozen > 0 ? 0 : 0),
-    appendRow: (row) => { store.data.push(row.slice()); },
+    getMaxRows: () => Math.max(store.data.length, 1),
+    getMaxColumns: () => 12,
+    appendRow: (row) => {
+      for (let j = 0; j < row.length; j++)
+        enforceValidation_(name, store.data.length + 1, j + 1, row[j]);
+      store.data.push(row.slice());
+    },
     getRange: (row, col, numRows, numCols) => ({
       getValues: () => {
         const out = [];
@@ -38,7 +69,29 @@ function mockSheet(name) {
         }
         return out;
       },
+      // 🛡️ v48.1: قواعد الفاليديشن بتتسجل على النطاق وبتتفرض قبل أي كتابة
+      setDataValidation: (rule) => {
+        store.validations.push({ r1: row, c1: col,
+          r2: row + (numRows || 1) - 1, c2: col + (numCols || 1) - 1, rule: rule });
+      },
+      clearDataValidations: () => {
+        const rr2 = row + (numRows || 1) - 1, cc2 = col + (numCols || 1) - 1;
+        store.validations = store.validations.filter(v =>
+          v.r1 > rr2 || v.r2 < row || v.c1 > cc2 || v.c2 < col);
+      },
+      getDataValidations: () => {
+        const out = [];
+        for (let i = 0; i < (numRows || 1); i++) {
+          const r = [];
+          for (let j = 0; j < (numCols || 1); j++) r.push(ruleAt_(name, row + i, col + j));
+          out.push(r);
+        }
+        return out;
+      },
       setValues: (vals) => {
+        for (let i = 0; i < vals.length; i++)
+          for (let j = 0; j < vals[i].length; j++)
+            enforceValidation_(name, row + i, col + j, vals[i][j]);
         for (let i = 0; i < vals.length; i++) {
           ensureRows(row + i);
           for (let j = 0; j < vals[i].length; j++) {
@@ -155,7 +208,8 @@ const mocks = {
       getId: () => 'mock-spreadsheet-id',
       getUrl: () => 'https://sheets.example.com/fake',
       getSheetByName: (n) => mockSheetStore[n] ? mockSheet(n) : null,
-      insertSheet: (n) => mockSheet(n)
+      insertSheet: (n) => mockSheet(n),
+      getSheets: () => Object.keys(mockSheetStore).map(n => mockSheet(n))
     })
   },
 

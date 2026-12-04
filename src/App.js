@@ -188,6 +188,11 @@ function doctor() {
         typeof parseCsvTransactions !== 'function')
       throw new Error('ميزات v48 ناقصة، شغّل آخر نسخة من الكود');
   });
+  check('الفاليديشن: مفيش قواعد قديمة بتمنع الكتابة في الشيت', function () {
+    // 🛡️ v48.1: قايمة مقفولة يدوية على عمود الفئة رفضت كتابة الميجرايشن (حادثة E195)
+    const n = txValidationCount();
+    if (n > 0) throw new Error(n + ' خلية عندها فاليديشن · شغّل clearLegacyValidations من المحرر');
+  });
   check('تليجرام: إرسال رسالة', function () {
     AppContext.telegram().api('sendMessage', { chat_id: AppContext.secrets().chatId, text: '🔧 Doctor: send test' });
   });
