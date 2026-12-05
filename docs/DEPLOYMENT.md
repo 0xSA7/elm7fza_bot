@@ -157,6 +157,72 @@ The pipeline redeploys the reverted code and Telegram confirms. In a true
 emergency you can `clasp push` an older checkout directly, then reconcile the
 repo with a follow-up commit.
 
+## Backup and restore runbook (v53)
+
+A backup that has never been restored is a wish. This is the runbook; the
+**drill** at the end turns it from text into a measured fact.
+
+### What exists
+
+| Layer | Where | Kept |
+| --- | --- | --- |
+| Continuous sync | Drive folder `WalletBot DB`: `transactions.jsonl.gz` (raw, incl. void rows) + `meta.json` | replaced |
+| Daily full copy | same folder: `wallet-snapshot-YYYY-MM-DD` (whole spreadsheet file, all tabs) | 30 |
+| Weekly deep copy | same folder: `wallet-weekly-YYYY-MM-DD` | 12 |
+| Log archive | same folder: `log_YYYY-MM` (ERROR/WARN) | 12 months |
+
+The full copies are `DriveApp.makeCopy` of the spreadsheet file. Because the
+script is **container-bound**, a copy carries the code but **not** the triggers
+and **not** the Script Properties (`BOT_TOKEN`, `GEMINI_API_KEY`, `MY_CHAT_ID`,
+`WEBHOOK_SECRET`, `PERSON_ALIASES`, `RUNWAY_PLAN`, …). Deployments do not carry
+over either. Knowing this before a disaster is the whole point.
+
+### Scenario A · data is damaged, the file is alive
+
+The common case: a tab got scrambled, a hand edit broke rows, a migration went
+wrong. The script, triggers and properties stay where they are.
+
+1. Stop the bot: `stopPolling()` from the editor (no new writes during the fix).
+2. Open the latest good copy (`wallet-weekly-…` or `wallet-snapshot-…`) in Drive.
+3. Copy the damaged tab(s) **back into the live file** (right-click the tab in
+   the copy → Copy to → the live spreadsheet). For Transactions compare row
+   counts before and after: `getLastRow() - 1` must match the copy.
+4. Run `setup()` (rebuilds the dashboard), then `AppContext.txRepo().getAll().length`
+   in the editor and compare with `/status`.
+5. `installPolling()`, then `/doctor` and `/selftest` on Telegram.
+
+Time: minutes. Nothing about the script changes, so this is the preferred path.
+
+### Scenario B · the file is gone
+
+1. Open the latest weekly copy. It already contains the code.
+2. Script Properties → add the five properties above from your password manager
+   (they never travelled with the file).
+3. Run `setup()`, then `installPolling()` (triggers do not travel either).
+4. Check for a hardcoded file id: the code reads `SpreadsheetApp.getActiveSpreadsheet()`
+   everywhere; `grep -n "openById" src/` must stay empty. If a sheet-bound
+   `DB_FOLDER_ID` property points at the old Drive folder that is fine: the
+   folder is independent of the spreadsheet.
+5. Web app: if you use the Watcher, deploy → new deployment → copy the new
+   URL into the GitHub webhook; `WEBHOOK_SECRET` stays the same.
+6. `/doctor` (all green, security lines included) and `/selftest`.
+
+### The drill (about 30 minutes, every quarter or after a structural change)
+
+Never on the live file and never on the only copy: work on a **copy of a copy**.
+
+1. Pick the latest weekly copy → `makeCopy` → name it `restore-drill-<date>`.
+2. Walk Scenario A on it as if it were the live file; note every step that
+   needed a guess.
+3. Walk Scenario B on it: add dummy properties, `installPolling`, `/doctor`.
+   Record the time from "file gone" to "doctor green".
+4. Write the result in the table below and in `docs/CHANGELOG.md` if a step
+   changed. Every snag becomes a line in this runbook.
+
+| Date | Scenario A time | Scenario B time | Snags found |
+| --- | --- | --- | --- |
+| _pending first drill_ | | | |
+
 ## Monitoring after deploy
 
 - The Telegram report from the Watcher (every deploy: success or fallback or
@@ -165,7 +231,11 @@ repo with a follow-up commit.
 - `/status` from the bot: version, poll offset, queue depth.
 - `/doctor`: re-checks triggers, the command menu, the prompt, and heals what
   it can (v37's self-heal: menus and triggers drift when Apps Script projects
-  get touched by hand, the doctor puts them back).
+  get touched by hand, the doctor puts them back). Since v53 it also runs the
+  security audit, the 19 regression samples, and prints the measured sheet-read
+  time.
+- `/selftest` on its own when a parse feels wrong: it says which sample broke
+  and what it got instead.
 - The Log tab: `MSG_*`, `TX_SAVED`, `TX_EDIT`, `TX_EDIT_DELETE`, `COMMAND`,
   `BACKUP`, `RETRY_*` events, capped at 2000 rows and auto-trimmed to 1500.
 - GitHub Actions history for the pipeline itself.

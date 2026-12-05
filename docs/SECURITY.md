@@ -83,6 +83,27 @@ deploy runs from.
   `installPolling()` deletes conflicting webhooks, and `doPost` is
   secret-gated anyway. If you never deploy as web app, this line is inert.
 
+## The `/doctor` security audit (v53)
+
+Four checks run inside `/doctor` on every call (`src/SecurityChecks.js`). Each
+one names the problem *and* the fix when it fails; an unavailable service reads
+as unknown and never crashes the doctor.
+
+| Check | Green when | The fix it names |
+| --- | --- | --- |
+| Secrets | `BOT_TOKEN`, `GEMINI_API_KEY`, `MY_CHAT_ID` are present in Script Properties | add the missing name(s) |
+| Logs | no bot-token shape (`<id>:<30-60 chars>`) in any Log row (`TOKEN_SCRUB` already hides `bot…` URLs; this is the net under it) | run `clearLog` from the editor, then rotate the token |
+| Sharing | the spreadsheet's Drive access is not `ANYONE` / `ANYONE_WITH_LINK`; the level is printed in the check name | close it from the Share button |
+| Web app | `doPost` is not deployed, or `WEBHOOK_SECRET` is set (the CI watcher needs the endpoint) | set the secret or disable the deployment |
+
+The manifest deploys the web app as `ANYONE_ANONYMOUS` by design: GitHub's
+webhook cannot authenticate as you. The `?token=` / `?secret=` parameters are the
+gate; the chat-id gate is the second one. If you never use the Watcher, disable
+the deployment and the fourth check stays green.
+
+Example names in code, tests and docs are synthetic (v43 policy, re-applied in
+v52.1): a nickname that slipped into a v52 comment was replaced.
+
 ## Going-public checklist
 
 Before flipping the repo to public:
@@ -121,7 +142,8 @@ Before flipping the repo to public:
 
 - Optional polite refusal for strangers («البوت ده خاص») instead of silence,
   toggled by a Script Property.
-- `doctor()` warning when `BOT_TOKEN` or `GEMINI_API_KEY` is missing/revoked
-  (it already checks triggers and menus).
+- `doctor()` warning when `BOT_TOKEN` or `GEMINI_API_KEY` is missing/revoked:
+  **shipped in v53** (the security audit above), together with the Log-tab
+  token scan, the Drive sharing check and the doPost/secret check.
 - A periodic self-test message (`/ping` automation) to catch silent trigger
   death within a day instead of when you next need the bot.

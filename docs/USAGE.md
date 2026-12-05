@@ -372,7 +372,11 @@ Run `migrateToV51()` once after updating: it adds the `Void Ref` column
 **`/history` — paste the old chat, dates and all.** You kept your spending log
 in a WhatsApp chat with yourself? Don't retype it and don't bend it into
 one-dated-line-per-movement (`/import`'s format). Paste it as-is after
-`/history` and the date resolver does the reading. Real shape it handles:
+`/history` and the date resolver does the reading. Since v52.1 you can also
+just **send the paste as a plain message, no command**: the bot recognises a
+chat log from its shape (metadata lines, date headers, several dated lines)
+and takes the same path. Quick multi-line entries («٥٠ج اكل» + «٣٠ج مواصلات»)
+have no dates and keep their normal path. Real shape it handles:
 
 ```
 /history
@@ -405,9 +409,10 @@ one-dated-line-per-movement (`/import`'s format). Paste it as-is after
 
 How it reads this:
 
-- **WhatsApp metadata is stripped** (`[11:05 AM, 12/1/2026] SA7:` iOS style,
-  `11:05 PM - SA7:` Android style) and the message's own send date becomes the
-  context for its lines.
+- **WhatsApp metadata is stripped** (`[12/1, 11:05 AM] SA7:` or
+  `[11:05 AM, 12/1/2026] SA7:` iOS style, `12/1/26, 11:05 PM - SA7:` and
+  `11:05 PM - SA7:` Android style; the year is optional since v52.1) and the
+  message's own send date becomes the context for its lines.
 - **Date headers** — a line that is just «٣٠/١١» or «١/١٢» (also «الجمعة ٢٧/11»,
   with Arabic-Indic or Western digits, with or without a year) — set the date
   for every line below until the next header. A yearless date that would land
@@ -442,6 +447,20 @@ How it reads this:
 
 Limit: 40 lines per paste (same as `/import`); bigger logs split into two
 pastes. Same Telegram message pasted twice (a queue retry) never double-writes.
+
+**What changed in v52.1 (the 4/12 incident).** The first real paste was sent as
+a plain message four times and got «مش متأكد قصدك» each time; one hold line was
+lost. Three causes, three fixes: (1) a paste now takes the `/history` path on
+its own; (2) the real export's metadata `[12/1, 11:05 AM] SA7:` has **no year**
+and used to stay inside the line, so «12/4» in it was read as the date; it now
+parses with or without a year; (3) the AI reply was **cut by the token budget**
+(the model spends part of it on hidden thinking), parsed as nothing, and the
+bot answered «مش متأكد». Now whole transactions are salvaged from a cut reply,
+the model is retried once with a wider budget, and only then the fallback
+models and the retry queue step in. `/history` and raw pastes are also
+reserved in the retry queue before the AI call, so a crash no longer loses
+the paste. If a movement from a pasted batch is still missing, re-send just
+that line, or `/hold <name> <amount> <date>` for money left with you.
 
 **Cycle health (design plan §8.3).** `/cycle` now ends with 🩺 health metrics
 computed from the live cycle: your burn rate vs the daily allowance, the
@@ -498,7 +517,8 @@ needed — no schema changed.
 | `/salary 8400 [date]` | 💼 record salary (varies each cycle), rotate the cycle |
 | `/cycle` | 🔁 the current salary-cycle report (pay date to pay date) |
 | `/import` + lines | 📥 bulk import: one movement per line with its date, or send a CSV file |
-| `/history` + paste | 📜 paste an old WhatsApp log as-is: metadata stripped, date headers («٣٠/١١») and «امبارح» resolved, salary remainder tops up the live cycle, duplicates skipped |
+| `/history` + paste | 📜 paste an old WhatsApp log as-is (or send the paste with no command, v52.1): metadata stripped with or without a year, date headers («٣٠/١١») and «امبارح» resolved, salary remainder tops up the live cycle, duplicates skipped |
+| `/hold اسم 3000 2026-11-27` | 🤝 record a hold with an explicit date (the form to use for a movement a paste lost) |
 
 **Editing**
 
@@ -514,7 +534,8 @@ needed — no schema changed.
 | --- | --- |
 | `/status` | system status: version, offset, queue |
 | `/debug` | deep diagnostic dump |
-| `/doctor` | 🩺 full self-check: heals triggers, menu, prompts |
+| `/doctor` | 🩺 full self-check: heals triggers, menu, prompts; runs the security audit (secrets in Script Properties, no token shape in the Log tab, Sheet not shared publicly, doPost disabled or protected) and the regression samples; prints the measured sheet-read time (v53) |
+| `/selftest` | 🧪 the 19 regression samples on their own: date resolving, local brain, salary top-up, paste routing, model rules, truncation salvage, the history prompt · dry-run, zero tokens, nothing written (v53) |
 | `/ping` | is the bot alive |
 | `/backup` | force a Drive sync + a full snapshot of every tab now |
 
@@ -532,6 +553,9 @@ needed — no schema changed.
 Every night at 23:30 you get a summary before bed: income, spending, whether
 you're on pace for the runway, tomorrow's allowance. If AI servers were busy,
 the queue message is honest about it and confirms on success (up to 12h later).
+If reading the sheet ever takes longer than a second and a half, a small
+«⏱» line reports the measured time (v53): growth is a number before it becomes
+a problem; `/doctor` shows the exact figure.
 
 ## Good habits
 

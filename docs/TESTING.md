@@ -1,4 +1,4 @@
-# TESTING · 266 tests against a fake Apps Script
+# TESTING · 301 tests against a fake Apps Script
 
 ## The problem
 
@@ -10,7 +10,7 @@ iteration, and production is your test bench).
 ## The trick
 
 `tests/run.js` builds a Node `vm` context that impersonates the entire Apps
-Script runtime, then loads the 20 source files **in dependency order** exactly
+Script runtime, then loads the 25 source files **in dependency order** exactly
 as the real runtime would:
 
 ```
@@ -27,7 +27,8 @@ flowchart LR
     repositories --> intent["IntentRouter"] --> finance["FinanceService"]
     finance --> intelligence["IntelligenceService"] --> telegram["TelegramClient"]
     telegram --> gemini["GeminiClient"] --> router["Router"] --> commands["Commands"]
-    commands --> retry["RetryQueue"] --> polling["PollingEngine"]
+    commands --> selftest["SelfTest"] --> security["SecurityChecks"] --> perf["PerfMeter"]
+    perf --> retry["RetryQueue"] --> polling["PollingEngine"]
     polling --> dashboard["DashboardService"] --> backup["BackupService"]
     backup --> migrations["Migrations"] --> context["AppContext"] --> app["App"]
 ```
@@ -47,7 +48,7 @@ A tiny in-context framework (`test()`, `expect()` with `toBe/toEqual/toContain/
 toBeTruthy/not`) runs the suites and exits 1 on any failure. That exit code is
 the deploy gate, locally (`deploy.sh` Gate 1) and in CI (workflow stage 2).
 
-## What the 266 tests cover
+## What the 301 tests cover
 
 | Suite | Focus |
 | --- | --- |
@@ -73,6 +74,12 @@ the deploy gate, locally (`deploy.sh` Gate 1) and in CI (workflow stage 2).
 | `test-classify.js` | v51 classification: appendix-A dictionary words local and instant, closed-list demotion to Other with the review badge, historical rows untouched, category learning + priority over built-ins + prompt line, ambiguous corrections learn nothing, person-alias learning, `/hints` view/reset |
 | `test-history.js` | v52 WhatsApp history: date extraction (pure headers, year headers, «الجمعة ٢٧/11», «امبارح» relative vs explicit, mid-line dates, decimals never dates, yearless-future fallback), the full real-world transcript end-to-end (local rows at their dates, salary top-up as income, one HISTORY-MODE AI call, dedup vs the sheet, retry-idempotency), void-by-reply of a whole paste, late-log warning inside the cycle, outside-cycle reassurance, top-up grows the live cycle's Amount, batch limit and usage help |
 | `test-backup-weekly.js` | v52 weekly deep backups: `weeklySnapshot` naming and same-day replacement, keep-last-12 pruning, full isolation between weekly and daily archives, the `weeklyBackup` entry point (sync + snapshot), `/history` registered in the command registry and menu, cycleHealth metrics, `/doctor` self-healing the missing weekly trigger |
+| `test-ai-truncation.js` | v52.1 the 4/12 incident: `salvageTruncatedJson` keeps whole transactions and drops the cut one (a `}` inside a note never breaks the count), a cut reply is salvaged without a retry, nothing whole → the same model is retried at the wide budget (two fetches, 8192 then 16384), the second try parses, a plain «not a transaction» reply is returned as is, `TruncatedError` is transient, and the token budget never shrinks back to 1500 |
+| `test-history-autoroute.js` | v52.1: `looksLikeHistoryPaste` both ways (real iOS paste without a year, header-only paste, «امبارح 3/12» + lines; quick multi-line entries, single lines and questions stay on the normal path), yearless iOS metadata stripped with «امبارح» from the send date, a new message resets the context, Android dated and time-only metadata, `isoFromMonthDay` (swap, short year, future rollback), `handleText` taking the history path end to end (local rows at their dates, salary top-up, one HISTORY-MODE call, metadata never reaches the AI), `needsSlowAi` reserving pastes and `/history` |
+| `test-tidy.js` | v52.1 `tidySheets`: runs on every tab twice, never touches a value |
+| `test-selftest.js` | v53 `/selftest`: all 19 samples green, a failing sample is reported by name and detail, the command sends the report and is in the menu, the run writes nothing |
+| `test-security.js` | v53 security audit: token shape detection in log rows (scrubbed text is clean, one hit per row), missing-secret names, sharing levels (ANYONE → PUBLIC, link → LINK, the rest RESTRICTED, unknown stays unknown), verdicts carry the problem and the fix, the collector survives missing services |
+| `test-perf.js` | v53 performance meter: record/read round-trip, the digest footer stays quiet under 1.5s and speaks above it, `line()` with and without a measurement, `dailySummary` stores the timing |
 | `test-queue`/others | save guarantees, notification behavior |
 
 ### The guard tests (the ones that keep past mistakes dead)
@@ -87,6 +94,11 @@ regression 40 seconds before it would have shipped.
 The same pattern guards template integrity: the runway line template must not
 contain `{in}` (v40's chatty income line stays dead), and `CHANGELOG` keys
 must stay in sync with the version number.
+
+A third guard lives in the product, not in the suite: `/selftest` (v53) replays
+19 real message shapes against the deterministic layers on the live script. The CI
+suite proves the code; the self-test proves the *deployed* script still parses
+what it parsed yesterday. The doctor runs it, so a red sample is never silent.
 
 ## Adding your own test
 
@@ -105,6 +117,20 @@ test('my feature does the thing', function () {
 3. `node tests/run.js` and watch it join the count.
 4. If you touch Config strings or add files, the em-dash guard automatically
    scans them too: no registration needed.
+5. Parsing bug from real life? Add it twice: a `test-*` case here (the deploy
+   gate) and a sample in `SELFTEST_SAMPLES` (SelfTest.js) so `/selftest` keeps
+   proving it on the live script:
+
+```javascript
+{ kind: 'local', name: '«كلمتك» → التصنيف الصح',
+  check: function () {
+    const t = parseHistoryLine('كلمتك ٥٠ج', DateUtils.today(-1), AppContext.brain());
+    want(t && t.category === 'Food', 'got ' + JSON.stringify(t && [t.category, t.amount]));
+  } },
+```
+
+   Relative dates in samples come from `DateUtils.today(-n)`, never from a
+   literal, so the sample cannot rot.
 
 ## Rules the suite lives by
 

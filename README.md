@@ -5,13 +5,17 @@
 > chat, thinks with Gemini, keeps its books in Google Sheets, and runs for $0/month
 > on Google Apps Script.
 
-**Bot:** @elm7fza_bot · **Stack:** Google Apps Script + Google Sheets + Gemini + Telegram Bot API + GitHub Actions · **Tests:** 266, all green · **Released versions:** 52 · **License:** MIT
+**Bot:** @elm7fza_bot · **Stack:** Google Apps Script + Google Sheets + Gemini + Telegram Bot API + GitHub Actions · **Tests:** 301, all green · **Released versions:** 53 · **License:** MIT
 
 **بالمصري، لو مش حابب تقرا الإنجليزي:** ده بوت محاسبة شخصية بتكلمه بالعامية
 المصرية زي ما بتتكلم مع صاحبك: «صرفت ٣٥ مواصلات»، «استلفت ٥٠٠ من أمي»،
-«لزّقلي هيستوري الواتساب بتاع الشهر اللي فات». هو بيفهم، بيسجل في شيت جوجل،
-بيحسبلك باقي فلوسك لحد آخر الشهر، بيفتكر مين عليك ومين لك، وبيتعلم من
-تصحيحاتك. كل حاجة مفتوحة المصدر هنا، وبتشتغل ببلاش ضمن حصص جوجل الشخصية.
+ولزقة الواتساب القديمة تبعتها زي ما هي من غير أي أمر وهو بيعرف إنها هستوري
+ويسجّلها بتواريخها الحقيقية. هو بيفهم، بيسجل في شيت جوجل، بيحسبلك باقي
+فلوسك لحد آخر الشهر، بيفتكر مين عليك ومين لك، وبيتعلم من تصحيحاتك. ولو
+الموديل قطع الرد في نصه، الحركات الكاملة بتتنقذ بدل ما الرسالة تضيع.
+وفيه `/selftest` بيجرّب رسايلك الحقيقية جاف (من غير كتابة ولا AI)،
+و`/doctor` بيفحص الأمان كمان: التوكنات، اللوق، مشاركة الشيت، والويب اب.
+كل حاجة مفتوحة المصدر هنا، وبتشتغل ببلاش ضمن حصص جوجل الشخصية.
 
 This repo is fully documented: what the system is, how to use it, how every
 piece works, and how to build your own from zero.
@@ -32,8 +36,8 @@ piece works, and how to build your own from zero.
 | --- | --- |
 | Input | Quick text («50 مواصلات»), free-form narrative, voice notes, receipt photos |
 | Local brain | Common phrases and simple expenses parse instantly with zero AI calls |
-| AI parsing | Gemini turns messy Egyptian Arabic into structured transactions; it may only pick categories from a closed list, never invent one |
-| History import | `/history`: paste an old WhatsApp log as-is — `[11:05 AM, 12/1/2026] SA7:` metadata is stripped, date headers («٣٠/١١») carry to the lines below, «امبارح» resolves from the message's own send date, and «نزلي باقي مرتبي 12750» tops up the current salary cycle without reopening it. Already-recorded movements are skipped, so re-pasting never double-counts |
+| AI parsing | Gemini turns messy Egyptian Arabic into structured transactions; it may only pick categories from a closed list, never invent one. A reply cut by the token budget is salvaged (whole transactions recovered, wide-budget retry, then fallback) instead of dying as «مش متأكد قصدك» (v52.1) |
+| History import | Send an old WhatsApp log as-is, with or without `/history` (a paste is recognised on its own, v52.1): metadata `[12/1, 11:05 AM] SA7:` is stripped with or without a year, date headers («٣٠/١١») carry to the lines below, «امبارح» resolves from the message's own send date, and «نزلي باقي مرتبي 12750» tops up the current salary cycle without reopening it. Already-recorded movements are skipped, so re-pasting never double-counts; the paste is reserved in the retry queue before its AI call |
 | Bulk import | `/import`: one dated line per movement (local-first, one AI call for the batch), CSV files, or forwarded old messages (original dates kept) |
 | Correction | Reply to any old message to edit it, or say «امسح» to cancel it: the original stays in the sheet with a void row next to it, and the money returns in every total |
 | Salary cycle | `/salary 8400` opens a cycle from the pay date; the runway is salary-anchored and reopens itself on income; `/cycle` reports on the cycle (not the misleading calendar month) with health metrics: burn vs allowance, projected cycle end, debt service (DTI) |
@@ -45,7 +49,7 @@ piece works, and how to build your own from zero.
 | Reports | today, week, month, 3-month stats, top items, budgets, dashboard with charts (monthly trend, categories, debt book per currency, cycle health, foreign currencies with FX estimate) |
 | Reliability | Global poll lock, ack-before-process, write-ahead retry queue (12h), dedup by update id |
 | Backups | Every change syncs a compressed JSONL to Drive; a full copy of the whole spreadsheet (all tabs) lands daily (last 30 kept) **and weekly** (last 12 weeks kept, `weeklyBackup` trigger); `/export` gives you CSV anytime |
-| Ops | `/doctor` self-heals triggers and menus, `/status`, `/debug` |
+| Ops | `/doctor` self-heals triggers and menus, runs a security audit (secrets, logs, Drive sharing, web app) and the regression samples, and prints the measured sheet-read time; `/selftest` runs the 19 samples on its own (dry-run, zero tokens); `/status`, `/debug` (v53) |
 | Deploy | One command: tests, version bump, commit, push, CI ships to Google and reports on Telegram |
 | Watcher | GitHub webhook + one-shot check: if Actions never ran or failed after green tests, GAS deploys the code itself (snapshot first); daily heartbeat alerts once per undeployed commit |
 
@@ -56,8 +60,8 @@ piece works, and how to build your own from zero.
 | [docs/SETUP.md](docs/SETUP.md) | Build your own instance from zero: Telegram, Gemini, Sheet, clasp, CI, triggers (incl. the weekly backup) |
 | [docs/USAGE.md](docs/USAGE.md) | The full user manual with Egyptian Arabic examples for every command, including the WhatsApp-history import |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Every file, the message lifecycle, idempotency design, data model, runway math, the history date resolver |
-| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | deploy.sh gates, the GitHub Actions pipeline, secrets, rollback |
-| [docs/TESTING.md](docs/TESTING.md) | The vm-based test harness, the 266 tests, how to add your own |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | deploy.sh gates, the GitHub Actions pipeline, secrets, rollback, the backup-and-restore runbook (two scenarios, the drill) |
+| [docs/TESTING.md](docs/TESTING.md) | The vm-based test harness, the 301 tests, how to add your own, how to add a /selftest sample |
 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | The full engineering record, version by version |
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model, what is secret and where it lives, going-public checklist |
 
@@ -65,18 +69,18 @@ piece works, and how to build your own from zero.
 
 ```
 elm7fza_bot/
-├── src/                       the bot: 23 modules + manifest, exactly what lands on Google
+├── src/                       the bot: 25 modules + manifest, exactly what lands on Google
 │   ├── App.js                 entry points: pollUpdates, doPost, setup, doctor, dailySync, weeklyBackup
 │   ├── GitHubWatcher.js       deploy safety net: webhook, one-shot check, fallback deploy, heartbeat
 │   ├── Migrations.js          one-time data migrations, run manually from the editor
 │   ├── AppContext.js          composition root: lazy singletons, secrets()
 │   ├── Router.js              message gateway + reply-to-edit/cancel engine
-│   ├── Commands.js            the 43 Telegram commands, /import + /history parsers, debt/hold entry
+│   ├── Commands.js            the 44 Telegram commands, /import + /history parsers, paste detection, debt/hold entry
 │   ├── FinanceService.js      reports, runway math, cycle health, debt book, budget warnings
 │   ├── PlanService.js         the adaptive spending plan (v50): history averages, debt payoff, metrics
 │   ├── IntentRouter.js        the local brain: quick parse, zero AI calls
 │   ├── IntelligenceService.js Gemini prompt building, extraction, corrections, IMPORT/HISTORY modes
-│   ├── GeminiClient.js        Gemini API wrapper with fallback models
+│   ├── GeminiClient.js        Gemini API wrapper: fallback models + truncation guard (v52.1)
 │   ├── TelegramClient.js      Bot API wrapper
 │   ├── PollingEngine.js       locked poll loop, offset ack, error triage
 │   ├── RetryQueue.js          write-ahead retry sheet (12h, 60s interval)
@@ -88,10 +92,13 @@ elm7fza_bot/
 │   ├── Config.js              runtime constants: sheets, categories, intents, kinds, plan
 │   ├── Strings.js             every sentence the bot says: STR, MESSAGES, KEYBOARD, I18n
 │   ├── Changelog.js           per-version welcome messages
+│   ├── SelfTest.js             v53: 19 regression samples for the deterministic layers (dry-run)
+│   ├── SecurityChecks.js       v53: the /doctor security audit (secrets, logs, sharing, web app)
+│   ├── PerfMeter.js            v53: measured sheet-read time (daily summary footer, /doctor)
 │   └── appsscript.json        the manifest (Africa/Cairo, V8, explicit oauth scopes)
 ├── deploy.sh                  TESTS → BUMP → COMMIT → PUSH gate script
 ├── docs/                      this documentation set
-├── tests/                     run.js harness + 21 suites (266 tests)
+├── tests/                     run.js harness + 27 suites (301 tests)
 ├── .ci/                       auth.sh, build-payload.py, push.sh, verify.sh
 └── .github/workflows/         deploy.yml: the pipeline (paths-filtered, least-privilege;
                               the Telegram report lives in the Watcher, src/GitHubWatcher.js)
@@ -108,9 +115,9 @@ single responsibility.
 
 | Fact | Value |
 | --- | --- |
-| Source files | 22 JavaScript modules + appsscript.json in src/ (Apps Script V8, flat on GAS) |
+| Source files | 25 JavaScript modules + appsscript.json in src/ (Apps Script V8, flat on GAS) |
 | Storage | Google Sheets, 8 tabs: Transactions, Categories, Budgets, Log, Prompts, Dashboard, RetryQueue, Runway |
-| AI model | gemini-3.8-flash (temperature 0.2, fallbacks: gemini-flash-latest, gemini-3.5-flash) |
+| AI model | gemini-3.8-flash (temperature 0.2, fallbacks: gemini-flash-latest, gemini-3.5-flash; output budget 8192 tokens, 16384 on the truncation retry, cut replies salvaged) |
 | Polling | 1-minute time trigger, 20s long-poll hot session, capped at 50s per run |
 | Retry budget | 12 hours, 60s between attempts, 5 per cycle |
 | Backups | jsonl sync on every change + daily full-file snapshot (30 kept) + weekly deep snapshot (12 kept) |
@@ -140,6 +147,8 @@ single responsibility.
 | v50 | Adaptive plan (`/plan auto`, PlanService): learns from closed cycles, 25% debt payoff with a floor, health metrics, everything tunable from Script Properties |
 | v51 | Cancellation ledger: «امسح» records a void row instead of deleting, money returns in every account; closed category list + personal dictionary learned from corrections (`/hints`); formatted messages; the 4:45 AM incident fixed |
 | v52 | Reports stage: WhatsApp history import (`/history`) with date-header/امبارح resolution and salary top-up into the live cycle, sheet-wide dedup on import, cycle health metrics (burn, projection, DTI), dashboard cycle-health + foreign-currency blocks, weekly deep backups (`weeklyBackup`), docs professionalized |
+| v52.1 | History hotfix (the 4/12 incident): a pasted chat log takes the /history path on its own, WhatsApp metadata parses without a year, a cut AI reply is salvaged instead of becoming «مش متأكد قصدك», /history and raw pastes reserve a retry-queue row, `tidySheets` |
+| v53 | Safety net: `/selftest` (19 regression samples, dry-run, run by the doctor too), security audit in `/doctor` (secrets, logs, Drive sharing, web app), performance meter for the sheet read, restore runbook in the docs |
 
 ## Quick start
 

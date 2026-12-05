@@ -40,7 +40,7 @@ flowchart TB
 
 ## The repository layout
 
-The runtime box above is organized on disk as 20 single-responsibility modules
+The runtime box above is organized on disk as 25 single-responsibility modules
 plus the `appsscript.json` manifest, all under `src/`: **`src/` is exactly what
 lands on Google, nothing more**. CI (`.ci/build-payload.py`) sends each file
 by its bare name (`src/App.js` becomes `App`), so the GAS project stays flat
@@ -49,14 +49,14 @@ declaring its layer and its one responsibility:
 
 | Module | Layer | Responsibility |
 | --- | --- | --- |
-| App.js | Entry | entry points: `pollUpdates`, `doPost`, `setup`, `doctor` |
+| App.js | Entry | entry points: `pollUpdates`, `doPost`, `setup`, `doctor` (wiring + security audit + self-test + perf), `dailySummary`, `weeklyBackup` |
 | Migrations.js | Entry · one-time | old-data migrations, run manually from the editor |
 | AppContext.js | Composition | composition root: lazy singletons, `secrets()` |
 | Router.js | Routing | message gateway + reply-to-edit engine + cancellation (void) replies |
-| Commands.js | Routing | the 30+ commands + status/debug + manual debt entry + /hints |
+| Commands.js | Routing | the 44 commands + status/debug + manual debt entry + /hints + the /import and /history parsers + `looksLikeHistoryPaste` |
 | IntentRouter.js | Intelligence | the local brain: quick parse, zero AI calls |
 | IntelligenceService.js | Intelligence | extraction prompt + CORRECTION MODE for reply edits |
-| GeminiClient.js | Client | Gemini API wrapper with fallback models |
+| GeminiClient.js | Client | Gemini API wrapper: fallback models + the truncation guard (`salvageTruncatedJson`) |
 | TelegramClient.js | Client | Bot API wrapper |
 | FinanceService.js | Domain | reports, runway math, debt book, budget warnings |
 | PlanService.js | Domain | v50 adaptive plan engine: cycle history, 8-step algorithm, health metrics |
@@ -71,6 +71,9 @@ declaring its layer and its one responsibility:
 | Config.js | Config | runtime constants: sheets, categories, intents, kinds |
 | Strings.js | Presentation | STR, MESSAGES, KEYBOARD, BUTTONS, I18n: every sentence |
 | Changelog.js | Presentation | per-version welcome messages |
+| SelfTest.js | Diagnostics | v53: the regression samples (`SELFTEST_SAMPLES`, `runSelfTest`), dry-run |
+| SecurityChecks.js | Diagnostics | v53: the /doctor security audit, pure helpers + guarded collector |
+| PerfMeter.js | Diagnostics | v53: sheet-read timings in Script Properties; digest footer + /doctor line |
 
 The v42 restructure split three files that had grown two jobs each: the old
 `Config.js` became Config (settings) + Strings (everything the bot says) +
@@ -81,7 +84,7 @@ change: the same globals land in the same single GAS scope, just from 20
 focused files instead of 16 mixed ones.
 
 Everything else in the repo never reaches Google: `tests/` (the vm harness
-and its 8 suites), `.ci/` (the five pipeline scripts), `docs/` (this set),
+and its 27 suites), `.ci/` (the five pipeline scripts), `docs/` (this set),
 `deploy.sh` (the local gate), `.github/workflows/deploy.yml` (the pipeline).
 
 ## The three brains
@@ -103,7 +106,23 @@ three paths:
    objects. Fallback models kick in if the primary one is unavailable.
 
 `needsSlowAi()` is the switch: it also decides whether the message gets a
-**write-ahead reservation** before the call (see below).
+**write-ahead reservation** before the call (see below). Since v52.1 a plain-text
+paste that *looks* like a chat log (`looksLikeHistoryPaste`: metadata lines, date
+headers, several dated lines) bypasses the free-text call entirely and takes the
+`/history` engine; `/history` and such pastes are reserved in the retry queue too.
+
+## The truncation guard (v52.1)
+
+Flash models spend part of `maxOutputTokens` on hidden thinking. With the old
+budget of 1500 a long JSON reply was cut mid-object, `safeJson` returned `{}`, and
+the user saw the fallback «مش متأكد قصدك» for a valid message (a hold was lost on
+4/12). `GeminiClient` now: budget 8192 → on `finishReason === MAX_TOKENS` with an
+unusable parse, `salvageTruncatedJson` recovers every whole `{...}` element of
+`transactions` and drops the partial trailing object → nothing whole: the same
+model is retried once at 16384 → still cut: `TruncatedError`, a `HighDemandError`
+subclass, so the fallback models and the retry queue get another chance. A cut
+reply can still lose the *last* movement of a long batch; the reply lists what
+was saved, and re-pasting is safe thanks to the dedup.
 
 ## The history date resolver (v52)
 
@@ -112,9 +131,13 @@ conversation's structure, not on every line. `resolveHistoryDates()` +
 `extractHistoryDate()` (in `Commands.js`) walk the paste once and attach a date
 to every line, following three rules in priority order:
 
-1. **A new WhatsApp message resets the context.** iOS `[11:05 AM, 12/1/2026]
-   SA7:` and Android `11:05 PM - SA7:` metadata is stripped; the message's own
-   send date becomes the context for its lines. That is why «امبارح» in a
+1. **A new WhatsApp message resets the context.** iOS `[12/1, 11:05 AM] SA7:`
+   (year optional since v52.1; `[11:05 AM, 12/1/2026]` also works), Android
+   `12/1/26, 11:05 PM - SA7:` and the time-only `11:05 PM - SA7:` metadata are
+   stripped; the message's own send date becomes the context for its lines. A
+   yearless date uses the current year and rolls back one year when it would land
+   in the future (`isoFromMonthDay`). A bracket without a clock time inside is
+   not metadata. That is why «امبارح» in a
    message sent Dec 1 means Nov 30 even when the log is imported weeks later —
    relative words resolve against the send date, never today.
 2. **A pure date header sets the context.** A line that is nothing but a date
@@ -339,6 +362,13 @@ with live health formulas (Days Left / Allow-Day / Burn-Day / Projected End +
 debt service and DTI, v52), and a Foreign Currencies block estimating EGP via
 the `FX_<CUR>` Script Property (v52).
 
+### Restoring from a copy
+
+Backups are only real once a restore has been walked end to end. The runbook
+(two scenarios: data damaged with the file alive vs. the file gone; what a
+container-bound script does and does not take along; the drill and its log)
+lives in [DEPLOYMENT.md](DEPLOYMENT.md#backup-and-restore-runbook-v53).
+
 ## Polling vs webhook
 
 The primary transport is polling (a 1-minute trigger + 20s long polls), because
@@ -357,10 +387,25 @@ Telegram never queues messages away from the poller.
 | UrlFetchApp quotas | free-tier friendly: one getUpdates call per cycle, batched reads/writes |
 | Cache is best-effort | nothing critical relies on CacheService |
 
+## Diagnostics: doctor, self-test, security, performance (v53)
+
+| Command / module | Checks | Cost |
+| --- | --- | --- |
+| `/doctor` (App.js) | the wiring: config, services, sheet, dedup, queue reservation, triggers, menu, Telegram send; self-heals triggers and menu | one Telegram call |
+| `/selftest` (SelfTest.js) | the logic: 19 regression samples for date resolving, the local brain, salary top-up, paste routing, model rules, truncation salvage, the history prompt | zero tokens, no writes |
+| security audit (SecurityChecks.js) | inside `/doctor`: secrets in Script Properties, no token shape in the Log tab, Drive sharing not public, doPost disabled or protected by `WEBHOOK_SECRET` | a few reads |
+| performance (PerfMeter.js) | `dailySummary` times its read → `PERF_LAST`; footer in the digest above 1.5s, exact number in `/doctor`, alarm at 10s (archive year) | negligible |
+
+The doctor runs the self-test as well, so a red sample blocks the «كله سليم»
+verdict. Rule: every new real-world parsing bug becomes a new sample in
+`SELFTEST_SAMPLES` (push one object with a `name` and a `check()` that throws).
+
 ## Extension points
 
 - New command: `Router.register('name', handler)` + a `COMMAND_MENU` entry;
   `/doctor` self-heals the Telegram menu from that list.
+- New regression sample: push `{ kind, name, check }` into `SELFTEST_SAMPLES`
+  (SelfTest.js); the check throws with the detail when the expectation fails.
 - New category: `DEFAULT_CATEGORIES` + `CATEGORY_AR_EN` + `QUICK_MAP` entries.
 - New report: a method on `FinanceService` reading through the repositories,
   plus strings in `STR` (ar/en).

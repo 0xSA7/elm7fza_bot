@@ -109,14 +109,17 @@ Nothing secret ever goes into the repo. The code reads them all at runtime via
 Run these once from the editor (pick the function, click Run, approve the
 permission prompts):
 
-1. `setup()` · creates the 8 tabs, headers, default categories, dashboard.
+1. `setup()` · creates the 8 tabs, headers, default categories, dashboard, and
+   formats the tabs (`tidySheets`, v52.1: bold frozen headers, column widths,
+   date/number formats). On an **existing** sheet run `tidySheets` on its own.
 2. `installPolling()` · installs the 1-minute polling trigger, the 4am backup
    sync, the 23:30 daily digest, and the Saturday 5am weekly deep backup, then
    sends you a “نظام السحب شغال ✅” message on Telegram.
 
 Now send your bot: `50 مواصلات`. You should get a confirmation plus a runway
-line (once a runway is set). If nothing happens, see the troubleshooting table
-below.
+line (once a runway is set). Then run `/doctor` (wiring + security audit) and
+`/selftest` (19 regression samples, all green) from Telegram. If nothing
+happens, see the troubleshooting table below.
 
 ## Part E · run the tests locally
 
@@ -128,7 +131,7 @@ cd elm7fza_bot
 node tests/run.js
 ```
 
-Expected: `266 passed | 0 failed`. If you changed nothing and something is red,
+Expected: `301 passed | 0 failed`. If you changed nothing and something is red,
 stop and fix before deploying: the deploy pipeline hard-stops on red tests.
 
 ## Part F · GitHub + CI deployment
