@@ -148,7 +148,13 @@ const CONFIG = {
     NO_HIST_OUTINGS_PCT: 8   // خروجات وشخصي 8%
   },
 
-  GEMINI: { TEMPERATURE: 0.2, RETRIES: 1, RETRY_DELAY_MS: 3000, MAX_OUTPUT_TOKENS: 1500,FALLBACK_MODELS: [ 'gemini-flash-latest', 'gemini-3.5-flash' ] },
+  // ⏱ v52.1: output budget raised from 1500. Flash models spend part of maxOutputTokens on
+  //    hidden thinking, so a long JSON reply was cut mid-object, parsed as {} and the user
+  //    got «مش متأكد قصدك» for a valid message (the 12/4 incident: a hold message was lost).
+  //    Flow now: salvage whole transactions from a cut reply → retry once with the wide
+  //    budget → only then fall back to the next model. See GeminiClient.extract.
+  GEMINI: { TEMPERATURE: 0.2, RETRIES: 1, RETRY_DELAY_MS: 3000, MAX_OUTPUT_TOKENS: 8192,
+    MAX_OUTPUT_TOKENS_RETRY: 16384, FALLBACK_MODELS: [ 'gemini-flash-latest', 'gemini-3.5-flash' ] },
   // 📥 v48: الاستيراد الجماعي · أقصى عدد سطور للدفعة الواحدة (نداء AI واحد لكل دفعة)
   IMPORT_MAX_LINES: 40,
   IMPORT_CSV_MAX_ROWS: 500,
