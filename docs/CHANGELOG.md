@@ -13,6 +13,63 @@ The same announcements users receive on Telegram live in `src/Changelog.js`
 
 ---
 
+## v53 · الشبكة الأمانية — 2026-12-05
+
+Batch 1 of the roadmap: before any new feature, lock the current behaviour with
+tests, close the cheap security holes, and turn performance into a number. Three
+commits (53.0 / 53.1 / 53.2), +9 tests.
+
+### 🧪 53.0 · `/selftest`: regression samples for the deterministic brain
+
+- **Why a second command next to `/doctor`:** the doctor checks the *wiring*
+  (sheet, Telegram, triggers, menu, services); the self-test checks the *logic*.
+  The 4/12 incident showed the gap: every doctor check was green while the parser
+  silently failed on real messages.
+- **Design** (`src/SelfTest.js`): 19 samples, each a real message shape with the
+  result it must produce, grouped by layer: date resolving (iOS metadata without
+  a year, «امبارح» from the send date, inline dates that carry to the next line,
+  Android metadata, future yearless dates, decimals never read as dates), the
+  local brain («٥٠ج اكل», «مواصلات ٤٠ج», «قهوة 20ج», «اكل ب ٣٠٠ج»), the salary
+  top-up and its repayment exclusion, paste routing (`looksLikeHistoryPaste` both
+  ways), model rules (closed category list → «غيره» + review flag, 28.66 stays
+  28.66, family names canonicalise), the truncation salvage, and the history
+  prompt (dated lines, `HISTORY MODE`, no metadata leaked).
+- **Dry-run:** no sheet writes, no AI call. Relative samples compute their
+  expected dates from `DateUtils.today(-n)` so the suite never rots.
+- **In the doctor:** `doctor()` runs the samples too, so a red sample blocks the
+  «كله سليم» verdict the owner relies on after a deploy. `IntelligenceService`
+  gained `buildHistoryPrompt(items)` so the prompt can be asserted without a call.
+- **Growing spec rule:** every new real-world parsing bug becomes a new sample.
+
+### 🔐 53.1 · Security audit in `/doctor`
+
+- `src/SecurityChecks.js`: four pure helpers plus a guarded collector.
+  - Secrets: `BOT_TOKEN`, `GEMINI_API_KEY`, `MY_CHAT_ID` must exist in Script Properties.
+  - Logs: no bot-token shape (`<id>:<30-60 chars>`) anywhere in the Log tab; a hit
+    names `clearLog` as the fix.
+  - Sharing: `DriveApp.getFileById(ss.getId()).getSharingAccess()` must not be
+    `ANYONE` / `ANYONE_WITH_LINK`; the level is printed in the check name.
+  - Web app: if `doPost` is deployed (the CI watcher needs it), `WEBHOOK_SECRET`
+    must be set; disabled counts as green. Unavailable services read as unknown,
+    never as a crash.
+- Every failure carries the problem and the fix in one line.
+
+### ⏱ 53.2 · Performance meter
+
+- `src/PerfMeter.js`: `dailySummary` times its sheet read and stores the result in
+  Script Properties (`PERF_LAST`). A footer line appears in the nightly digest only
+  when the read exceeds 1.5s, so the digest stays clean; `/doctor` prints the exact
+  number and fails at 10s with the pointer to the yearly-archive section. Growth is
+  now a measured fact before any archiving work starts.
+
+### After updating
+
+1. `/doctor` on Telegram: expect the four security lines and the perf line.
+2. `/selftest`: 19 green samples (the doctor runs the same set).
+3. Nothing to migrate.
+
+---
+
 ## v52.1 · إصلاح الهستوري — 2026-12-05
 
 Hotfix for the first real use of `/history` on 4/12. The owner pasted his WhatsApp

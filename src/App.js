@@ -73,8 +73,13 @@ function dailySync() {
 
 function dailySummary() {
   const lang = AppContext.lang().get();
+  // ⏱ v53: the read is timed so growth is a number, not a feeling (footer only when slow)
+  const t0 = Date.now();
+  const txCount = AppContext.txRepo().getAll().length;
+  const body = AppContext.finance().today();
+  PerfMeter.record('dailySummary', Date.now() - t0, txCount + ' tx');
   AppContext.telegram().send(AppContext.secrets().chatId,
-    (lang === 'ar' ? '🌙 قبل ما تنام:\n\n' : '🌙 End of day:\n\n') + AppContext.finance().today());
+    (lang === 'ar' ? '🌙 قبل ما تنام:\n\n' : '🌙 End of day:\n\n') + body + PerfMeter.footer(lang));
 }
 
 // 🗓️ v52: الباكاب الأسبوعي العميق · التريجر بيناديها (السبت 5 صباحاً افتراضياً)
@@ -287,6 +292,12 @@ function doctor() {
   //    a failure names the problem and the fix. See SecurityChecks.js.
   securityVerdicts(collectSecurityAudit()).forEach(function (v) {
     check(v.name, function () { if (v.problem) throw new Error(v.problem); });
+  });
+  check('⏱ الأداء: آخر قراءة للملخص اليومي = ' + PerfMeter.line('dailySummary', 'ar'), function () {
+    // v53: measured, not felt. At 10s a read the yearly archive is due (ARCHITECTURE.md).
+    const v = PerfMeter.read('dailySummary');
+    if (v && v.ms >= PERF_ALARM_MS)
+      throw new Error(v.ms + 'ms · وقت الأرشفة السنوية (docs/ARCHITECTURE.md)');
   });
   check('🧪 الانحدار: /selftest مسجل وكل العينات خضرا (dry-run)', function () {
     // v53: the doctor checks the wiring, the self-test checks the logic. Run it here
