@@ -55,6 +55,7 @@ function setup() {
   cats.open();
   if (cats.lastRow() < 2) CONFIG.DEFAULT_CATEGORIES.forEach(c => cats.append([c]));
   AppContext.dashboard().build();
+  tidySheets();   // 🧹 v52.1: headers, widths and number formats from the first day
   Logger.log('Setup complete ✅');
 }
 

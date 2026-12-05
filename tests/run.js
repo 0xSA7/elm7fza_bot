@@ -110,7 +110,11 @@ function mockSheet(name) {
         const r = store.data[row - 1] || [];
         return r[col - 1] !== undefined ? r[col - 1] : '';
       },
-      setFontWeight: () => {}
+      setFontWeight: () => {},
+      // 🧹 v52.1: formatting used by tidySheets (no-ops in the mock)
+      setBackground: () => {},
+      setNumberFormat: () => {},
+      clear: () => {}
     }),
     deleteRow: (row) => { store.data.splice(row - 1, 1); },
     deleteRows: (row, count) => { store.data.splice(row - 1, count); },

@@ -13,6 +13,71 @@ The same announcements users receive on Telegram live in `src/Changelog.js`
 
 ---
 
+## v52.1 · إصلاح الهستوري — 2026-12-05
+
+Hotfix for the first real use of `/history` on 4/12. The owner pasted his WhatsApp
+log as a plain message four times and got «مش متأكد قصدك» every time; one hold
+message (money a relative left with him, plus a gam'eya share) was lost entirely.
+Three independent causes, each with its own fix and tests (+12).
+
+### 📜 A pasted chat log takes the /history path on its own
+
+- **Cause:** `/history` only ran when typed as a command. A plain-text paste went
+  down `handleText` → the free-text AI call, which is not built for a multi-date
+  log. The user did what the feature promised («لزّق زي ما هو») and it failed.
+- **Fix:** `looksLikeHistoryPaste(text)` (Commands.js) detects a chat log from its
+  shape: WhatsApp metadata lines, pure date headers, explicit dates inside lines,
+  and several lines carrying numbers. `handleText` routes a match to the history
+  command (same engine: real dates, sheet-wide dedup, salary top-up). Quick
+  multi-line entries («٥٠ج اكل» + «٣٠ج مواصلات») carry no dates and keep their path.
+- **Retry-queue reservation:** `needsSlowAi` now returns true for `/history` and
+  for a raw paste. `/history` was excluded by mistake (only `/import` was listed),
+  so if the AI call died the whole paste was lost with no retry.
+
+### 🧹 WhatsApp metadata without a year
+
+- **Cause:** the real export looks like `[12/1, 11:05 AM] SA7: ...` (no year). The
+  iOS pattern required four digits, so the metadata stayed inside the line and the
+  `12/4` in it was read as the line's date («امبارح 3/12» became 4/12).
+- **Fix:** metadata parsing in `resolveHistoryDates` accepts an optional year for
+  iOS (`[12/1, 11:05 AM]`, `[12/1/26, 11:05 AM]`, `[11:05 AM, 12/1/2026]`) and for
+  Android (`12/1/26, 9:33 PM - SA7:` and the time-only form). A yearless date uses
+  the current year and rolls back one year when it would be in the future
+  (`isoFromMonthDay`). A bracket without a time inside is not metadata.
+
+### ✂️ The truncation guard (GeminiClient)
+
+- **Cause:** `GEMINI_TRUNCATED` + `AI_EMPTY_RESULT` in the Log at 14:47 on 4/12.
+  Flash models spend part of `maxOutputTokens` on hidden thinking; with the old
+  budget of 1500 the JSON reply was cut mid-object, parsed as `{}`, and the user
+  saw the fallback «مش متأكد قصدك» for a valid message.
+- **Fix:**
+  - `MAX_OUTPUT_TOKENS` 1500 → 8192, `MAX_OUTPUT_TOKENS_RETRY` 16384.
+  - `salvageTruncatedJson(text)` recovers every whole `{...}` element of the
+    `transactions` array from a cut reply and drops the partial trailing object.
+  - Nothing whole → the same model is retried once with the wide budget → still
+    cut → `TruncatedError` (a `HighDemandError`, so the fallback models and the
+    retry queue get another chance). A cut reply never becomes a silent «مش متأكد».
+
+### 🧹 `tidySheets()`
+
+- One-time formatting pass, run from the editor (and by `setup()` for fresh
+  installs): bold frozen headers, column widths, `yyyy-mm-dd` / `#,##0.##` number
+  formats on Transactions, and the empty columns right of the real ones cleared
+  (old formatting and stray rules live there and inflate every read). Idempotent,
+  never touches values.
+
+### After updating
+
+1. Run `tidySheets` once from the editor.
+2. The lost hold message was never saved. Re-send it as plain text (it now takes
+   the history path) or record each part with `/hold <name> <amount> <date>`.
+3. Audit rule for the next day's summary: a «Personal» figure you do not remember
+   is usually an earmark spend (`earmark_out` rows sit beside it in Transactions).
+   Check the rows before calling it a ghost.
+
+---
+
 ## v52 · الهستوري والتقارير — 2026-12-04
 
 Design plan §8 (التقارير) + §6 (التسجيل التاريخي), the final stage of the
@@ -30,7 +95,7 @@ import, weekly deep backups, and a documentation professionalization pass.
   - A new WhatsApp message resets the date context to its send date, because each message usually logs that day's spending.
   - Pure date headers («٣٠/١١», «١/١٢», «الجمعة ٢٧/11», «امبارح 3/12») set the context for every line below them until the next header. Day/month order (Egyptian convention), Arabic-Indic digits, optional year; yearless future dates fall back to the previous year.
   - «امبارح» resolves from the *message's own send date* minus one day, not from today — «امبارح» in a message sent Dec 1 means Nov 30 even if you import it on Dec 20.
-  - An explicit date inside a line («تيتة يوم الجمعة ٢٧/11») dates that line *and* becomes the context for the lines after it.
+  - An explicit date inside a line («عم حسن يوم الجمعة ٢٧/11») dates that line *and* becomes the context for the lines after it.
   - `.` is deliberately not a date separator, so «استلفت 2.5 دولار» never turns into a date.
 - **Salary top-up** (`matchSalaryTopup`): a line like «نزلي باقي مرتبي (اجمعه
   على المرتب القديم ف نفس ال runway) 12750» is recorded locally (zero tokens)

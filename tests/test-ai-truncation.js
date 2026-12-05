@@ -33,7 +33,7 @@ function stubLog() {
 }
 const CUT_TWO_OBJECTS =
   '{"is_transaction":true,"transactions":[{"amount":130,"kind":"expense","category":"Food","date":"2026-11-30",' +
-  '"note":"فطار وغدا"},{"amount":6500,"kind":"repay_out","category":"FarryStore","date":"2026-11-30","not';
+  '"note":"فطار وغدا"},{"amount":6500,"kind":"repay_out","category":"Vendor","date":"2026-11-30","not';
 
 // ── salvageTruncatedJson: the unit ──
 test('salvageTruncatedJson: النص المقطوع في تاني حركة → الأولى كاملة تتنقذ والتانية بتترمي', function () {

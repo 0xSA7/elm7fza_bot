@@ -380,13 +380,13 @@ one-dated-line-per-movement (`/import`'s format). Paste it as-is after
 قبضت
  ١٣٠ج فطار وغدا
 ٦٥٠٠ج ل farry
-عزمت مختار ومهند ٣٨٠ج
+عزمت صاحبين ٣٨٠ج
 مواصلات ٤٠ج
  ١/١٢ 
 مواصلات ٣٥ج
-[11:55 AM, 12/1/2026] SA7: سددت شلبي ٣٠٥٠ ج
-[11:56 AM, 12/1/2026] SA7: تيتة يوم الجمعة ٢٧/11
-ادتني ٣٠٠٠ج لعبد الرحمن 
+[11:55 AM, 12/1/2026] SA7: سددت فلان ٣٠٥٠ ج
+[11:56 AM, 12/1/2026] SA7: عم حسن يوم الجمعة ٢٧/11
+ادتني ٣٠٠٠ج لعبد الله 
 و ١٠٠٠ج جمعية معايا
 [11:57 AM, 12/1/2026] SA7: دفعت قسط الشقة بتاعت عبدالرحمن 1015ج يوم 30/11
 [6:00 PM, 12/1/2026] SA7: ٥٠ج اكل
@@ -420,8 +420,8 @@ How it reads this:
   a date separator, so «استلفت 2.5 دولار» stays money.
 - **Simple lines parse locally** (zero AI tokens): «مواصلات ٤٠ج», «٥٠ج اكل», «١٣٥ج اوبر»
   (→ Transport), «صدقة ٥٠ج» (→ Gifts), «قهوة 20ج». Lines carrying extra context —
-  «١٣٥ج اوبر للشغل», «وطلعت صدقة ٥٠ج ف لجنة الزكاة», «قبضت» alone, «عزمت مختار
-  ومهند ٣٨٠ج», repayments like «سددت شلبي ٣٠٥٠ ج» — go to the AI in ONE call, each
+  «١٣٥ج اوبر للشغل», «وطلعت صدقة ٥٠ج ف لجنة الزكاة», «قبضت» alone, «عزمت صاحبين
+  ٣٨٠ج», repayments like «سددت فلان ٣٠٥٠ ج» — go to the AI in ONE call, each
   line prefixed with its resolved date.
 - **«نزلي باقي مرتبي ... 12750» is a salary top-up, recorded locally:** a
   `Salary` income dated from the context that **adds to the running cycle** —

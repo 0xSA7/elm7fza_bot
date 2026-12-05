@@ -33,7 +33,7 @@ test('looksLikeHistoryPaste: اللزقة الحقيقية بميتا iOS من �
     aAr('قبضت ١٢٧٥٠ج'),
     aAr('١٣٠ج فطار وغدا'),
     aAr('٦٥٠٠ج ل farry'),
-    aIos(A_SEND, aAr('سددت شلبي ٣٠٥٠ ج'))
+    aIos(A_SEND, aAr('سددت فلان ٣٠٥٠ ج'))
   ].join('\n');
   expect(looksLikeHistoryPaste(paste)).toBe(true);
 });
@@ -41,7 +41,7 @@ test('looksLikeHistoryPaste: اللزقة الحقيقية بميتا iOS من �
 test('looksLikeHistoryPaste: لزقة نضيفة بهيدرات تاريخ بس → هستوري', function () {
   const paste = [
     aHdr(A_LOG), aAr('قبضت ١٢٧٥٠ج'), aAr('١٣٠ج فطار وغدا'), '',
-    aHdr(A_SEND), aAr('مواصلات ٣٥ج'), aAr('سددت شلبي ٣٠٥٠ ج')
+    aHdr(A_SEND), aAr('مواصلات ٣٥ج'), aAr('سددت فلان ٣٠٥٠ ج')
   ].join('\n');
   expect(looksLikeHistoryPaste(paste)).toBe(true);
 });
@@ -56,7 +56,7 @@ test('looksLikeHistoryPaste: إدخال سريع متعدد الأسطر وسط�
   expect(looksLikeHistoryPaste(aAr('٥٠ج اكل\n٣٠ج مواصلات'))).toBe(false);
   expect(looksLikeHistoryPaste('امبارح 3/12 صرفت 50')).toBe(false);
   expect(looksLikeHistoryPaste('هو انا صرفت اي\nيوم الجمعة؟')).toBe(false);
-  expect(looksLikeHistoryPaste('سددت شلبي ٣٠٥٠ ج\nدفعت قسط الشقة 1015ج يوم 30/11')).toBe(false);
+  expect(looksLikeHistoryPaste('سددت فلان ٣٠٥٠ ج\nدفعت قسط الشقة 1015ج يوم 30/11')).toBe(false);
   expect(looksLikeHistoryPaste('')).toBe(false);
 });
 
@@ -81,13 +81,13 @@ test('resolveHistoryDates: رسالة جديدة بميتا من غير سنة �
   const items = resolveHistoryDates([
     aIos(A_SEND, aHdr(A_LOG)),               // هيدر جوه الرسالة: بيتقدم على تاريخ الإرسال
     aAr('١٣٠ج فطار'),
-    aIos(A_SEND, aAr('سددت شلبي ٣٠٥٠ ج')),   // رسالة جديدة من غير هيدر → سياقها يوم الإرسال
+    aIos(A_SEND, aAr('سددت فلان ٣٠٥٠ ج')),   // رسالة جديدة من غير هيدر → سياقها يوم الإرسال
     aAr('٥٠ج اكل')
   ]);
   expect(items.length).toBe(3);
   expect(items[0].date).toBe(A_LOG);
   expect(items[1].date).toBe(A_SEND);
-  expect(items[1].line).toBe(aAr('سددت شلبي ٣٠٥٠ ج'));
+  expect(items[1].line).toBe(aAr('سددت فلان ٣٠٥٠ ج'));
   expect(items[2].date).toBe(A_SEND);
 });
 
@@ -160,7 +160,7 @@ test('needsSlowAi: اللزقة وأمر /history بيتحجزوا في الطا
   const d = AppContext.dispatcher();
   const chatId = d.deps.chatId;
   const mk = function (msg) { return { update_id: 990002, message: msg }; };
-  const paste = [aIos(A_SEND, aHdr(A_LOG)), aAr('سددت شلبي ٣٠٥٠ ج'), aAr('٥٠ج اكل')].join('\n');
+  const paste = [aIos(A_SEND, aHdr(A_LOG)), aAr('سددت فلان ٣٠٥٠ ج'), aAr('٥٠ج اكل')].join('\n');
   expect(d.needsSlowAi(mk({ chat: { id: chatId }, message_id: 1, text: paste }))).toBe(true);
   expect(d.needsSlowAi(mk({ chat: { id: chatId }, message_id: 2,
     text: '/history\n' + paste }))).toBe(true);

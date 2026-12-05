@@ -385,3 +385,45 @@ function migrateToV51() {
     'قاموس أوسع محلي + الـ AI ممنوع يخترع تصنيفات',
     { parse_mode: 'HTML' });
 }
+
+// 🧹 v52.1: one-time tidy-up of the tabs. Run from the editor (setup() calls it too).
+//    Header rows bold + frozen, sensible column widths, date/number formats on the
+//    Transactions tab, and everything to the right of the real columns cleared: old
+//    formatting and leftover rules live there and inflate every read. Idempotent,
+//    never touches cell values.
+function tidySheets() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const tx = ss.getSheetByName(CONFIG.SHEETS.TX);
+  if (tx) {
+    const n = CONFIG.TX_HEADERS.length;
+    tx.setFrozenRows(1);
+    const head = tx.getRange(1, 1, 1, n);
+    head.setFontWeight('bold');
+    head.setBackground('#f1f3f4');
+    tx.setColumnWidth(1, 100);   // Date
+    tx.setColumnWidth(2, 95);    // Amount
+    tx.setColumnWidth(5, 120);   // Category
+    tx.setColumnWidth(6, 240);   // Note
+    tx.setColumnWidth(7, 220);   // Original Message
+    tx.setColumnWidth(9, 135);   // Created At
+    const last = tx.getLastRow();
+    if (last >= 2) {
+      tx.getRange(2, 1, last - 1, 1).setNumberFormat('yyyy-mm-dd');
+      tx.getRange(2, 2, last - 1, 1).setNumberFormat('#,##0.##');
+      tx.getRange(2, 9, last - 1, 1).setNumberFormat('yyyy-mm-dd hh:mm');
+    }
+    // Old formatting and stray validation rules right of the real columns
+    if (tx.getMaxColumns() > n)
+      tx.getRange(1, n + 1, tx.getMaxRows(), tx.getMaxColumns() - n).clear();
+  }
+  [CONFIG.SHEETS.LOG, CONFIG.SHEETS.RETRY, CONFIG.SHEETS.RUNWAY, CONFIG.SHEETS.PROMPTS,
+   CONFIG.SHEETS.CATEGORIES, CONFIG.SHEETS.BUDGETS].forEach(function (name) {
+    const sh = ss.getSheetByName(name);
+    if (!sh) return;
+    sh.setFrozenRows(1);
+    const cols = Math.min(sh.getMaxColumns(), 8);
+    if (cols > 0) sh.getRange(1, 1, 1, cols).setFontWeight('bold');
+  });
+  AppContext.logRepo().info('TIDY', 'headers, widths, number formats; empty right columns cleared');
+  Logger.log('tidySheets done ✅');
+}

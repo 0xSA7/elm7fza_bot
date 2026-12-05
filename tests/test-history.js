@@ -58,8 +58,8 @@ test('extractHistoryDate: «امبارح 3/12» هيدر · التاريخ ال�
   expect(r.date).toBe(D_LOG);
 });
 
-test('extractHistoryDate: تاريخ جوه جملة مش هيدر · «تيتة يوم الجمعة ٢٧/11»', function () {
-  const line = 'تيتة يوم الجمعة ' + Number(D_LOG.slice(8, 10)) + '/' + Number(D_LOG.slice(5, 7));
+test('extractHistoryDate: تاريخ جوه جملة مش هيدر · «عم حسن يوم الجمعة ٢٧/11»', function () {
+  const line = 'عم حسن يوم الجمعة ' + Number(D_LOG.slice(8, 10)) + '/' + Number(D_LOG.slice(5, 7));
   const r = extractHistoryDate(line);
   expect(r).not.toBeNull();
   expect(r.headerOnly).toBe(false);
@@ -70,7 +70,7 @@ test('extractHistoryDate: سطور عادية ومبالغ عشرية عمرها
   expect(extractHistoryDate('مواصلات 40')).toBeNull();
   expect(extractHistoryDate('قبضت')).toBeNull();
   expect(extractHistoryDate('استلفت 2.5 دولار')).toBeNull();   // نقطة عشرية مش فاصل تاريخ
-  expect(extractHistoryDate('سددت شلبي 3050 ج')).toBeNull();
+  expect(extractHistoryDate('سددت فلان 3050 ج')).toBeNull();
   expect(extractHistoryDate('')).toBeNull();
 });
 
@@ -128,8 +128,8 @@ test('resolveHistoryDates: «امبارح» بتتحسب من تاريخ إرس�
 
 test('resolveHistoryDates: تاريخ صريح جوه سطر بيحدد السطر واللي بعده', function () {
   const items = resolveHistoryDates([
-    'تيتة يوم الجمعة ' + Number(D_LOG.slice(8, 10)) + '/' + Number(D_LOG.slice(5, 7)),
-    'ادتني ٣٠٠٠ج لعبد الرحمن'
+    'عم حسن يوم الجمعة ' + Number(D_LOG.slice(8, 10)) + '/' + Number(D_LOG.slice(5, 7)),
+    'ادتني ٣٠٠٠ج لابن خالتي'
   ]);
   expect(items.length).toBe(2);
   expect(items[0].date).toBe(D_LOG);
@@ -161,7 +161,7 @@ test('/history: المثال الحقيقي · محلي صفر توكنز + با
     hMeta(D_SEND, hHeader(D_LOG)),           // [11:05 AM, ...] SA7: ٣٠/١١
     'قبضت',                                   // سطر حر → AI (مفيش مبلغ)
     hAr('١٣٠ج فطار وغذا'),                    // سطر حر → AI (حاجتين في سطر)
-    'عزمت مختار ومهند ٣٨٠ج',                 // سطر حر → AI (أسماء)
+    'عزمت صاحبين ٣٨٠ج',                 // سطر حر → AI (أسماء)
     hAr('مواصلات ١٤١ج'),                      // محلي Transport @ D_LOG
     hMeta(D_SEND, hAr('٩٥١ج اكل')),           // محلي Food @ D_SEND
     hMeta(DateUtils.today(), 'امبارح'),       // هيدر نسبي → D_YEST
@@ -194,7 +194,7 @@ test('/history: المثال الحقيقي · محلي صفر توكنز + با
   expect(all.indexOf('HISTORY MODE')).not.toBe(-1);
   expect(all.indexOf('[' + D_LOG + '] ' + hAr('١٣٠ج فطار وغذا'))).not.toBe(-1);
   expect(all.indexOf('[' + D_LOG + '] قبضت')).not.toBe(-1);
-  expect(all.indexOf('[' + D_LOG + '] عزمت مختار ومهند ٣٨٠ج')).not.toBe(-1);
+  expect(all.indexOf('[' + D_LOG + '] عزمت صاحبين ٣٨٠ج')).not.toBe(-1);
 
   // 📜 رد الحفظ فيه رأس الهستوري وسطر باقي المرتب
   const reply = lastReply();
