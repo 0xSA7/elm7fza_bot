@@ -1,18 +1,18 @@
-// ═══════════════ خدمة الخطة التكيفية ═══════════════
-// الطبقة: Domain · خطة الصرف اللي بتتعلم من دوراتك الفعلية (خطة التصميم §7)
-// المحرك بيمشي على خطوات خطة التصميم الثمانية:
-//   سداد ديون → ادخار → أساسيات وصحة من متوسط آخر 3 دورات + احتياطي →
-//   عزومات وخروجات بنسب تاريخية → الفائض احتياطي (وأي زيادة آخر الدورة سداد إضافي) →
-//   تقريب لـ 5% والمجموع 100% → والعجز بيتقلل بالترتيب: السداد للحد الأدنى،
-//   الترفيه صفر، وبعدين تناسب الأساسيات والصحة مع أرضية للأساسيات.
-// كل الأرقام قابلة للتعديل من Script Properties بـ ADAPTIVE_<KEY> من غير تعديل كود.
+// ═══════════════ Adaptive plan service ═══════════════
+// Layer: Domain · the spending plan that learns from your actual cycles (design plan §7)
+// The engine follows the eight steps of the design plan:
+//   debt payoff → savings → basics and health from the average of the last 3 cycles + reserve →
+//   treats and outings at historical ratios → the surplus is reserve (and anything left at the end becomes extra debt payoff) →
+//   rounding to 5% with the total at 100% → and a deficit is trimmed in order: payoff down to its floor,
+//   entertainment to zero, then basics and health scale down with a floor for basics.
+// Every number is editable from Script Properties via ADAPTIVE_<KEY>, no code change needed.
 class PlanService {
   constructor(txRepo, runwayRepo, finance, props) {
     this.tx = txRepo; this.runway = runwayRepo; this.fin = finance;
     this.props = props || null;
   }
 
-  // 🔧 قيمة الإعداد: Script Properties (ADAPTIVE_DEBT_PCT مثلاً) ← CONFIG.ADAPTIVE ← fallback
+  // 🔧 setting resolution: Script Properties (ADAPTIVE_DEBT_PCT etc.) ← CONFIG.ADAPTIVE ← fallback
   opt(key, fallback) {
     try {
       const v = this.props ? this.props.getProperty('ADAPTIVE_' + key) : null;
@@ -22,7 +22,7 @@ class PlanService {
     return isFinite(c[key]) ? c[key] : fallback;
   }
 
-  // 📊 مجموعات الخطة التكيفية · عزومات وهدايا مع بعض (دمج v48) والمواصلات جوه الأساسيات (§4.1)
+  // 📊 the adaptive plan buckets · treats and gifts together (the v48 merge) and transport inside basics (§4.1)
   static buckets() {
     return [
       { key: 'debt',    ar: 'سداد ديون',     en: 'Debt payoff',  cats: [] },
@@ -35,7 +35,7 @@ class PlanService {
     ];
   }
 
-  // 📜 آخر دورات مقفولة (الصرف فيها اكتمل) مع دخل كل دورة وصرفها بالجنيه لكل تصنيف
+  // 📜 the last closed cycles (spending complete) with each cycle's income and EGP spending per category
   cyclesHistory(limit) {
     limit = limit || this.opt('HISTORY_CYCLES', 3);
     const rows = (this.runway.readAll() || [])
@@ -60,7 +60,7 @@ class PlanService {
     });
   }
 
-  // 💳 اللي عليا بالجنيه بس (الخطة بالجنيه) · اللي ليّا والدولار بيتذكروا في الملاحظات
+  // 💳 what I owe in EGP only (the plan is EGP) · what I am owed and USD are mentioned in the notes
   owedEgp() {
     let egp = 0, foreign = 0;
     try {
@@ -76,7 +76,7 @@ class PlanService {
     return { egp: egp, foreign: foreign };
   }
 
-  // 🧮 المحرك · يرجّع null لو مفيش مرتب نتقيس عليه، وإلا الخطة كاملة
+  // 🧮 the engine · returns null when there is no salary to measure against, otherwise the full plan
   buildAdaptivePlan(salaryOverride) {
     const active = this.runway.getActive();
     const hist = this.cyclesHistory();
@@ -92,11 +92,11 @@ class PlanService {
     const debtMin = this.opt('DEBT_MIN_EGP', 500);
     const warnings = [];
 
-    // 1) خدمة الدين: أكبر قيمة بين الحد الأدنى و% من المرتب
+    // 1) debt service: the larger of the floor and a % of the salary
     let D = debts.egp >= 0.5 ? Math.max(debtMin, salary * this.opt('DEBT_PCT', 25) / 100) : 0;
-    // 2) الادخار
+    // 2) savings
     const G = salary * this.opt('SAVINGS_PCT', 5) / 100;
-    // 3-4) الأساسيات والصحة: متوسط الدورات الفعلية + احتياطي (من غير تاريخ: نسب افتراضية)
+    // 3-4) basics and health: the average of actual cycles + reserve (no history: default ratios)
     const avg = {};
     const bk = PlanService.buckets();
     ['basics', 'health', 'treats', 'outings'].forEach(function (k) {
@@ -111,7 +111,7 @@ class PlanService {
     let H = avg.health !== null ? avg.health * (1 + reservePct / 100)
                                 : salary * this.opt('NO_HIST_HEALTH_PCT', 10) / 100;
 
-    // 8) العجز: السداد للحد الأدنى الأول، وبعدين تناسب الأساسيات والصحة مع أرضية
+    // 8) deficit: payoff to its floor first, then basics and health scale down with the floor
     if (D + G + E + H > salary) {
       if (debts.egp >= 0.5 && D > debtMin) { D = debtMin; warnings.push('debtMin'); }
       const need = salary - D - G;
@@ -125,18 +125,18 @@ class PlanService {
       }
     }
 
-    // 5) العزومات والخروجات بنسب تاريخية، ومايتقفلوش الخطة
+    // 5) treats and outings at historical ratios; they never lock the plan
     const R = Math.max(0, salary - D - G - E - H);
     let T = avg.treats !== null ? avg.treats * (1 + reservePct / 100)
                                 : salary * this.opt('NO_HIST_TREATS_PCT', 7) / 100;
     let O = avg.outings !== null ? avg.outings * (1 + reservePct / 100)
                                  : salary * this.opt('NO_HIST_OUTINGS_PCT', 8) / 100;
     if (T + O > R && T + O > 0) { const s = R / (T + O); T *= s; O *= s; }
-    // 6) الفائض كله احتياطي · آخر الدورة اللي ما اتصرفش يتحول سداد إضافي
+    // 6) the whole surplus is reserve · whatever is unspent at the end of the cycle becomes extra debt payoff
     const V = Math.max(0, R - T - O);
 
-    // 7) تقريب النسب لأقرب 5% (أي مجموعة فيهامبلغ ليها 5% على الأقل)
-    //    والاحتياطي بياخد الفرق عشان المجموع يفضل 100 بالظبط
+    // 7) round the ratios to the nearest 5% (any bucket with an amount gets at least 5%)
+    //    and the reserve takes the difference so the total stays exactly 100
     const amounts = { debt: D, savings: G, basics: E, health: H, treats: T, outings: O, reserve: V };
     const rows = bk.map(function (b) {
       const amt = amounts[b.key] || 0;
@@ -146,7 +146,7 @@ class PlanService {
     let delta = 100 - rows.reduce(function (s, r) { return s + r.pct; }, 0);
     const ri = rows.filter(function (r) { return r.key === 'reserve'; })[0];
     ri.pct += delta;
-    if (ri.pct < 0) {                       // الاحتياطي مش كفاية لتغطية التقريب → من أكبر مجموعة
+    if (ri.pct < 0) {                       // the reserve cannot cover the rounding → take from the largest bucket
       const biggest = rows.slice().sort(function (a, b) { return b.pct - a.pct; })[0];
       biggest.pct += ri.pct; ri.pct = 0;
     }
@@ -158,8 +158,8 @@ class PlanService {
              debtTotal: debts.egp, foreignDebts: debts.foreign, monthsToClear: months };
   }
 
-  // 🩺 مؤشرات الصحة (خطة التصميم §7.4): السماح الآمن، توقع نهاية الدورة،
-  //    خدمة الدين، ونسبة الادخار · تغطية المخصصات بتيجي مع تبويب Plan
+  // 🩺 the health metrics (design plan §7.4): safe allowance, projected cycle end,
+  //    debt service and the savings ratio · earmark coverage arrives with the Plan tab
   healthMetrics(plan) {
     const out = { safeDaily: null, projected: null, daysLeft: null,
                   dtiPct: null, savingsPct: null };
@@ -190,8 +190,8 @@ class PlanService {
         if (livingCats.indexOf(t.category) !== -1) livingSpent += t.amount;
       });
       out.safeDaily = Math.max(0, livingBudget - livingSpent) / Math.max(1, st.daysLeft);
-      // لو مشيت بالسماح الآمن بالظبط، العداد يقفل بكام (توقع استرشادي:
-      // الحركات لمرة واحدة اللي حصلت خلاص محسوبة جوه remaining)
+      // if you spend exactly the safe allowance, where the runway lands (an advisory projection:
+      // one-off movements that already happened are already inside remaining)
       out.projected = st.remaining - out.safeDaily * st.daysLeft;
     } catch (e) {}
     return out;

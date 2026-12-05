@@ -1,5 +1,5 @@
-// ═══════════════ خدمات المال ═══════════════
-// الطبقة: Domain · التقارير + حسابات العداد + دفتر الديون + تحذيرات الميزانية
+// ═══════════════ Finance services ═══════════════
+// Layer: Domain · reports + runway math + the debt book + budget warnings
 class FinanceService {
   constructor(txRepo, budgetRepo, langService, runwayRepo) {
     this.tx = txRepo; this.budgets = budgetRepo; this.i18n = langService; this.runway = runwayRepo || null;
@@ -7,20 +7,20 @@ class FinanceService {
   t(key, params) { return I18n.t(key, this.i18n.get(), params); }
 
   save(transactions) {
-    // 💰 v49: الربط الأول · مصروف من مخصص بيسحب من المظروف ويولد صف earmark_out
+    // 💰 v49: linking first · an earmarked expense draws from the envelope and generates an earmark_out row
     const linked = this.linkEarmarks(transactions);
     const rows = linked.rows.concat(linked.extra);
     rows.forEach(t => this.tx.add(t));
-    // 🛫 v47: دخل والعداد مقفول/خلص → عداد شهر جديد يفتح لوحده من تاريخ القبض
+    // 🛫 v47: income while the runway is closed/empty → a new monthly runway opens by itself from the pay date
     const opened = this.runway ? this.runway.maybeOpenFromIncome(
       rows.filter(t => t.kind === 'income' && t.currency === 'EGP')) : null;
     const lang = this.i18n.get();
     const head = rows.length === 1
       ? this.t('savedOne') : this.t('savedMany', { n: rows.length });
-    // ✨ v51: الرأس عريض والمبالغ عريضة (رسايل الحفظ بتيجي HTML من دلوقتي)
+    // ✨ v51: bold head and bold amounts (save replies are HTML from now on)
     let text = '✅ <b>' + head + '</b>:\n' + rows.map(t => t.displayLine(lang)).join('\n');
     if (linked.warning) text += '\n' + linked.warning;
-    // 🗂️ v51: تصنيف «غيره» من الـ AI → تلميح تعديل بدل ما يفضل واقف محدش ياخد باله
+    // 🗂️ v51: an «Other» category from the AI → an edit hint instead of it standing there unnoticed
     const review = rows.filter(t => t.needsReview).length;
     if (review) text += '\n⚠️ ' + this.t('needsReviewNote');
     if (opened) {
@@ -32,10 +32,10 @@ class FinanceService {
       text = banner + '\n\n' + text;
     }
     const warn = this.budgetWarnings(rows);
-    // ⏰ v49: تسجيل متأخر جوه الدورة → تحذير فوري، والعداد بيتحدث من نفسه
+    // ⏰ v49: late logging inside the cycle → an immediate warning, and the counter refreshes itself
     const late = this.lateLogWarning(rows);
     if (late) text += '\n\n' + late;
-    // ℹ️ v49: حركات بتواريخ قبل الدورة → طمأنة إن العداد مش هيتأثر بيها
+    // ℹ️ v49: movements dated before the cycle → reassurance that the counter is unaffected
     const outNote = this.outOfCycleNote(rows);
     if (outNote) text += '\n' + outNote;
     // v53.3: no trailing runway line after a save (owner request). The counter lives in
@@ -44,13 +44,13 @@ class FinanceService {
     return text;
   }
 
-  // 💰 v49: ربط المخصص · الصرف على غرض ليه مظروف بيفك جزء من المحجوز
-  //    (earmark_out) بقدر المبلغ أو رصيد المظروف (اللي أقل)، فالخصم يحصل
-  //    مرة واحدة: مرة كمحجوز ومرة كمصروف، مش الاتنين مع بعض.
-  //    المصدر 'earmark:موبايل' أو اسم الغرض لوحده · لو المظروف مش موجود
-  //    أو رصيده صفر → المصدر بيرجع '' (على العداد) من غير أي مفاجآت.
+  // 💰 v49: earmark linking · spending on a purpose that has an envelope releases part of the reservation
+  //    (earmark_out) by the amount or the envelope balance (whichever is smaller), so the deduction
+  //    happens once: once as reserved and once as spent, never both.
+  //    the source is 'earmark:<purpose>' or the purpose name alone · if the envelope does not exist
+  //    or its balance is zero → the source becomes '' (on the counter) with no surprises.
   linkEarmarks(transactions) {
-    const marks = this.holdsBook().marks;   // {الغرض: {EGP: رصيد}}
+    const marks = this.holdsBook().marks;   // {purpose: {EGP: balance}}
     const extra = [];
     let warning = '';
     (transactions || []).forEach(t => {
@@ -61,7 +61,7 @@ class FinanceService {
       if (!purpose) { t.source = ''; return; }
       const cur = t.currency || 'EGP';
       const bal = (marks[purpose] && marks[purpose][cur]) || 0;
-      if (bal < 0.5) { t.source = ''; return; }   // المظروف فضي → عداد عادي
+      if (bal < 0.5) { t.source = ''; return; }   // envelope empty → normal counter spend
       if (t.amount > bal && !warning)
         warning = this.t('spendOverEnvelope',
           { bal: TextUtils.fmt(bal), diff: TextUtils.fmt(t.amount - bal) });
@@ -72,12 +72,12 @@ class FinanceService {
         rawText: t.rawText, messageId: t.messageId
       }));
       t.source = 'earmark:' + purpose;
-      marks[purpose][cur] = bal - rel;   // الرصيد بيتحدث للي سطر بعده في نفس الدفعة
+      marks[purpose][cur] = bal - rel;   // the balance updates for the next line in the same batch
     });
     return { rows: transactions, extra: extra, warning: warning };
   }
 
-  // 🔎 مطابقة اسم الغرض: مسافات زايدة أو حالة مختلفة مش مشكلة
+  // 🔎 purpose-name matching: extra spaces or different casing are fine
   findEnvelope(marks, name) {
     const want = String(name || '').trim().toLowerCase();
     if (!want) return '';
@@ -87,9 +87,9 @@ class FinanceService {
     return hit || '';
   }
 
-  // ⏰ v49: تحذير التسجيل المتأخر · حركة بتاريخ قديم جوه الدورة معناها إن
-  //    السماح اليومي اللي كنت شايفه طول الفترة دي كان أعلى من الحقيقة.
-  //    العداد بيتحدث تلقائياً (بيتقاس من الشيت)، بس لازم تعرف إن حصل.
+  // ⏰ v49: the late-logging warning · a movement with an old date inside the cycle means the
+  //    daily allowance you were seeing all that time was higher than the truth.
+  //    the counter refreshes automatically (it is measured from the sheet), but you must know it happened.
   lateLogWarning(transactions) {
     const rw = this.runway ? this.runway.getActive() : null;
     const days = CONFIG.LATE_LOG_DAYS || 2;
@@ -103,7 +103,7 @@ class FinanceService {
     return '⏰ ' + this.t('lateLogWarn', { d: diff, date: DateUtils.shortDate(oldest.date) });
   }
 
-  // ℹ️ v49: حركة بتاريخ قبل بداية الدورة → طمأنة إن العداد مش هيتأثر
+  // ℹ️ v49: a movement dated before the cycle start → reassurance that the counter is unaffected
   outOfCycleNote(transactions) {
     const rw = this.runway ? this.runway.getActive() : null;
     if (!rw) return '';
@@ -111,8 +111,8 @@ class FinanceService {
     return old ? 'ℹ️ ' + this.t('outOfCycle', { start: DateUtils.shortDate(rw.start) }) : '';
   }
 
-  // التحذيرات للمصاريف بس، السلف عمرها ما تنقص من الميزانية
-  // 💱 v48: الميزانية بالعملة الأساسية بس · مصاريف الدولار مش بتدخل في حد الجنيه
+  // warnings for expenses only; a loan never eats the budget
+  // 💱 v48: the budget is in the base currency only · USD expenses never enter the EGP limit
   budgetWarnings(transactions) {
     const limits = this.budgets.getAll();
     if (!Object.keys(limits).length) return '';
@@ -134,7 +134,7 @@ class FinanceService {
     });
     return warns.join('\n');
   }
-    // ✈️ العداد: باقي كام من الفلوس اللي لازم تكفيك لحد تاريخ معين
+    // ✈️ the runway: how much is left of the money that must last until a given date
   runwayStatus() {
     // v53.3: the counter is CASH-HONEST. Until now it only saw salary in and expenses out,
     //    so debt repayments (12,050 in the owner's 11-30 cycle) and money lent out never
@@ -151,7 +151,7 @@ class FinanceService {
     let inSince = 0, spentSince = 0, loanFunded = 0, debtNet = 0, holdNet = 0, markNet = 0;
     this.tx.getAll().forEach(t => {
       if (t.date < rw.start || t.date > rw.end) return;
-      if ((t.currency || base) !== base) return;          // العداد بالجنيه · الباقي خانات مستقلة
+      if ((t.currency || base) !== base) return;          // the runway is EGP · other currencies are separate ledgers
       if (t.kind === 'income') inSince += t.amount;
       else if (t.kind === 'expense') {
         // 💰 v49: a purchase paid with borrowed money is outside the counter and the plan
@@ -183,14 +183,14 @@ class FinanceService {
   runwayLine() {
     const st = this.runwayStatus();
     if (!st) return '';
-    // ✈️ سطر هادي: باقي وسماح بس (القبض الكامل في /runway) + تاريخ من غير سنة
-    // ✨ v51: الأرقام عريضة · كل رسايل الرد بتيجي HTML
+    // ✈️ a calm line: left and allowance only (the full receipt is in /runway) + yearless date
+    // ✨ v51: bold numbers · every reply message is HTML
     return this.t('runwayLine', { left: '<b>' + TextUtils.fmt(st.remaining) + '</b>',
                                    daily: '<b>' + TextUtils.fmt(st.allowed) + '</b>',
                                    end: DateUtils.shortDate(st.end), icon: st.icon });
   }
 
-  // ⏳ v48: مفيش عداد شغال = مفيش دورة، والرسالة بترشد لـ /salary مش /runway اليدوي
+  // ⏳ v48: no active runway = no cycle; the message points to /salary, not the manual /runway
   cycleReport() {
     const rw = this.runway ? this.runway.getActive() : null;
     if (!rw) return this.t('cycleNone');
@@ -205,13 +205,13 @@ class FinanceService {
       if (overs.length) out += '\n' + this.t('planOver') + ': ' +
         overs.map(b => b.label + ' +' + TextUtils.fmt(b.spent - b.budget) + 'ج').join(' · ');
     }
-    // 🩺 v52: مؤشرات صحة الدورة (جدول 9 في خطة التصميم) تحت الخطة
+    // 🩺 v52: the cycle health metrics (table 9 of the design plan) under the plan
     out += this.cycleHealth();
     return out;
   }
 
-  // 🩺 v52: صحة الدورة · معدل الحرق مقابل السماح + توقع آخر الدورة + خدمة الدين
-  //    (نفس أرقام /plan auto بس لصيقة بالواقع: من حركة الدورة الفعلية مش من التوقع)
+  // 🩺 v52: cycle health · burn rate vs allowance + projected end + debt service
+  //    (the same numbers as /plan auto but close to reality: from the cycle's actual movements, not projections)
   cycleHealth() {
     const st = this.runwayStatus();
     if (!st) return '';
@@ -220,11 +220,11 @@ class FinanceService {
       burn: '<b>' + TextUtils.fmt(st.burn) + '</b>',
       allow: TextUtils.fmt(st.allowed), icon: st.icon,
       left: '<b>' + TextUtils.fmt(st.remaining) + '</b>' });
-    // التوقع: لو مشيت بنفس معدلك الحالي، فاضل كام آخر الدورة
+    // projection: if you keep your current pace, how much is left at the end of the cycle
     const proj = st.remaining - Math.max(0, st.burn - st.allowed) * st.daysLeft;
     out += '\n' + this.t('cycleProjLine', {
       v: '<b>' + TextUtils.fmt(proj) + '</b>', icon: proj >= 0 ? '🟢' : '🔴' });
-    // 💳 DTI: سداد الديون جوه الدورة ÷ دخل الدورة (المستهدف أقل من 25%)
+    // 💳 DTI: debt repayments inside the cycle ÷ cycle income (target under 25%)
     const rw = this.runway.getActive();
     let repay = 0;
     this.tx.getAll().forEach(t => {
@@ -236,8 +236,8 @@ class FinanceService {
     return out;
   }
 
-  // ↩️ v51: /undo بقى إلغاء مش مسح · آخر مجموعة حية تتلغى بصفوف إلغاء،
-  //    الأصل بيفضل في الشيت والفلوس بترجع في كل الحسابات (نفس محرك «امسح» بالريبلاي)
+  // ↩️ v51: /undo is a cancellation, not a delete · the last live group is cancelled with void rows,
+  //    the original stays in the sheet and the money returns in every account (the same engine as the «امسح» reply)
   undo() {
     const group = this.tx.lastLiveGroup();
     if (!group) return this.t('nothingToUndo');
@@ -249,7 +249,7 @@ class FinanceService {
     return text;   // v53.3: no trailing runway line
   }
 
-  // 💱 v47: رصيد شخص بأكثر من عملة: «2,150 EGP + 28.66 USD» · كل عملة لوحدها ومفيش تحويل
+  // 💱 v47: a person's balance in more than one currency: «2,150 EGP + 28.66 USD» · each currency on its own, no conversion
   curLine(bal) {
     return Object.keys(bal)
       .filter(c => Math.abs(bal[c]) >= 0.5)
@@ -257,7 +257,7 @@ class FinanceService {
       .join(' + ');
   }
 
-  // 💳 دفتر الديون: رصيد لكل شخص، وكل عملة بتتحسب لوحدها
+  // 💳 the debt book: a balance per person, each currency computed on its own
   debtBook() {
     const owed = {}, due = {};
     this.tx.getAll().forEach(t => {
@@ -287,7 +287,7 @@ class FinanceService {
     const dueLines = fmtSide(book.due);
     if (!owedLines && !dueLines) return this.t('noDebts');
 
-    // ⚖️ الفرق بيتحسب لكل عملة لوحدها (من غير خلط جنيه بدولار)
+    // ⚖️ the difference is computed per currency (never mixing EGP with USD)
     const nets = {};
     const collect = (obj, side) => Object.keys(obj).forEach(p => Object.keys(obj[p]).forEach(c => {
       const v = obj[p][c];
@@ -314,7 +314,7 @@ class FinanceService {
     return text;
   }
 
-  // 🤝✋ v47: الأمانات (فلوس الناس معايا) والمخصصات (فلوسي المحجوزة لغرض)
+  // 🤝✋ v47: holds (other people's money with me) and earmarks (my money reserved for a purpose)
   holdsBook() {
     const holds = {}, marks = {};
     this.tx.getAll().forEach(t => {
@@ -346,12 +346,12 @@ class FinanceService {
     return (h ? h + '\n\n' : '') + mk;
   }
 
-  // 💰 v49: المظاريف · لكل مخصص: اتحجز كام · اتصرف منه كام · باقي كام،
-  //    وللأمانات الرصيد بس (بتترجع لصاحبها زي ما هي). اللي خلص بيتعرض
-  //    مشطوب عشان تشوف تاريخ المظروف لا تحتاج تفكركتش.
+  // 💰 v49: envelopes · per earmark: set aside how much · spent how much · how much is left,
+  //    and for holds the balance only (they return to their owner as-is). An emptied one shows
+  //    struck-through so you can see the envelope's history without having to remember it.
   envelopesReport() {
     const book = this.holdsBook();
-    const setBy = {}, spentBy = {};   // اتحجز / اتصرف لكل غرض وكل عملة
+    const setBy = {}, spentBy = {};   // set aside / spent per purpose and per currency
     this.tx.getAll().forEach(t => {
       if (t.kind !== 'earmark' && t.kind !== 'earmark_out') return;
       const cur = t.currency || 'EGP';
@@ -373,7 +373,7 @@ class FinanceService {
         this.t('envDetail', {
           set: this.curLine(setBy[p] || {}),
           spent: this.curLine(spentBy[p] || {}) || '0' });
-      return has ? line : '▪️ ' + line.slice(2);   // المظروف الفاضي أخف
+      return has ? line : '▪️ ' + line.slice(2);   // the empty envelope is lighter
     }).join('\n');
 
     if (!holdsLines && !markLines) return this.t('holdsNone');
@@ -383,7 +383,7 @@ class FinanceService {
     return text;
   }
 
-  // 📋 v47: نسب الخطة من RUNWAY_PLAN property لو محفوظة صح، وإلا افتراض CONFIG
+  // 📋 v47: plan percentages from the RUNWAY_PLAN property when saved correctly, otherwise the CONFIG defaults
   runwayPlan() {
     let pcts = null;
     try {
@@ -398,7 +398,7 @@ class FinanceService {
     return base;
   }
 
-  // 📋 خطة الصرف للعداد الشغال: ميزانية كل مجموعة + المصروف الفعلي عليها
+  // 📋 the spending plan for the active runway: each bucket's budget + actual spending on it
   runwayPlanStatus() {
     const rw = this.runway ? this.runway.getActive() : null;
     if (!rw) return null;
@@ -407,8 +407,8 @@ class FinanceService {
     const spentByCat = {};
     this.tx.getAll().forEach(t => {
       if (t.kind !== 'expense' || t.date < rw.start || t.date > rw.end) return;
-      if (t.currency !== 'EGP') return;          // الخطة بالجنيه
-      if (t.source === 'loan') return;           // 💰 v49: مشتريات السلفة بره خطة المرتب
+      if (t.currency !== 'EGP') return;          // the plan is EGP
+      if (t.source === 'loan') return;           // 💰 v49: loan purchases stay off the salary plan
       spentByCat[t.category] = (spentByCat[t.category] || 0) + t.amount;
     });
     const buckets = this.runwayPlan().map(b => {
@@ -420,14 +420,14 @@ class FinanceService {
     return { income: st.inSince, buckets: buckets };
   }
 
-  // 📋 سطر الخطة المختصر اللي بيظهر مع فتح العداد: «أساسيات 8,250 · صحة 750 · ...»
+  // 📋 the short plan line shown when a runway opens: «basics 8,250 · health 750 · ...»
   planShortLine(buckets) {
     if (!buckets || !buckets.length) return '';
     return buckets.map(b => b.label + ' ' + TextUtils.fmt(b.budget)).join(' · ');
   }
 
-  // 💱 v48: كل تقرير فترة بقى بعملتين: الأساس في الأرقام الرئيسية، والباقي أسطر مستقلة
-  //    مفيش أي تحويل ولا دمج: 100 EGP + 28.66 USD عمرهم ما يبقوا 128.66
+  // 💱 v48: every period report is two-currency: the base in the main figures, the rest on separate lines
+  //    no conversion, no merging: 100 EGP + 28.66 USD never become 128.66
   report(label, matchFn) {
     const rows = this.tx.getAll().filter(t => matchFn(t.date));
     if (!rows.length) return label + '\n' + this.t('noData');
@@ -436,7 +436,7 @@ class FinanceService {
     let loanIn = 0, repayOut = 0, loanOut = 0, repayIn = 0;
     const byCat = {};
     let debtCash = 0, loanFunded = 0;   // v53.4: net must match the cash-honest runway (income - expense alone lied: +21,810 while 9,760 was true). Loans taken stay OUT (v49, like the runway); loan-funded purchases are cash out against them, so both are excluded and the pair can never phantom.
-    const others = {};   // العملات التانية: دخل/صرف/حركة ديون لوحدها
+    const others = {};   // other currencies: income/spend/debt movements on their own
     rows.forEach(t => {
       const cur = t.currency || base;
       if (cur !== base) {
@@ -451,11 +451,11 @@ class FinanceService {
       }
       if (t.kind === 'income') income += t.amount;
       else if (t.kind === 'expense') {
-        if (t.source === 'loan') { loanFunded += t.amount; return; }   // خارج الصافي والصرف
+        if (t.source === 'loan') { loanFunded += t.amount; return; }   // outside the net and the spend
         expense += t.amount;
         byCat[t.category] = (byCat[t.category] || 0) + t.amount;
       }
-      else if (t.kind === 'loan_in')   loanIn += t.amount;    // معروض في قسم الديون بس
+      else if (t.kind === 'loan_in')   loanIn += t.amount;    // shown in the debts section only
       else if (t.kind === 'repay_out') { repayOut += t.amount; debtCash -= t.amount; }
       else if (t.kind === 'loan_out')  { loanOut += t.amount;  debtCash -= t.amount; }
       else if (t.kind === 'repay_in')  { repayIn += t.amount;  debtCash += t.amount; }
@@ -464,7 +464,7 @@ class FinanceService {
     let out = '📊 ' + label + '\n\n' +
       this.t('income') + ': ' + TextUtils.fmt(income) + ' ' + base + '\n' +
       this.t('expense') + ': ' + TextUtils.fmt(expense) + ' ' + base + '\n' +
-      // v53.4: الصافي كاش (نفس معادلة العداد): الدخل − الصرف + صافي الديون (الاستلالف وصرفه بره)
+      // v53.4: the net is cash (the runway's exact formula): income − spend + net debt (loans taken and their spending stay out)
       (income + debtCash - expense >= 0 ? '🟢 ' : '🔴 ') + this.t('net') + ': ' +
       (income + debtCash - expense >= 0 ? '+' : '') + TextUtils.fmt(income + debtCash - expense) + ' ' + base + '\n';
     // v53.3: savings = income minus consumption minus debt service (loans are not savings,
@@ -483,7 +483,7 @@ class FinanceService {
       out += this.t('debtsFull') + '\n';
     }
 
-    // 💵 العملات التانية: سطر مستقل لكل عملة، من غير أي دمج
+    // 💵 other currencies: a separate line per currency, no merging
     Object.keys(others).sort().forEach(cur => {
       const o = others[cur];
       out += '\n' + this.t('otherCurLine', { cur: cur,
@@ -502,7 +502,7 @@ class FinanceService {
     return out;
   }
 
-// 🌙 الرسالة اليومية: عداد + ميزانية بكرة (النصوص كلها في STR)
+// 🌙 the daily message: runway + tomorrow's budget (all texts live in STR)
   today() {
       const t0 = DateUtils.today();
       const WD = ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
@@ -511,7 +511,7 @@ class FinanceService {
 
       let spent = 0, income = 0;
       const byCat = {};
-      const otherSpent = {};   // 💱 v48: صرف العملات التانية النهارده، سطر لوحده
+      const otherSpent = {};   // 💱 v48: today's spending in other currencies, its own line
       this.tx.getAll().forEach(t => {
           if (t.date !== t0) return;
           if (t.kind === 'expense') {
@@ -534,7 +534,7 @@ class FinanceService {
         L.push('💵 ' + c + ': ' + TextUtils.fmt(otherSpent[c])));
       if (income) L.push(this.t('dIncome', { v: TextUtils.fmt(income) }));
 
-      const rw = this.runwayStatus();          // ✈️ نفس حسابات /runway بالظبط
+      const rw = this.runwayStatus();          // ✈️ exactly /runway's math
       if (rw) {
           const e = String(rw.end);
           L.push('');
@@ -543,12 +543,12 @@ class FinanceService {
           L.push(rw.burn <= rw.allowed ? this.t('dOnTrack') : this.t('dOverBurn', { v: TextUtils.fmt(rw.burn) }));
       } else {
           L.push('');
-          // ⏳ v47: القديم خلص ≠ عمره ما اشتغل: الأول بينتظر المرتب، التاني بيعلّم على الأمر
+          // ⏳ v47: an expired runway ≠ never had one: the former waits for the salary, the latter flags the command
           L.push(this.runway && this.runway.hasAny && this.runway.hasAny()
             ? this.t('dRunwayWait')
             : this.t('dNoRunway', { today: t0 }));
       }
-      // 📋 v47: سطر واحد بس لو مجموعة عدّت نصيبها من الخطة
+      // 📋 v47: a single line only when a bucket passed its plan share
       const plan = this.runwayPlanStatus();
       if (plan) {
         const overs = plan.buckets.filter(b => b.over);
@@ -558,7 +558,7 @@ class FinanceService {
       return L.join('\n');
   }
 
-  // أسماء التصنيفات بالعربي: من مفاتيح cat* في STR، مع fallback للاسم الأصلي
+  // category names in Arabic: from the cat* keys in STR, with a fallback to the original name
   catLabel(c) {
       try {
           const s = this.t('cat' + String(c).replace(/[^A-Za-z]/g, ''));
@@ -575,7 +575,7 @@ class FinanceService {
     for (let i = n - 1; i >= 0; i--) {
       const p = DateUtils.month(-i);
       let inc = 0, exp = 0;
-      const others = {};   // 💱 v48: كل عملة غير الأساسية بتظهر لوحدها جنب الشهر
+      const others = {};   // 💱 v48: every non-base currency shows beside the month on its own
       data.forEach(t => {
         if (!t.date.startsWith(p)) return;
         const cur = t.currency || base;
@@ -599,7 +599,7 @@ class FinanceService {
     return '📈 ' + this.t('lastMonths', { n: n }) + ':\n' + lines.join('\n');
   }
 
-  // 🔝 v48: أعلى البنود بالعملة الأساسية، والعملات التانية سطر إجمالي لو ليها صرف الشهر ده
+  // 🔝 v48: top items in the base currency; other currencies get a summary line if this month had spending
   topExpenses() {
     const base = CONFIG.BASE_CURRENCY || 'EGP';
     const rows = this.tx.getAll().filter(t => t.kind === 'expense' &&
@@ -653,7 +653,7 @@ class FinanceService {
       t.note.toLowerCase().indexOf(q) !== -1 ||
       t.rawText.toLowerCase().indexOf(q) !== -1);
     if (!rows.length) return '🔍 ' + this.t('noResults') + ': "' + query + '"';
-    const totals = {};   // 💱 v48: الإجمالي لكل عملة لوحدها
+    const totals = {};   // 💱 v48: the total per currency, separately
     let text = '🔍 <b>' + this.t('searchResults') + ' ("' + TextUtils.esc(query) + '"):</b>\n\n';
     rows.slice(-10).reverse().forEach(t => {
       totals[t.currency] = (totals[t.currency] || 0) + t.amount;
@@ -679,7 +679,7 @@ class FinanceService {
     return 'Date,Amount,Currency,Type,Category,Note\n' + csv.join('\n');
   }
 
-    // سياق موسّع للـ AI: ملخص + آخر المعاملات بالتفاصيل
+    // widened context for the AI: a summary + the latest transactions with details
   compactContextForAi() {
     const all = this.tx.getAll();
     const rows = all.filter(t => t.date.startsWith(DateUtils.month()));
@@ -695,13 +695,13 @@ class FinanceService {
 
     let s = 'This month: real income ' + TextUtils.fmt(inc) + ', expenses ' + TextUtils.fmt(exp);
 
-    // التصنيفات
+    // categories
     const catKeys = Object.keys(byCat).sort((a, b) => byCat[b] - byCat[a]);
     if (catKeys.length) {
       s += '\nBy category: ' + catKeys.map(c => c + ' ' + TextUtils.fmt(byCat[c])).join(', ');
     }
 
-    // 🔥 آخر 15 معاملة بالتفاصيل، ده اللي بيسمح للـ AI يجاوب أسئلة محددة
+    // 🔥 the last 15 transactions with details; this is what lets the AI answer specific questions
     const recent = all
       .filter(t => t.date.startsWith(DateUtils.month()) &&
                    t.kind !== 'loan_in_off' && t.kind !== 'loan_out_off')
@@ -714,7 +714,7 @@ class FinanceService {
       });
     }
 
-    // الديون (كل عملة لوحدها) + الأمانات والمخصصات
+    // debts (each currency on its own) + holds and earmarks
     const book = this.debtBook();
     const owed = Object.keys(book.owed)
       .filter(p => Object.keys(book.owed[p]).some(c => book.owed[p][c] >= 0.5))
@@ -725,7 +725,7 @@ class FinanceService {
     if (owed) s += '\nHe owes: ' + owed;
     if (due) s += '\nOwed to him: ' + due;
 
-    // 🤝✋ v47: عشان الـ AI يعرف الفرق بين «استلفت منه» و«ساب عندي امانة»
+  // 🤝✋ v47: so the AI knows the difference between «I borrowed from him» and «he left money with me»
     const hb = this.holdsBook();
     const hl = Object.keys(hb.holds)
       .filter(p => Object.keys(hb.holds[p]).some(c => hb.holds[p][c] >= 0.5))

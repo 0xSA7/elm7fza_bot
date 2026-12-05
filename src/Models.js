@@ -1,29 +1,29 @@
-// ═══════════════ النماذج ═══════════════
-// الطبقة: Domain · Transaction و ExtractionResult
+// ═══════════════ Models ═══════════════
+// Layer: Domain · Transaction and ExtractionResult
 class Transaction {
   constructor(f) {
     this.date = f.date;
     this.amount = Number(f.amount) || 0;
     this.currency = f.currency || 'EGP';
-    this.kind = CONFIG.KINDS[f.kind] ? f.kind : 'expense';   // أي قيمة غريبة → expense
-    this.person = canonicalPerson(f.person);                 // ✅ f.person مش rawPerson
+    this.kind = CONFIG.KINDS[f.kind] ? f.kind : 'expense';   // any odd value → expense
+    this.person = canonicalPerson(f.person);                 // ✅ f.person, not rawPerson
     this.category = f.category || 'Other';
-    // 🤝✋ v47: الأمانات كمان ليها اسم شخص، والمخصصات الغرض بيعدي زي ما هو
+    // 🤝✋ v47: holds also carry a person name, and earmarks pass the purpose through as-is
     if (this.kind.indexOf('loan') !== -1 || this.kind.indexOf('repay') !== -1 ||
         this.kind.indexOf('hold') !== -1 || this.kind.indexOf('earmark') !== -1) {
-      this.category = canonicalPerson(this.category);        // ✅ أي casing + أي مكان للـ PERSON_MAP
+      this.category = canonicalPerson(this.category);        // ✅ any casing and any position for PERSON_MAP
     }
     this.note = f.note || '';
     this.rawText = f.rawText || '';
     this.messageId = f.messageId || '';
     this.createdAt = f.createdAt || new Date();
-    // 💰 v49: مصدر التمويل · '' = من فلوسك (العداد) · 'loan' = من فلوس سلفة
-    //    'earmark:<الغرض>' = من مخصص · أي قيمة تانية بتتقبل هنا وتتطهر في linkEarmarks
+    // 💰 v49: the funding source · '' = your own money (the counter) · 'loan' = borrowed money
+    //    'earmark:<purpose>' = from an earmark · any other value is accepted here and sanitized in linkEarmarks
     this.source = String(f.source || '').slice(0, 60);
-    // ❌ v51: مرجع الإلغاء · بس صفوف kind='void' بتستخدمه (رقم رسالة المجموعة الملغاة)
+    // ❌ v51: the cancellation reference · only kind='void' rows use it (the cancelled group's message id)
     this.voidRef = String(f.voidRef || '').slice(0, 30);
-    // 🗂️ v51: تصنيف مش معروف من الـ AI → «غيره» + علامة مراجعة (مش بيتخزن في الشيت،
-    //    بيظهر بس في رد الحفظ عشان تعدله بالريبلاي لو غلط)
+    // 🗂️ v51: a category the AI does not know → «Other» + a review flag (never stored in the sheet,
+    //    it only shows in the save reply so you can fix it by reply if it is wrong)
     this.needsReview = false;
   }
 
@@ -31,13 +31,13 @@ class Transaction {
     const tx = new Transaction({
       date: DateUtils.normalizeIso(data.date),
       amount: data.amount, currency: data.currency, kind: data.kind,
-      person: data.person,                     // ✅ جديد: لو جيميناي بعت person منفصل
+      person: data.person,                     // ✅ new: if Gemini sends a separate person field
       category: data.category, note: data.note, source: data.source,
       rawText: rawText, messageId: messageId
     });
-    // 🗂️ v51: البوابة المغلقة (خطة التصميم §5.3) · المصاريف والدخل بس:
-    //    تصنيف مش في القايمة المقفولة → «غيره» + ⚠️ مراجعة، مش اسم مخترع
-    //    (ديون وأمانات ومخصصات مالهاش قايمة: الفئة فيها اسم شخص أو غرض)
+    // 🗂️ v51: the closed gate (design plan §5.3) · expenses and income only:
+    //    a category outside the closed list → «Other» + ⚠️ review, never an invented name
+    //    (debts, holds and earmarks have no list: their category holds a person or a purpose)
     if ((tx.kind === 'expense' || tx.kind === 'income') && !isKnownCategory(tx.category)) {
       tx.category = 'Other';
       tx.needsReview = true;
@@ -52,17 +52,17 @@ class Transaction {
       kind: CONFIG.KINDS[row[3]] ? row[3] : 'expense',
       category: row[4], note: row[5], rawText: row[6],
       messageId: row[7], createdAt: row[8],
-      source: row[9] || '',   // 💰 v49: الصفوف القديمة مالهاش العمود → عداد عادي
-      voidRef: row[10] || ''  // ❌ v51: صفوف الإلغاء بتربط هنا بالمجموعة الأصلية
+      source: row[9] || '',   // 💰 v49: old rows lack the column → normal counter row
+      voidRef: row[10] || ''  // ❌ v51: cancellation rows link here to their original group
     });
-    // ملاحظة: fromRow ما بيعملش فاليديشن عمداً · الصفوف القديمة زي ما هي
+    // note: fromRow deliberately does no validation · old rows stay as they are
   }
 
   get isCashIn()   { return CONFIG.KINDS[this.kind].cash > 0; }
   get isDebtOnMe() { return this.kind === 'loan_in' || this.kind === 'repay_out'; }
 
-  // ✨ v51: السطر بيتنسق HTML (المبلغ عريض) · كل نص من المستخدم بيتعمله esc
-  //    عشان وسوم HTML عمرها ما تكسر الرسالة. الرسايل اللي بتشيل السطر ده بتيجي parse_mode HTML
+    // ✨ v51: the line is HTML-formatted (bold amount) · every user text is escaped
+    //    so HTML tags can never break the message. Messages carrying this line come with parse_mode HTML
   displayLine(lang) {
     const k = CONFIG.KINDS[this.kind];
     let line = k.icon + ' ' + (k.sign ? k.sign + ' ' : '') +
@@ -71,12 +71,12 @@ class Transaction {
     if (this.note) line += ' (' + TextUtils.esc(this.note) + ')';
     if (this.kind !== 'income' && this.kind !== 'expense')
       line += ' · ' + I18n.t(k.strKey, lang);
-    // 💰 v49: شارة مصدر التمويل · الصرف من سلفة بره العداد، ومن المخصص محسوب في المحجوز
+    // 💰 v49: the funding-source badge · loan spending is off the counter, earmark spending counts inside the reserved
     if (this.kind === 'expense' && this.source === 'loan')
       line += ' · ' + I18n.t('srcLoan', lang);
     else if (this.kind === 'expense' && String(this.source).indexOf('earmark') === 0)
       line += ' · ' + I18n.t('srcEarmark', lang);
-    // 🗂️ v51: تصنيف «غيره» من الـ AI عليه علامة مراجعة لحد ما تعدله بالريبلاي
+    // 🗂️ v51: an «Other» category from the AI carries a review flag until you fix it by reply
     if (this.needsReview) line += ' · ⚠️ ' + I18n.t('reviewMark', lang);
     if (this.date !== DateUtils.today()) line += ' 📅 ' + this.date;
     return line;
@@ -94,7 +94,7 @@ class ExtractionResult {
     this.isTransaction = !!parsed.is_transaction;
     this.reply = parsed.reply || '';
     this.runwayUntil = parsed.runway_until || null;   // ✈️ "لحد آخر الشهر الجاي"
-    // 🗑️ v51: طلب مسح بصيغة حرة وصل للـ AI من مسار التصحيح → نفس محرك الإلغاء
+    // 🗑️ v51: a free-text delete request that reached the AI from the correction path → the same cancellation engine
     this.delete = !!parsed.delete;
     this.transactions = (parsed.transactions || [])
       .filter(t => t && Number(t.amount) > 0)

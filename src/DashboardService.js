@@ -1,5 +1,5 @@
-// ═══════════════ الداشبورد ═══════════════
-// الطبقة: Reports · بناء تاب التحليلات والرسومات
+// ═══════════════ Dashboard ═══════════════
+// Layer: Reports · builds the analytics tab and its charts
 class DashboardService {
   constructor(categoryRepo, txRepo, runwayRepo) {
     this.categories = categoryRepo;
@@ -22,8 +22,8 @@ class DashboardService {
     sh.clear();
     sh.getCharts().forEach(c => { try { sh.removeChart(c); } catch (e) {} });
 
-    // ── Block 1: آخر ٦ شهور (دخل حقيقي وصرف حقيقي، بالعملة الأساسية بس) ──
-    //    💱 v48: شرط العملة اتضاف · مصاريف الدولار عمرها ما تتلم مع الجنيه
+    // ── Block 1: the last 6 months (real income and real spend, base currency only) ──
+    //    💱 v48: the currency condition was added · USD expenses never pile onto EGP
     sh.getRange(1, 1).setValue('📈 Monthly Summary (live, ' + base + ')');
     const rows = [['Month', 'Income', 'Expense', 'Net']];
     for (let idx = 0; idx < 6; idx++) {
@@ -45,7 +45,7 @@ class DashboardService {
     sh.getRange(2, 1, rows.length, 4).setValues(rows);
     sh.getRange(2, 1, 1, 4).setFontWeight('bold');
 
-    // ── Block 2: الشهر الحالي حسب التصنيف (بالعملة الأساسية) ──
+    // ── Block 2: the current month by category (base currency) ──
     const cats = this.categories.getAll();
     if (cats.length) {
       sh.getRange(1, 7).setValue('🏷️ This Month by Category (live, ' + base + ')');
@@ -66,9 +66,9 @@ class DashboardService {
     this.addChart(sh, Charts.ChartType.COLUMN,
       sh.getRange(2, 1, 7, 3), 'Monthly Trend', 13, 1);
 
-    // ── Block 3: 💳 دفتر الديون، رصيد لكل شخص لكل عملة (live) ──
-    //    💱 v48: كل عملة أعمدة لوحدها، والديون القديمة (off-book) بتتحسب
-    //    مع الديون العادية · الرقم بقى مطابق لـ /debts بالظبط
+    // ── Block 3: 💳 the debt book, a balance per person per currency (live) ──
+    //    💱 v48: every currency gets its own columns, and off-book debts count
+    //    together with normal ones · the number now matches /debts exactly
     const DEBT_ALL = ['loan_in', 'loan_in_off', 'repay_out',
                       'loan_out', 'loan_out_off', 'repay_in'];
     const people = {};
@@ -80,12 +80,12 @@ class DashboardService {
       }
     });
     const persons = Object.keys(people);
-    let nextRow = 2;   // أول صف فاضي بعد بلوك الديون (لو موجود)
+    let nextRow = 2;   // the first free row after the debt block (if present)
     if (persons.length) {
       const curOrder = [base].concat(
         Object.keys(debtCurs).filter(c => c !== base).sort());
       sh.getRange(1, 11).setValue('💳 Debt Book (all time, live)');
-      // العمود K اسم الشخص، وبعده زوج أعمدة لكل عملة: عليّا / ليا
+      // column K holds the person, then a pair of columns per currency: I owe / owed to me
       const head = ['Person'];
       curOrder.forEach(c => { head.push('I Owe (' + c + ')', 'Owed To Me (' + c + ')'); });
       const dRows = [head];
@@ -107,12 +107,12 @@ class DashboardService {
       });
       sh.getRange(2, 11, dRows.length, head.length).setValues(dRows);
       sh.getRange(2, 11, 1, head.length).setFontWeight('bold');
-      nextRow = 2 + dRows.length + 2;   // صف فاضي بعد آخر صف ديون
+      nextRow = 2 + dRows.length + 2;   // an empty row after the last debt row
     }
 
-    // ── Block 4: ✈️ الدورة الحالية (v48) · الدورة هي وحدة القياس، مش الشهر الميلادي ──
-    //    (تحت بلوك الديبات في نفس العمود، عشان مفيش أي تعارض مع بلوك التصنيفات)
-    //    🩺 v52: + صحة العداد: الأيام الباقية والسماح والحرق والتوقع آخر الدورة (§8.3)
+    // ── Block 4: ✈️ the current cycle (v48) · the cycle is the unit of measure, not the calendar month ──
+    //    (below the debt block in the same column, so it never clashes with the categories block)
+    //    🩺 v52: + runway health: days left, allowance, burn and projected end (§8.3)
     //    💵 v53.3: الكاش الصادق (نفس حسابات البوت بالظبط): الباقي = الدخل + صافي الديون
     //    (سداد/سلف خارجة −، رجعت لي +) − الصرف − المحجوز. السلف الداخلة وصرفها بره العداد (v49)
     const rw = this.runway ? this.runway.getActive() : null;
@@ -146,7 +146,7 @@ class DashboardService {
           '=R' + r + '-MAX(0, U' + r + '-T' + r + ')*S' + r]      // V
       ]);
       sh.getRange(nextRow + 1, 11, 1, 12).setFontWeight('bold');
-      // 💳 خدمة الدين جوه الدورة + DTI (المستهدف أقل من 25%)
+      // 💳 debt service inside the cycle + DTI (target under 25%)
       sh.getRange(nextRow + 4, 11).setValues([
         ['Debt Service (' + base + ')', 'DTI %'],
         ['=' + sumKind('repay_out'), '=IF(M' + r + '>0, K' + (nextRow + 5) + '/M' + r + ', 0)']
@@ -154,8 +154,8 @@ class DashboardService {
       sh.getRange(nextRow + 4, 11, 1, 2).setFontWeight('bold');
     }
 
-    // ── Block 5: 🌍 العملات الأجنبية (v52 · §8.3) · كل عملة لوحدها + قيمة تقديرية بالجنيه ──
-    //    سعر الصرف من Script Properties (FX_USD مثلاً، خطة التصميم §6) · من غيره = من غير تقدير
+    // ── Block 5: 🌍 foreign currencies (v52 · §8.3) · each currency on its own + an estimated EGP value ──
+    //    the FX rate comes from Script Properties (FX_USD for example, design plan §6) · without it, no estimate
     const foreign = {};
     this.tx.getAll().forEach(t => {
       const cur = t.currency || base;
@@ -184,7 +184,7 @@ class DashboardService {
     return sh;
   }
 
-  // 💱 v52: سعر صرف عملة من Script Properties (FX_USD = 48.5 مثلاً) · مفيش → null
+  // 💱 v52: a currency's FX rate from Script Properties (FX_USD = 48.5 for example) · missing → null
   fxRate(cur) {
     try {
       const v = Number(PropertiesService.getScriptProperties().getProperty('FX_' + cur));

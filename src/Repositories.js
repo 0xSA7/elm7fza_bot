@@ -1,5 +1,5 @@
-// ═══════════════ المستودعات ═══════════════
-// الطبقة: Data · طبقة وصول الشيت لكل التابات الثمانية
+// ═══════════════ Repositories ═══════════════
+// Layer: Data · the sheet access layer for all eight tabs
 const TOKEN_SCRUB = /bot\d+:[A-Za-z0-9_-]{20,}/g;
 class SheetRepository {
   constructor(name, headers) { this.name = name; this.headers = headers; }
@@ -23,8 +23,8 @@ class SheetRepository {
 
 class TransactionRepository extends SheetRepository {
   constructor() { super(CONFIG.SHEETS.TX, CONFIG.TX_HEADERS); this._memo = null; }
-  // 👁 v51: القراية الحية · كل التقارير والعدادات والدفاتر شمالها الصفوف الملغاة
-  //    (الأصل لسه في الشيت، بس صف الإلغاء الجنبه بيخرجها من كل الحسابات)
+  // 👁 v51: the live read · every report, counter and ledger excludes cancelled rows
+  //    (the original stays in the sheet; the cancellation row beside it takes it out of every account)
   getAll() {
     if (this._memo) return this._memo;
     const all = this.readAll().map(r => Transaction.fromRow(r));
@@ -35,14 +35,14 @@ class TransactionRepository extends SheetRepository {
     this._memo = all.filter(t => t.kind !== 'void' && !voided[String(t.messageId)]);
     return this._memo;
   }
-  // 📝 v51: القراية الكاملة بالملغي · للباكاب والمراجعة (الأصل + الإلغاء مع بعض)
+  // 📝 v51: the full read including cancelled · for backups and review (originals + cancellations together)
   getAllRaw() {
     return this.readAll().map(r => Transaction.fromRow(r));
   }
   add(tx) { this.append(tx.toRow()); this._memo = null; }
 
-  // 🔁 هل الرسالة دي متسجلة قبل كده؟ (عمود Message ID، نفس الرسالة عمرها ما تتسجل مرتين)
-  //    ❌ v51: صفوف الإلغاء مش بتتحسب · رسالة «امسح» مش معاملة عشان تتكرر
+  // 🔁 is this message already recorded? (the Message ID column; the same message is never recorded twice)
+  //    ❌ v51: cancellation rows do not count · a «امسح» message is not a transaction that could repeat
   existsByMessageId(mid) {
     if (!mid) return false;
     const rows = this.readAll();
@@ -53,8 +53,8 @@ class TransactionRepository extends SheetRepository {
     return false;
   }
 
-  // ♻️ كل صفوف الرسالة دي + أرقام صفوفها في الشيت، عشان التعديل بالريبلاي
-  //    ❌ v51: صفوف الإلغاء مستثناة · ريبلاي على رسالة الإلغاء نفسها = إضافة عادية
+  // ♻️ every row of this message + its sheet row numbers, for the reply-to-edit engine
+  //    ❌ v51: cancellation rows excluded · a reply to the cancellation message itself = a normal addition
   findByMessageId(mid) {
     if (!mid) return [];
     const rows = this.readAll();
@@ -67,7 +67,7 @@ class TransactionRepository extends SheetRepository {
     return out;
   }
 
-  // ❌ v51: هل المجموعة دي ملغاة خلاص؟ (امسح تاني = رسالة طمأنة مش صفوف جديدة)
+  // ❌ v51: is this group already cancelled? (a second «امسح» = a reassurance, not new rows)
   isVoided(mid) {
     if (!mid) return false;
     const rows = this.readAll();
@@ -78,7 +78,7 @@ class TransactionRepository extends SheetRepository {
     return false;
   }
 
-  // ❌ v51: صفوف الإلغاء المرتبطة بمجموعة (للتنضيف مع التعديل: الجديد يحل محل الكل)
+  // ❌ v51: the cancellation rows tied to a group (cleaned up with an edit: the new replaces all)
   findVoidRows(refMid) {
     if (!refMid) return [];
     const rows = this.readAll();
@@ -91,9 +91,9 @@ class TransactionRepository extends SheetRepository {
     return out;
   }
 
-  // ❌ v51: محرك الإلغاء · لكل صف أصلي بيتسجل صف «void» مرآة بيه بنفس البيانات
-  //    وبمرجع المجموعة في Void Ref، فالفلوس بترجع في كل الحسابات (خصم أو إيداع)
-  //    والأصل بيفضل في الشيت · الفعل وإلغاؤه متسجلين للمراجعة
+  // ❌ v51: the cancellation engine · for every original row a mirror «void» row is recorded with the same data
+  //    and the group reference in Void Ref, so the money returns in every account (deduction or deposit)
+  //    and the original stays in the sheet · the act and its cancellation are both recorded for review
   voidGroup(rows, refMid, requestMid) {
     (rows || []).forEach(r => {
       const t = r && r.tx ? r.tx : r;
@@ -105,17 +105,17 @@ class TransactionRepository extends SheetRepository {
     });
   }
 
-  // ↩️ v51: آخر مجموعة حية (لـ /undo) · آخر صف حي وكل صفوف رسالته
+  // ↩️ v51: the last live group (for /undo) · the last live row and every row of its message
   lastLiveGroup() {
     const live = this.getAll();
     if (!live.length) return null;
     const last = live[live.length - 1];
     const mid = String(last.messageId || '');
-    if (!mid) return { mid: null, rows: [{ tx: last }] };   // صف قديم من غير معرف
+    if (!mid) return { mid: null, rows: [{ tx: last }] };   // an old row without an id
     return { mid: mid, rows: this.findByMessageId(mid) };
   }
 
-  // 🗑️ مسح صفوف بعينها، بالعكس من تحت لفوق عشان الأرقام ماتبطلش تزحّف
+  // 🗑️ delete specific rows, bottom-up so the numbers never shift under us
   deleteRows(rows) {
     const sh = this.open();
     rows.slice().sort((a, b) => b.rowIndex - a.rowIndex)
@@ -179,7 +179,7 @@ class PromptRepository extends SheetRepository {
 class RunwayRepository extends SheetRepository {
   constructor() { super(CONFIG.SHEETS.RUNWAY, CONFIG.RUNWAY_HEADERS); }
 
-  // ⏳ v47: العداد اللي يومه عدّى مش عداد شغال، حتى لو الصف لسه مكتوب «active»
+  // ⏳ v47: a runway whose day has passed is not active, even if the row still says «active»
   _rowActive(row) {
     if (String(row[0]) !== 'active') return false;
     const end = DateUtils.normalizeIso(DateUtils.normalizeCell(row[2]));
@@ -200,7 +200,7 @@ class RunwayRepository extends SheetRepository {
     return null;
   }
 
-  // هل فيه صفوف عداد أصلًا؟ (عشان نفرّق «القديم خلص» عن «عمره ما اشتغل»)
+  // are there any runway rows at all? (to tell «the old one expired» from «never used»)
   hasAny() { return this.readAll().length > 0; }
 
   set(start, end, amount) {
@@ -208,15 +208,15 @@ class RunwayRepository extends SheetRepository {
     this.append(['active', start, end, amount, new Date()]);
   }
 
-  // 🛫 v47: عداد شهر جديد من تاريخ القبض لنفس يوم الشهر الجاي
+  // 🛫 v47: a fresh monthly runway from the pay date to the same day next month
   openFromIncome(date, amount) {
     const end = DateUtils.addMonthsIso(date, 1);
     this.set(date, end, amount);
     return { start: date, end: end, amount: amount };
   }
 
-  // 🛫 بيتنادى من FinanceService.save مع كل دخل:
-  //    مفيش عداد شغال → افتح واحد جديد من الدخل ده. عداد شغال → الدخل بيتحسب جواه عادي
+  // 🛫 called from FinanceService.save with every income:
+  //    no active runway → open a new one from this income. An active runway → the income counts inside it
   maybeOpenFromIncome(incomes) {
     if (!incomes || !incomes.length) return null;
     if (this.getActive()) return null;
@@ -226,13 +226,13 @@ class RunwayRepository extends SheetRepository {
     return this.openFromIncome(first, total);
   }
 
-  // 💵 القبض الصح: عمود Amount بيتحسب من شيت المعاملات نفسه، مش رقم جامد.
-  //    بتناديه كل حفظ/تعديل/مسح وأمر /runway والـ doctor، فالشيت صادق دايماً
+  // 💵 the honest receipt: the Amount column is computed from the transactions sheet itself, not a frozen number.
+  //    called on every save/edit/cancel and by /runway and the doctor, so the sheet is always truthful
   refreshAmount(txRepo) {
     try {
       const rows = this.readAll();
       for (let i = rows.length - 1; i >= 0; i--) {
-        if (!this._rowActive(rows[i])) continue;   // ⏳ المنتهي مش بيتحدث
+        if (!this._rowActive(rows[i])) continue;   // ⏳ an expired one is never updated
         const start = DateUtils.normalizeIso(DateUtils.normalizeCell(rows[i][1]));
         const end   = DateUtils.normalizeIso(DateUtils.normalizeCell(rows[i][2]));
         let inSince = 0;
@@ -241,11 +241,11 @@ class RunwayRepository extends SheetRepository {
           if (t.kind === 'income') inSince += t.amount;
         });
         const sh = this.open();
-        sh.getRange(i + 2, 4).setValue(inSince);   // Amount = القبض الفعلي
+        sh.getRange(i + 2, 4).setValue(inSince);   // Amount = actual received cash
         sh.getRange(i + 2, 5).setValue(new Date()); // Updated At
         return inSince;
       }
-      return null;   // مفيش عداد شغال
+      return null;   // no active runway
     } catch (e) { return null; }
   }
 
@@ -258,17 +258,17 @@ class RunwayRepository extends SheetRepository {
   }
 }
 
-// 📝 اللوق الجديد: structured + بيسجل كل حاجة + Rotation بأرشفة في درايف
+// 📝 the new log: structured + records everything + rotation with a Drive archive
 class LogRepository extends SheetRepository {
   constructor() {
     super(CONFIG.SHEETS.LOG, CONFIG.LOG_HEADERS);
-    this.backup = null;              // بتتوصل متأخر (عشان مفيش دايرة تعريف)
+    this.backup = null;              // attached late (no definition cycle)
   }
   attachBackup(backup) { this.backup = backup; }
 
   info(event, details, opts) { this.write('INFO',  event, 'OK',   details, opts); }
   warn(event, details, opts) { this.write('WARN',  event, 'WARN', details, opts); }
-  // نفس توقيع النسخة القديمة، عشان الكلاينتس القديمة تشتغل زي ما هي
+  // the old version's signature, so old clients keep working as-is
   error(eng, userMsg, orig) {
     this.write('ERROR', 'ERROR', 'FAIL', String(eng) + ' | ' + String(userMsg), { raw: orig });
   }
@@ -286,7 +286,7 @@ class LogRepository extends SheetRepository {
     this.trim();
   }
 
-  // ♻️ Rotation: الشيت بيفضل خفيف، والأقدم بيتأرشف في درايف قبل مسحه
+  // ♻️ rotation: the sheet stays light, and the oldest is archived to Drive before deletion
   trim() {
     try {
       const sh = this.open(), last = sh.getLastRow();
