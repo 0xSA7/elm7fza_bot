@@ -45,6 +45,12 @@ const AppContext = {
     return this._cache.plan || (this._cache.plan = new PlanService(
       this.txRepo(), this.runwayRepo(), this.finance(), this.props()));
   },
+  budgetService() {
+    // 🧮 v60: the hybrid budget engine (ZBB + PYF + envelopes + avalanche)
+    //    not budgetRepo(): that one is the per-category Budgets tab
+    return this._cache.hybrid || (this._cache.hybrid = new BudgetService(
+      this.txRepo(), this.runwayRepo(), this.finance(), this.props()));
+  },
   ai()      { return this._cache.int || (this._cache.int = new IntelligenceService(
                 this.gemini(), this.promptRepo(), this.categoryRepo(), this.telegram(),
                 this.finance(), this.lang())); },
@@ -76,6 +82,8 @@ const AppContext = {
       chatId: this.secrets().chatId,
       runway: this.runwayRepo(),
       plan: this.plan(),
+      budget: this.budgetService(),
+      budgets: this.budgetRepo(),
     }));
   },
   polling() {

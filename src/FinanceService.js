@@ -311,6 +311,13 @@ class FinanceService {
     text += this.t('dueTitle') + '\n' + (dueLines || '-') + '\n\n';
     if (netLines.length) text += netLines.join('\n');
     else text += this.t('netBalanced');
+    // ⚔️ v60: the avalanche pointer when any debt cost is set (the full order lives in /budget)
+    let avaRates = {};
+    try {
+      avaRates = TextUtils.safeJson(String(
+        PropertiesService.getScriptProperties().getProperty('DEBT_RATES') || '')) || {};
+    } catch (e) {}
+    if (Object.keys(avaRates).length) text += '\n\n⚔️ ' + this.t('debtsAvaHint');
     return text;
   }
 

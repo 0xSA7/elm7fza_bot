@@ -22,7 +22,7 @@ function registerCommands(registry) {
     .register('month',  (d, m) => send(d, m, d.finance.month()))
     .register('stats',  (d, m) => send(d, m, d.finance.stats()))
     .register('top',    (d, m) => send(d, m, d.finance.topExpenses(), HTML))
-    .register('budget', (d, m) => send(d, m, d.finance.budgetReport()))
+    .register('budget', (d, m, a) => budgetCommand(d, m, a))    // 🧮 v60: the hybrid budget (flag: hybrid_budget)
     .register('runway', (d, m, a) => {
       const parts = String(a || '').trim().split(/\s+/).filter(String);
       const lang = d.lang.get();
@@ -355,6 +355,66 @@ function hintsCommand(d, m, args) {
   }
   text += '\n' + I18n.t('hintsFoot', lang);
   return d.telegram.send(m.chat.id, text, { parse_mode: 'HTML' });
+}
+
+// ═══ 🧮 v60: the hybrid budget · every pound has a job (flag: hybrid_budget) ═══
+// Zero-Based + Pay Yourself First + Envelopes + Debt Avalanche, the owner's 5/12 table.
+//   /budget                        the allocation and the actuals for the cycle (or the month)
+//   /budget 35 5 20 20 10 10       the six ratios in the table's order (zeros allowed, sum 100)
+//   /budget reset                  back to the default table
+//   /budget rate <name> <pct>      a debt's monthly cost % for the avalanche (off clears it)
+function budgetCommand(d, m, args) {
+  const lang = d.lang.get();
+  if (!FeatureFlags.isEnabled('hybrid_budget'))
+    return d.telegram.send(m.chat.id, I18n.t('featureOff', lang), { parse_mode: 'HTML' });
+
+  const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+
+  if (!parts.length) {
+    let text = d.budget.report(lang);
+    // 🗂️ the old per-category caps (the Budgets tab) stay enforced on saves: shown, not replaced
+    const limits = d.budgets.getAll();
+    if (Object.keys(limits).length)
+      text += '\n\n' + I18n.t('hybridCatsNote', lang) + '\n\n' + d.finance.budgetReport();
+    return d.telegram.send(m.chat.id, text, { parse_mode: 'HTML' });
+  }
+
+  if (['reset', 'افتراضي', 'default'].indexOf(parts[0].toLowerCase()) !== -1) {
+    d.budget.resetRatios();
+    return d.telegram.send(m.chat.id, I18n.t('hybridReset', lang), { parse_mode: 'HTML' });
+  }
+
+  // ⚔️ the avalanche input: a debt's monthly cost · the name can be several words
+  if (['rate', 'تكلفة', 'فائدة'].indexOf(parts[0].toLowerCase()) !== -1) {
+    const rest = parts.slice(1);
+    const last = String(rest[rest.length - 1] || '').toLowerCase();
+    const offWords = ['off', 'شيل', 'امسح', 'احذف'];
+    const isNum = /^\d+([.,]\d+)?$/.test(String(rest[rest.length - 1] || ''));
+    if (!rest.length || (!isNum && offWords.indexOf(last) === -1))
+      return d.telegram.send(m.chat.id, I18n.t('hybridRateUsage', lang), { parse_mode: 'HTML' });
+    if (offWords.indexOf(last) !== -1) {
+      const name = rest.slice(0, -1).join(' ').trim();
+      if (!name) return d.telegram.send(m.chat.id, I18n.t('hybridRateUsage', lang), { parse_mode: 'HTML' });
+      d.budget.setRate(name, 0);
+      return d.telegram.send(m.chat.id,
+        I18n.t('hybridRateClear', lang, { name: TextUtils.esc(canonicalPerson(name)) }), { parse_mode: 'HTML' });
+    }
+    const name = rest.slice(0, -1).join(' ').trim();
+    const pct = Number(String(rest[rest.length - 1]).replace(',', '.'));
+    if (!name || !isFinite(pct) || pct <= 0 || pct > 100)
+      return d.telegram.send(m.chat.id, I18n.t('hybridRateUsage', lang), { parse_mode: 'HTML' });
+    d.budget.setRate(name, pct);
+    d.log.info('BUDGET_RATE', canonicalPerson(name) + ' = ' + pct + '%/mo',
+      { updateId: m.message_id, lang: lang });
+    return d.telegram.send(m.chat.id,
+      I18n.t('hybridRateSet', lang, { name: TextUtils.esc(canonicalPerson(name)), v: pct }), { parse_mode: 'HTML' });
+  }
+
+  // ✏️ the six ratios in the table's order
+  if (d.budget.setRatios(parts.map(Number)))
+    return d.telegram.send(m.chat.id,
+      I18n.t('hybridSet', lang, { pcts: parts.map(Number).join(' ') }), { parse_mode: 'HTML' });
+  d.telegram.send(m.chat.id, I18n.t('hybridBad', lang), { parse_mode: 'HTML' });
 }
 
 // 📋 v47: the spending plan · a live view, or changing the percentages: /plan 55 5 10 15 15

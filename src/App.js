@@ -79,9 +79,12 @@ function dailySummary() {
   const body = AppContext.finance().today();
   PerfMeter.record('dailySummary', Date.now() - t0, txCount + ' tx');
   const anomaly = FeatureFlags.isEnabled('anomaly_alert') ? AppContext.finance().anomalyLine() : '';
+  // 🧮 v60: the hybrid budget state, one compact line (flag: hybrid_budget)
+  const hybrid = FeatureFlags.isEnabled('hybrid_budget') ? AppContext.budgetService().digestLine(lang) : '';
   AppContext.telegram().send(AppContext.secrets().chatId,
     (lang === 'ar' ? '🌙 قبل ما تنام:\n\n' : '🌙 End of day:\n\n') + body +
-    (anomaly ? '\n\n' + anomaly : '') + PerfMeter.footer(lang));
+    (anomaly ? '\n\n' + anomaly : '') +
+    (hybrid ? '\n\n' + hybrid : '') + PerfMeter.footer(lang));
 }
 
 // 🗓️ v52: the weekly deep backup · the trigger calls it (Saturday 5am by default)

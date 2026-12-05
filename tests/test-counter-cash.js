@@ -218,11 +218,12 @@ test('v53.4: «الصافي» في التقارير بنفس معادلة الع
   expect(out.indexOf('الدخل (مرتب + إضافي): 25,500')).not.toBe(-1);   // الاستلاف مش دخل
 });
 
-test('v53.4: المنيو 35 أمر · التسعة المشيلين مش موجودين والديون أول واحد', function () {
+test('v53.4: المنيو · التسعة المشيلين مش موجودين والديون أول واحد', function () {
   const names = CONFIG.COMMAND_MENU.map(function (c) { return c.command; });
-  expect(names.length).toBe(38);   // v54: +statement +report +features
+  expect(names.length).toBe(39);   // v54: +statement +report +features · v60: +budget (الhybrid رجع)
   expect(names[0]).toBe('debts');
-  ['week','budget','top','category','import','debug','lang','getprompt','setprompt']
+  expect(names.indexOf('budget')).not.toBe(-1);   // 🧮 v60: back on the menu with the hybrid engine
+  ['week','top','category','import','debug','lang','getprompt','setprompt']
     .forEach(function (c) { expect(names.indexOf(c)).toBe(-1); });
   // الأوامر المشيلية لسه شغالة لو حد كتبها (الهاندلر موجود)
   const map = AppContext.commands().map;

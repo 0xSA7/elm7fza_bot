@@ -1,7 +1,7 @@
 // ═══════════════ Configuration ═══════════════
 // Layer: Config · runtime constants: tabs, categories, the local brain, transaction kinds, polling and retries
 const CONFIG = {
-  VERSION: 59,
+  VERSION: 60,
   BASE_CURRENCY: 'EGP',   // 💱 the base currency of the runway, the plan and the reports · the rest are separate ledgers
   MODEL: 'gemini-3.8-flash',
   SHEETS: {
@@ -132,6 +132,25 @@ const CONFIG = {
     { key: 'outings',   label: 'خروجات',  pct: 15, cats: ['Outings', 'Entertainment'] }
   ],
 
+  // 🧮 v60: the hybrid budget · the owner's system (his 5/12 table): Zero-Based (every pound
+  //    has a job) + Pay Yourself First (the protected 60% is allocated before living) +
+  //    Envelopes (six independent budgets with an 80% line) + Debt Avalanche (costliest first).
+  //    Editable with /budget 35 5 20 20 10 10 in THIS order · stored in the BUDGET_RATIOS property.
+  //    cats are a total partition of the expense categories: needs are survival and obligations,
+  //    luxury is lifestyle; debt reads repay_out, the three savings buckets read net earmarks.
+  HYBRID: {
+    BUCKETS: [
+      { key: 'needs',     label: 'الاحتياجات والالتزامات', en: 'Needs & obligations', pct: 35, live: true,
+        cats: ['Food', 'Groceries', 'Utilities', 'Home', 'Transport', 'Health', 'Education', 'Other'] },
+      { key: 'luxury',    label: 'الرفاهية', en: 'Luxury', pct: 5, live: true,
+        cats: ['Outings', 'Entertainment', 'Clothes', 'Gifts', 'Personal'] },
+      { key: 'debt',      label: 'سداد الديون', en: 'Debt repayment', pct: 20, protect: true },
+      { key: 'emergency', label: 'صندوق الطوارئ', en: 'Emergency fund', pct: 20, protect: true, save: true },
+      { key: 'goals',     label: 'الأهداف قصيرة المدى', en: 'Short-term goals', pct: 10, protect: true, save: true },
+      { key: 'wealth',    label: 'بناء الثروة', en: 'Wealth building', pct: 10, protect: true, save: true }
+    ]
+  },
+
   // 🧮 v50: the adaptive plan · every number here is editable from Script Properties
   //    via ADAPTIVE_<KEY> (ADAPTIVE_DEBT_PCT for example) with zero code changes
   //    (table 14 decisions of the design plan: payoff 25% with a floor, savings 5%)
@@ -166,10 +185,10 @@ const CONFIG = {
 
   // 📋 Telegram menu commands; must stay inside CONFIG so setupMenuCommands and the doctor can see them
   // 📋 v53.4: ordered by real usage (the Log tab, Oct 10 - Dec 5) and trimmed by the
-  //    owner's decision: /week /budget /top /category /import /debug /lang /getprompt
-  //    /setprompt are OFF the menu (9 commands, 35 left). Their handlers stay registered:
-  //    they still work when typed, they just stop competing for attention. /budget comes
-  //    back when envelope caps land (v55). syncMenu() re-registers on any order change.
+  //    owner's decision: /week /top /category /import /debug /lang /getprompt
+  //    /setprompt are OFF the menu (8 commands). Their handlers stay registered:
+  //    they still work when typed, they just stop competing for attention.
+  //    /budget is BACK on the menu with the hybrid engine (v60). syncMenu() re-registers on any change.
   COMMAND_MENU: [
     { command: 'debts',        description: '💳 دفتر الديون' },
     { command: 'undo',         description: 'امسح آخر حركة' },
@@ -180,6 +199,7 @@ const CONFIG = {
     { command: 'lent',         description: 'سلفت فلوس: /lent اسم 200' },
     { command: 'doctor',       description: '🩺 فحص شامل، بيتصلح لوحده' },
     { command: 'cycle',        description: '🔁 تقرير دورة المرتب الحالية' },
+    { command: 'budget',       description: '🧮 الميزانية الهجينة: كل جنيه له وظيفة' },
     { command: 'runway',       description: '✈️ العداد: /runway 2026-10-28 2026-11-30' },
     { command: 'salary',       description: '💼 سجّل المرتب وافتح الدورة: /salary 8400' },
     { command: 'last',         description: 'آخر ٥ حركات' },
@@ -218,6 +238,7 @@ const CONFIG = {
   FEATURES: {
     CORE: ['parsing', 'saving', 'dedup', 'edit_cancel', 'undo', 'polling', 'backups', 'doctor', 'selftest'],
     OPTIONAL: {
+      hybrid_budget: { label: '🧮 الميزانية الهجينة (/budget)', def: true },
       statements:    { label: '📄 كشوف الحساب (/statement)', def: true },
       month_report:  { label: '📊 مرور الشهر (/report)', def: true },
       search_modes:  { label: '🔢 البحث بالمبلغ والتاريخ', def: true },
