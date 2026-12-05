@@ -17,10 +17,12 @@ class DashboardService {
   build() {
     const sh = this.ensureSheet();
     const TX = CONFIG.SHEETS.TX;
+    const LIVE = ',' + TX + '!$L:$L,TRUE';   // 🧹 v54: only live rows count
     const base = CONFIG.BASE_CURRENCY || 'EGP';
 
     sh.clear();
     sh.getCharts().forEach(c => { try { sh.removeChart(c); } catch (e) {} });
+    this.ensureLiveColumn();   // 🧹 v54: live-row formulas on the Transactions sheet before anything reads them
 
     // ── Block 1: the last 6 months (real income and real spend, base currency only) ──
     //    💱 v48: the currency condition was added · USD expenses never pile onto EGP
@@ -35,10 +37,10 @@ class DashboardService {
         DateUtils.month(-i),
         '=SUMIFS(' + TX + '!$B:$B,' + TX + '!$D:$D,"income",' +
           TX + '!$C:$C,"' + base + '",' +
-          TX + '!$A:$A,">=' + start + '",' + TX + '!$A:$A,"<' + end + '")',
+          TX + '!$A:$A,">=' + start + '",' + TX + '!$A:$A,"<' + end + '"' + LIVE + ')',
         '=SUMIFS(' + TX + '!$B:$B,' + TX + '!$D:$D,"expense",' +
           TX + '!$C:$C,"' + base + '",' +
-          TX + '!$A:$A,">=' + start + '",' + TX + '!$A:$A,"<' + end + '")',
+          TX + '!$A:$A,">=' + start + '",' + TX + '!$A:$A,"<' + end + '"' + LIVE + ')',
         '=B' + r + '-C' + r
       ]);
     }
@@ -55,7 +57,7 @@ class DashboardService {
         catRows.push([c,
           '=SUMIFS(' + TX + '!$B:$B,' + TX + '!$E:$E,"' + String(c).replace(/"/g, '""') +
           '",' + TX + '!$D:$D,"expense",' + TX + '!$C:$C,"' + base + '",' +
-          TX + '!$A:$A,">=' + mStart + '")']);
+          TX + '!$A:$A,">=' + mStart + '"' + LIVE + ')']);
       });
       sh.getRange(2, 7, catRows.length, 2).setValues(catRows);
       sh.getRange(2, 7, 1, 2).setFontWeight('bold');
@@ -93,7 +95,7 @@ class DashboardService {
         const safe = String(p).replace(/"/g, '""');
         const row = [p];
         curOrder.forEach(c => {
-          const cond = ',' + TX + '!$C:$C,"' + c + '",' + TX + '!$E:$E,"' + safe + '"';
+          const cond = ',' + TX + '!$C:$C,"' + c + '",' + TX + '!$E:$E,"' + safe + '",' + LIVE;
           row.push(
             '=SUMIFS(' + TX + '!$B:$B,' + TX + '!$D:$D,"loan_in"' + cond + ')' +
             '+SUMIFS(' + TX + '!$B:$B,' + TX + '!$D:$D,"loan_in_off"' + cond + ')' +
@@ -123,7 +125,7 @@ class DashboardService {
       const r = nextRow + 2;   // the numbers row under the header
       const sumKind = function (kind, extra) {
         return 'SUMIFS(' + TX + '!$B:$B,' + TX + '!$D:$D,"' + kind + '",' + TX + '!$C:$C,"' + base + '",' +
-          dateCond + (extra ? ',' + extra : '') + ')';
+          dateCond + (extra ? ',' + extra : '') + LIVE + ')';
       };
       const loanSpentCond = TX + '!$J:$J,"loan"';
       const fSpend = sumKind('expense'), fLoanSpent = sumKind('expense', loanSpentCond);
@@ -169,8 +171,8 @@ class DashboardService {
       curs.forEach(c => {
         const rate = this.fxRate(c);
         const row = [c,
-          '=SUMIFS(' + TX + '!$B:$B,' + TX + '!$D:$D,"income",' + TX + '!$C:$C,"' + c + '")',
-          '=SUMIFS(' + TX + '!$B:$B,' + TX + '!$D:$D,"expense",' + TX + '!$C:$C,"' + c + '")',
+          '=SUMIFS(' + TX + '!$B:$B,' + TX + '!$D:$D,"income",' + TX + '!$C:$C,"' + c + '"' + LIVE + ')',
+          '=SUMIFS(' + TX + '!$B:$B,' + TX + '!$D:$D,"expense",' + TX + '!$C:$C,"' + c + '"' + LIVE + ')',
           '=V' + (fRows.length + 2) + '-W' + (fRows.length + 2),
           rate || '',
           rate ? '=X' + (fRows.length + 2) + '*' + rate : ''];
@@ -182,6 +184,25 @@ class DashboardService {
 
     sh.setFrozenRows(2);
     return sh;
+  }
+
+  // 🧹 v54: the Live column · a formula per Transactions row: TRUE when no void row points at
+  //    its message id (column K). The sheet formulas then count only live rows, exactly like
+  //    the bot's getAll(). Refreshed on every build so newly appended rows are always covered.
+  ensureLiveColumn() {
+    const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEETS.TX);
+    if (!sh) return;
+    if (sh.getMaxColumns() < 12) sh.insertColumnsAfter(11, 12 - sh.getMaxColumns());
+    if (String(sh.getRange(1, 12).getValue()).trim() !== 'Live') {
+      sh.getRange(1, 12).setValue('Live');
+      sh.getRange(1, 12).setFontWeight('bold');
+    }
+    const last = sh.getLastRow();
+    if (last < 2) return;
+    const formulas = [];
+    for (let r = 2; r <= last; r++)
+      formulas.push(['=COUNTIF($K$2:$K$' + last + ',H' + r + ')=0']);
+    sh.getRange(2, 12, last - 1, 1).setValues(formulas);
   }
 
   // 💱 v52: a currency's FX rate from Script Properties (FX_USD = 48.5 for example) · missing → null

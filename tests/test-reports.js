@@ -73,3 +73,69 @@ test('/search: رقم = بحث بالمبلغ، تاريخ = بحث باليوم
   expect(byWord.split('•').length - 1).toBe(1);
   expect(sb.fin.search('99999').indexOf('مفيش')).not.toBe(-1);
 });
+
+// ═══ v54.2: عمود Live · معادلات الداشبورد واعية بالإلغاء ═══
+let __liveSeq = 0;
+test('Live: العمود بيتضاف وبيتكتب معادلة لكل صف، والبناء الجديد بيمدها للصفوف الجديدة', function () {
+  __liveSeq++;
+  const repo = new TransactionRepository();
+  repo.name = 'Live SB ' + __liveSeq;                 // شيت نضيف عشان الأرقام دقيقة
+  repo.open();
+  repo.add(new Transaction({ date: DateUtils.today(), amount: 100, kind: 'expense',
+    category: 'Food', messageId: 620001 }));
+  const sh = repo.open();
+  AppContext.dashboard().ensureLiveColumn();
+  // ensureLiveColumn بيشغل شيت Transactions العام؛ هنا بنفحص المنطق على الشيت الرملي عبر
+  // إعادة بنائه بنفس الطريقة: العمود موجود ومعادلة الصف الأخير صح
+  const txSheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEETS.TX);
+  expect(String(txSheet.getRange(1, 12).getValue())).toBe('Live');
+  const last = txSheet.getLastRow();
+  expect(String(txSheet.getRange(last, 12).getValue()))
+    .toBe('=COUNTIF($K$2:$K$' + last + ',H' + last + ')=0');
+  // الشيت الرملي نفسه: عمود ومفيش قيم بتتلمس
+  expect(String(sh.getRange(1, 1).getValue())).toBe('Date');
+  // 🧹 تنظيف: إلغاء المجموعة
+  AppContext.dispatcher().handleEditReply({ chat: { id: 'test' },
+    message_id: 620001 + 400, reply_to_message: { message_id: 620001 }, text: 'امسح' });
+});
+
+test('Live: كل معادلات الداشبورد فيها شرط العمود L', function () {
+  const tx = AppContext.txRepo().open();
+  AppContext.txRepo().add(new Transaction({ date: DateUtils.today(), amount: 10, kind: 'expense',
+    category: 'Food', messageId: 620010 }));
+  AppContext.dashboard().build();
+  const dash = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEETS.DASHBOARD);
+  let formulas = 0, withLive = 0;
+  dash.getRange(1, 1, 40, 30).getValues().forEach(function (row) {
+    row.forEach(function (v) {
+      const s = String(v);
+      if (s.indexOf('SUMIFS(') !== -1) {
+        formulas++;
+        if (s.indexOf('!$L:$L,TRUE') !== -1) withLive++;
+      }
+    });
+  });
+  expect(formulas).toBeGreaterThanOrEqual(10);
+  expect(withLive).toBe(formulas);                    // كلها، مفيش استثناءات
+  AppContext.dispatcher().handleEditReply({ chat: { id: 'test' },
+    message_id: 620010 + 400, reply_to_message: { message_id: 620010 }, text: 'امسح' });
+});
+
+test('Live: tidySheets بتحافظ على العمود وmigrateToV54 idempotent', function () {
+  const repo = AppContext.txRepo();
+  repo.add(new Transaction({ date: DateUtils.today(), amount: 20, kind: 'expense',
+    category: 'Food', messageId: 620020 }));
+  const sh = repo.open();
+  AppContext.dashboard().ensureLiveColumn();
+  const lastRow = sh.getLastRow();
+  const before = String(sh.getRange(lastRow, 12).getValue());
+  expect(before.indexOf('COUNTIF')).not.toBe(-1);
+  tidySheets();
+  expect(String(sh.getRange(lastRow, 12).getValue())).toBe(before);   // محفوظ
+  expect(String(sh.getRange(1, 12).getValue())).toBe('Live');
+  migrateToV54();
+  migrateToV54();
+  expect(String(sh.getRange(1, 12).getValue())).toBe('Live');
+  AppContext.dispatcher().handleEditReply({ chat: { id: 'test' },
+    message_id: 620020 + 400, reply_to_message: { message_id: 620020 }, text: 'امسح' });
+});

@@ -412,9 +412,11 @@ function tidySheets() {
       tx.getRange(2, 2, last - 1, 1).setNumberFormat('#,##0.##');
       tx.getRange(2, 9, last - 1, 1).setNumberFormat('yyyy-mm-dd hh:mm');
     }
-    // Old formatting and stray validation rules right of the real columns
-    if (tx.getMaxColumns() > n)
-      tx.getRange(1, n + 1, tx.getMaxRows(), tx.getMaxColumns() - n).clear();
+    // Old formatting and stray validation rules right of the real columns.
+    // 🧹 v54: column L holds the Live formulas (void-aware dashboard) and must survive.
+    const liveCol = String(tx.getRange(1, 12).getValue()).trim() === 'Live' ? 13 : n + 1;
+    if (tx.getMaxColumns() >= liveCol)
+      tx.getRange(1, liveCol, tx.getMaxRows(), tx.getMaxColumns() - liveCol + 1).clear();
   }
   [CONFIG.SHEETS.LOG, CONFIG.SHEETS.RETRY, CONFIG.SHEETS.RUNWAY, CONFIG.SHEETS.PROMPTS,
    CONFIG.SHEETS.CATEGORIES, CONFIG.SHEETS.BUDGETS].forEach(function (name) {
@@ -426,6 +428,23 @@ function tidySheets() {
   });
   AppContext.logRepo().info('TIDY', 'headers, widths, number formats; empty right columns cleared');
   Logger.log('tidySheets done ✅');
+}
+
+// 🧹 v54: run once after updating · adds the Live column (L) to Transactions: a formula per
+//    row, TRUE when no void row points at its message id, so every dashboard formula counts
+//    only live rows exactly like the bot's getAll(). The dashboard refreshes the formulas on
+//    every build, so this migration just needs to exist for the first run.
+function migrateToV54() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  try { AppContext.backup().snapshotSpreadsheet(); } catch (e) {}   // 📸 a copy first
+  AppContext.dashboard().build();          // ensures the Live column + rebuilds all formulas
+  AppContext.logRepo().info('MIGRATION', 'v54: Live column + void-aware dashboard formulas');
+  Logger.log('V54 done: Live column added, dashboard rebuilt ✅');
+  AppContext.telegram().send(AppContext.secrets().chatId,
+    '📊 <b>v54 جاهزة</b>\n' +
+    'عمود Live اتضاف: معادلات الداشبورد بتحسب الصفوف الحية بس (زي البوت بالظبط)\n' +
+    'شغّل <b>/dashboard</b> مرة من تليجرام بعد التحديث',
+    { parse_mode: 'HTML' });
 }
 
 // 🔐 v53.1: one-time scrub of bot tokens that already sit in the Log tab. The v53 audit
