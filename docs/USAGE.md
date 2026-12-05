@@ -97,25 +97,42 @@ The feature for «الفلوس دي لازم تكفيني لحد آخر الشه
 /runway                             ← full report
 ```
 
-Report:
+Report (v53.3: every movement that touched the pocket gets its own line, so the
+figure reconciles by eye):
 
 ```
-✈️ العداد · من 11-05 لحد 11-30
+✈️ العداد · من 11-30 لحد 12-30
 
-💵 القبض في الفترة: 5,000ج
-💸 الصرف: 425ج
-💰 الباقي: 4,575ج
-🎯 سماح يومي: 183ج (لسه 25 يوم) 🔴
+💵 القبض في الفترة: 25,500ج
+💸 الصرف: 3,690ج
+💳 الديون في الفترة (سداد − / استلاف +): −12,050ج
+💰 الباقي: 9,760ج
+🎯 سماح يومي: 375ج (لسه 26 يوم) 🔴
 ```
 
-After every save/edit/cancel you get the calm one-liner (amounts bold since
-v51):
+**What the counter counts (v53.3).** It is cash-honest: income, plus debts
+repaid *to* you, minus expenses, minus debt repayments, minus money you lent
+out, minus EGP holds and earmarks. Before v53.3 it only saw salary in and
+expenses out, so after repaying 12,050 in a cycle it still claimed 21,810 left
+and 838/day. Two things stay outside by design (v49): money you borrowed
+(`loan_in`) and purchases paid with it (`source=loan`) — the pair nets to
+nothing and borrowed money is not spendable runway. Other currencies never
+touch the EGP counter. «الصرف» and the burn rate are consumption only; debt
+service shows on its own line.
 
-```
-✈️ باقي 4,575 · سماحك 183 ج/يوم لحد 11-30 🔴
-```
+The saving rate in `/month`, `/cycle` and the other reports is **income −
+spending − debt service**, so paying 12,050 of debts no longer reads as 86%
+savings.
 
-🟢 means today's burn is within allowance, 🔴 means you're over today's pace.
+**No more one-liner.** Save, edit, cancel, `/undo` and `/cycle` replies carry
+no «✈️ باقي…» line anymore (owner request); the figure lives in `/runway`,
+in `/cycle`'s health line and in the nightly digest. `/month` is the calendar
+month: the 30/11 salary half belongs to November there — the salary-cycle lens
+for "how much of this salary is left" is `/cycle` and `/runway`.
+
+The menu order follows real usage (v53.3, from the Log tab): debts, undo,
+month, stats, dashboard first. If the order on Telegram ever drifts, the
+notifier re-registers it silently on the next message.
 Saying «الفلوس دي لحد آخر الشهر» in a sentence also sets it via AI. Dates show
 without the year; the sheet keeps full dates. `/runway cancel` ends it.
 

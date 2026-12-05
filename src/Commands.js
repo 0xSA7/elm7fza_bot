@@ -33,13 +33,21 @@ function registerCommands(registry) {
         if (!st) return send(d, m, I18n.t('runwayNone', lang), HTML);
         let text = I18n.t('runwayReport', lang, {
           start: DateUtils.shortDate(st.start), end: DateUtils.shortDate(st.end),
-          in: TextUtils.fmt(st.inSince), out: TextUtils.fmt(st.spentSince),
-          left: TextUtils.fmt(st.remaining), daily: TextUtils.fmt(st.allowed),
-          n: st.daysLeft, icon: st.icon
+          in: TextUtils.fmt(st.inSince), out: TextUtils.fmt(st.spentSince)
         });
+        // 💳 v53.3: every movement that touched the pocket gets its line before «الباقي»,
+        //    so the owner can reconcile 25,500 - 3,690 - 12,050 = 9,760 by eye
+        if (Math.abs(st.debtNet) >= 0.5)
+          text += '\n' + I18n.t('runwayDebt', lang, {
+            v: (st.debtNet < 0 ? '−' : '+') + TextUtils.fmt(Math.abs(st.debtNet)) });
+        if (st.loanFunded >= 0.5)
+          text += '\n' + I18n.t('runwayLoan', lang, { v: TextUtils.fmt(st.loanFunded) });
         // ✋ v47: المحجوز (أمانات ومخصصات) سطر لوحده
         if (st.reserved >= 0.5)
           text += '\n' + I18n.t('runwayHold', lang, { v: TextUtils.fmt(st.reserved) });
+        text += '\n' + I18n.t('runwayLeft', lang, {
+          left: TextUtils.fmt(st.remaining), daily: TextUtils.fmt(st.allowed),
+          n: st.daysLeft, icon: st.icon });
         // 📋 v47: خطة الصرف كاملة تحت التقرير
         const plan = d.finance.runwayPlanStatus();
         if (plan) {

@@ -1,4 +1,4 @@
-# TESTING · 302 tests against a fake Apps Script
+# TESTING · 310 tests against a fake Apps Script
 
 ## The problem
 
@@ -48,7 +48,7 @@ A tiny in-context framework (`test()`, `expect()` with `toBe/toEqual/toContain/
 toBeTruthy/not`) runs the suites and exits 1 on any failure. That exit code is
 the deploy gate, locally (`deploy.sh` Gate 1) and in CI (workflow stage 2).
 
-## What the 302 tests cover
+## What the 310 tests cover
 
 | Suite | Focus |
 | --- | --- |
@@ -80,6 +80,7 @@ the deploy gate, locally (`deploy.sh` Gate 1) and in CI (workflow stage 2).
 | `test-selftest.js` | v53 `/selftest`: all 19 samples green, a failing sample is reported by name and detail, the command sends the report and is in the menu, the run writes nothing |
 | `test-security.js` | v53 security audit: token shape detection in log rows (scrubbed text is clean, one hit per row), `scrubLogTokens` rewrites old rows in place and is idempotent, missing-secret names, sharing levels (ANYONE → PUBLIC, link → LINK, the rest RESTRICTED, unknown stays unknown), verdicts carry the problem and the fix, the collector survives missing services |
 | `test-perf.js` | v53 performance meter: record/read round-trip, the digest footer stays quiet under 1.5s and speaks above it, `line()` with and without a measurement, `dailySummary` stores the timing |
+| `test-counter-cash.js` | v53.3 the cash-honest counter: the owner's exact 11-30 cycle (25,500 in, 3,690 spent, 12,050 repaid → 9,760 left and an honest 🔴), loans and loan-funded purchases stay outside while lending/collecting move it, USD never touches the EGP counter, EGP holds stay reserved, `/runway` lists the debt line before «الباقي», no «✈️ باقي» on save/edit/cancel/`/cycle`, the saving rate excludes debt service, the Dashboard cycle formulas match the bot, and the menu re-registers when Telegram's order drifts |
 | `test-queue`/others | save guarantees, notification behavior |
 
 ### The guard tests (the ones that keep past mistakes dead)

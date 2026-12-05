@@ -303,14 +303,28 @@ With `Start`, `End`, `Amount` (income actually received in the period, refreshed
 after every save) and today's date:
 
 ```
-spentSince = sum of cash-negative kinds since Start
+inSince    = income since Start (EGP only)
+spentSince = expenses since Start, excluding source=loan purchases   ← consumption only (burn + «الصرف»)
+loanFunded = expenses paid with borrowed money (reported, never counted)
+debtNet    = repay_in − repay_out − loan_out          ← loan_in stays outside (v49)
 reserved   = max(0, hold_in − hold_out) + max(0, earmark − earmark_out)   ← EGP only (v47)
-remaining  = inSince − spentSince − reserved
+remaining  = inSince + debtNet − spentSince − reserved
 daysLeft   = max(End − today, 0)
 allowed    = remaining / max(daysLeft, 1)      ← "سماح يومي"
-burn       = today's spending
+burn       = spentSince / elapsed days         ← pace, not cash
 icon       = 🟢 if burn ≤ allowed else 🔴
 ```
+
+v53.3 made the counter cash-honest. Until then `debtNet` did not exist: debt
+repayments and money lent out never left the counter, so a cycle with 25,500
+in, 3,690 spent and 12,050 repaid reported 21,810 left and 838/day while
+9,760 and 375/day were true. Borrowed money and the purchases paid with it stay
+outside by design (they net to zero whether or not the loan row sits inside
+the cycle). The Dashboard's cycle block uses the same formula (`Left =
+Income + Debt Net − Spent − Reserved`), and the reports' saving rate became
+`income − expenses − repay_out`. The «✈️ باقي» one-liner no longer rides on
+save/edit/cancel replies (owner request); `runwayLine()` still exists for the
+digest-style callers.
 
 Since v47 a runway whose `End` has passed is **not active** anymore
 (`RunwayRepository._rowActive` filters it), so the daily digest says
@@ -331,7 +345,8 @@ overridable via the `RUNWAY_PLAN` Script Property set by `/plan`).
 budget vs spent; `/runway` prints the full table, the digest only warns on
 over-plan buckets.
 
-After every save/edit/delete you get one calm line:
+Until v53.3 every save/edit/delete carried one calm line (now removed from
+replies; `/runway`, `/cycle` and the digest still show the figures):
 
 ```
 ✈️ باقي 4,575 · سماحك 183 ج/يوم لحد 11-30 🔴

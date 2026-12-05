@@ -38,9 +38,8 @@ class FinanceService {
     // ℹ️ v49: حركات بتواريخ قبل الدورة → طمأنة إن العداد مش هيتأثر بيها
     const outNote = this.outOfCycleNote(rows);
     if (outNote) text += '\n' + outNote;
-    // ← الميثود الجاهزة اللي بترجع سطر العداد كامل (أو '' لو مفيش عداد)
-    const rw = this.runwayLine();
-    if (rw) text += '\n\n' + rw;
+    // v53.3: no trailing runway line after a save (owner request). The counter lives in
+    //    /runway, /cycle and the nightly digest; replies stay short.
     if (warn) text += '\n\n' + warn;
     return text;
   }
@@ -137,24 +136,39 @@ class FinanceService {
   }
     // ✈️ العداد: باقي كام من الفلوس اللي لازم تكفيك لحد تاريخ معين
   runwayStatus() {
+    // v53.3: the counter is CASH-HONEST. Until now it only saw salary in and expenses out,
+    //    so debt repayments (12,050 in the owner's 11-30 cycle) and money lent out never
+    //    left the counter, and the allowance said 838/day while 375/day was the truth.
+    //    Money in the pocket = income + collected debts - expenses - debt repayments -
+    //    money lent out - EGP holds/earmarks. Loans stay OUTSIDE the counter by design
+    //    (v49): borrowed money is a liability, and the purchase paid with it
+    //    (source=loan) is reported but never counted, so the pair nets to nothing
+    //    whether or not the loan row sits inside the cycle. spentSince (burn) stays
+    //    consumption-only because it describes pace, not cash.
     const rw = this.runway ? this.runway.getActive() : null;
     if (!rw) return null;
-    let inSince = 0, spentSince = 0, holdNet = 0, markNet = 0;
+    const base = CONFIG.BASE_CURRENCY || 'EGP';
+    let inSince = 0, spentSince = 0, loanFunded = 0, debtNet = 0, holdNet = 0, markNet = 0;
     this.tx.getAll().forEach(t => {
       if (t.date < rw.start || t.date > rw.end) return;
+      if ((t.currency || base) !== base) return;          // العداد بالجنيه · الباقي خانات مستقلة
       if (t.kind === 'income') inSince += t.amount;
-      // 💰 v49: الصرف من فلوس سلفة عمره ما يدخل العداد · الفلوس دي أصلاً
-      //    ماهيتها دخل (مستلافة في دفتر الديون)، فحين تشتري بيها العداد
-      //    مالوش دعوة. الصرف من مخصص بيفضل محسوب: المحجوز بيتفك بقدره.
-      else if (t.kind === 'expense' && t.source !== 'loan') spentSince += t.amount;
-      // 🤝✋ v47: الأمانات والمخصصات بالجنيه بتتخصم من المتبقي (اللي مش بتاعك ماتصرفهوش)
-      else if (t.kind === 'hold_in' && t.currency === 'EGP') holdNet += t.amount;
-      else if (t.kind === 'hold_out' && t.currency === 'EGP') holdNet -= t.amount;
-      else if (t.kind === 'earmark' && t.currency === 'EGP') markNet += t.amount;
-      else if (t.kind === 'earmark_out' && t.currency === 'EGP') markNet -= t.amount;
+      else if (t.kind === 'expense') {
+        // 💰 v49: a purchase paid with borrowed money is outside the counter and the plan
+        if (t.source === 'loan') loanFunded += t.amount;
+        else spentSince += t.amount;
+      }
+      else if (t.kind === 'repay_out') debtNet -= t.amount;   // 💳 debt service leaves the pocket
+      else if (t.kind === 'loan_out') debtNet -= t.amount;    // 💸 money lent to someone
+      else if (t.kind === 'repay_in') debtNet += t.amount;    // 🔵 money came back
+      // loan_in, *_off: outside the counter by design
+      else if (t.kind === 'hold_in') holdNet += t.amount;
+      else if (t.kind === 'hold_out') holdNet -= t.amount;
+      else if (t.kind === 'earmark') markNet += t.amount;
+      else if (t.kind === 'earmark_out') markNet -= t.amount;
     });
     const reserved = Math.max(0, holdNet) + Math.max(0, markNet);
-    const remaining = inSince - spentSince - reserved;
+    const remaining = inSince + debtNet - spentSince - reserved;
     const today = DateUtils.today();
     const daysLeft = Math.max(0, Math.round((new Date(rw.end) - new Date(today)) / 86400000) + 1);
     const elapsed = Math.max(1, Math.round((new Date(today) - new Date(rw.start)) / 86400000) + 1);
@@ -162,7 +176,8 @@ class FinanceService {
     const burn = spentSince / elapsed;
     return { remaining: remaining, daysLeft: daysLeft, allowed: allowed, burn: burn,
              icon: burn <= allowed ? '🟢' : '🔴', end: rw.end, start: rw.start,
-             inSince: inSince, spentSince: spentSince, reserved: reserved };   // 💵 القبض والصرف والمحجوز مرجعين
+             inSince: inSince, spentSince: spentSince, reserved: reserved,
+             debtNet: debtNet, loanFunded: loanFunded };   // every figure the report shows
   }
 
   runwayLine() {
@@ -182,9 +197,7 @@ class FinanceService {
     const label = this.t('cycleTitle', { start: DateUtils.shortDate(rw.start),
                                          end: DateUtils.shortDate(rw.end) });
     let out = this.report(label, d => d >= rw.start && d <= rw.end);
-    // ✈️ صحة العداد الحالية + خطة الصرف تحت التقرير
-    const rwLine = this.runwayLine();
-    if (rwLine) out += '\n\n' + rwLine;
+    // ✈️ خطة الصرف + صحة العداد تحت التقرير (v53.3: the «الباقي» figure rides in the health line)
     const plan = this.runwayPlanStatus();
     if (plan) {
       out += '\n📋 ' + this.planShortLine(plan.buckets);
@@ -205,7 +218,8 @@ class FinanceService {
     let out = '\n\n🩺 <b>' + this.t('cycleHealthTitle') + '</b>';
     out += '\n' + this.t('cycleBurnLine', {
       burn: '<b>' + TextUtils.fmt(st.burn) + '</b>',
-      allow: TextUtils.fmt(st.allowed), icon: st.icon });
+      allow: TextUtils.fmt(st.allowed), icon: st.icon,
+      left: '<b>' + TextUtils.fmt(st.remaining) + '</b>' });
     // التوقع: لو مشيت بنفس معدلك الحالي، فاضل كام آخر الدورة
     const proj = st.remaining - Math.max(0, st.burn - st.allowed) * st.daysLeft;
     out += '\n' + this.t('cycleProjLine', {
@@ -232,9 +246,7 @@ class FinanceService {
     let text = '↩️ <b>' + this.t('undone') + '</b>:\n' +
       group.rows.map(o => (o.tx || o).displayLine(lang)).join('\n') + '\n' +
       this.t('voidNote');
-    const rw = this.runwayLine();
-    if (rw) text += '\n\n' + rw;
-    return text;
+    return text;   // v53.3: no trailing runway line
   }
 
   // 💱 v47: رصيد شخص بأكثر من عملة: «2,150 EGP + 28.66 USD» · كل عملة لوحدها ومفيش تحويل
@@ -452,8 +464,10 @@ class FinanceService {
       this.t('expense') + ': ' + TextUtils.fmt(expense) + ' ' + base + '\n' +
       (income - expense >= 0 ? '🟢 ' : '🔴 ') + this.t('net') + ': ' +
       (income - expense >= 0 ? '+' : '') + TextUtils.fmt(income - expense) + ' ' + base + '\n';
+    // v53.3: savings = income minus consumption minus debt service (loans are not savings,
+    //    and a 86% "saving rate" in a cycle where 12,050 went to debts was a lie)
     if (income > 0) out += '🏦 ' + this.t('savingRate') + ': ' +
-                           Math.round((income - expense) / income * 100) + '%\n';
+                           Math.round((income - expense - repayOut) / income * 100) + '%\n';
 
     if (loanIn + repayOut + loanOut + repayIn > 0) {
       out += '\n💳 ' + this.t('debtsPeriod') + '\n';

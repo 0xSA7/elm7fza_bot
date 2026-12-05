@@ -113,31 +113,43 @@ class DashboardService {
     // ── Block 4: ✈️ الدورة الحالية (v48) · الدورة هي وحدة القياس، مش الشهر الميلادي ──
     //    (تحت بلوك الديبات في نفس العمود، عشان مفيش أي تعارض مع بلوك التصنيفات)
     //    🩺 v52: + صحة العداد: الأيام الباقية والسماح والحرق والتوقع آخر الدورة (§8.3)
+    //    💵 v53.3: الكاش الصادق (نفس حسابات البوت بالظبط): الباقي = الدخل + صافي الديون
+    //    (سداد/سلف خارجة −، رجعت لي +) − الصرف − المحجوز. السلف الداخلة وصرفها بره العداد (v49)
     const rw = this.runway ? this.runway.getActive() : null;
     if (rw) {
       sh.getRange(nextRow, 11).setValue('✈️ Current Cycle (live)');
       const cStart = rw.start, cEnd = rw.end;
-      const dateCond = TX + '!$A:$A,">=' + cStart + '",' + TX + '!$A:$A,"<=' + cEnd + '"';
+      const dateCond = TX + '!$A:$A,">=" + cStart + ",' + TX + '!$A:$A,"<=' + cEnd + '"';
       const r = nextRow + 2;   // صف الأرقام تحت الهيدر
+      const sumKind = function (kind, extra) {
+        return 'SUMIFS(' + TX + '!$B:$B,' + TX + '!$D:$D,"' + kind + '",' + TX + '!$C:$C,"' + base + '",' +
+          dateCond + (extra ? ',' + extra : '') + ')';
+      };
+      const loanSpentCond = TX + '!$J:$J,"loan"';
+      const fSpend = sumKind('expense'), fLoanSpent = sumKind('expense', loanSpentCond);
+      const fDebt = sumKind('repay_in') + '-' + sumKind('repay_out') + '-' + sumKind('loan_out');
+      const fHold = 'MAX(0,' + sumKind('hold_in') + '-' + sumKind('hold_out') + ')';
+      const fMark = 'MAX(0,' + sumKind('earmark') + '-' + sumKind('earmark_out') + ')';
       sh.getRange(nextRow + 1, 11).setValues([
-        ['Start', 'End', 'Income (' + base + ')', 'Spent (' + base + ')', 'Left',
-         'Days Left', 'Allow/Day', 'Burn/Day', 'Projected End'],
+        ['Start', 'End', 'Income (' + base + ')', 'Spent (' + base + ')', 'Debt Net', 'Reserved',
+         'From Loan', 'Left', 'Days Left', 'Allow/Day', 'Burn/Day', 'Projected End'],
         [cStart, cEnd,
-          '=SUMIFS(' + TX + '!$B:$B,' + TX + '!$D:$D,"income",' + TX + '!$C:$C,"' + base + '",' + dateCond + ')',
-          '=SUMIFS(' + TX + '!$B:$B,' + TX + '!$D:$D,"expense",' + TX + '!$C:$C,"' + base + '",' + dateCond + ')',
-          '=M' + r + '-N' + r,
-          '=MAX(1, VALUE($L$' + r + ')-TODAY()+1)',
-          '=O' + r + '/P' + r,
-          '=N' + r + '/MAX(1, TODAY()-VALUE($K$' + r + ')+1)',
-          '=O' + r + '-MAX(0, R' + r + '-Q' + r + ')*P' + r]
+          '=' + sumKind('income'),                 // M
+          '=' + fSpend + '-' + fLoanSpent,          // N: consumption only (matches the bot's «الصرف»)
+          '=' + fDebt,                              // O
+          '=' + fHold + '+' + fMark,                // P
+          '=' + fLoanSpent,                         // Q
+          '=M' + r + '+O' + r + '-N' + r + '-P' + r,             // R: Left (cash-honest; Q is info only)
+          '=MAX(1, VALUE($L$' + r + ')-TODAY()+1)',               // S
+          '=R' + r + '/S' + r,                                    // T
+          '=N' + r + '/MAX(1, TODAY()-VALUE($K$' + r + ')+1)',    // U
+          '=R' + r + '-MAX(0, U' + r + '-T' + r + ')*S' + r]      // V
       ]);
-      sh.getRange(nextRow + 1, 11, 1, 9).setFontWeight('bold');
+      sh.getRange(nextRow + 1, 11, 1, 12).setFontWeight('bold');
       // 💳 خدمة الدين جوه الدورة + DTI (المستهدف أقل من 25%)
-      const repayFormula =
-        '=SUMIFS(' + TX + '!$B:$B,' + TX + '!$D:$D,"repay_out",' + TX + '!$C:$C,"' + base + '",' + dateCond + ')';
       sh.getRange(nextRow + 4, 11).setValues([
         ['Debt Service (' + base + ')', 'DTI %'],
-        [repayFormula, '=IF(M' + r + '>0, K' + (nextRow + 5) + '/M' + r + ', 0)']
+        ['=' + sumKind('repay_out'), '=IF(M' + r + '>0, K' + (nextRow + 5) + '/M' + r + ', 0)']
       ]);
       sh.getRange(nextRow + 4, 11, 1, 2).setFontWeight('bold');
     }

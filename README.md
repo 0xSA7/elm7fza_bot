@@ -5,7 +5,7 @@
 > chat, thinks with Gemini, keeps its books in Google Sheets, and runs for $0/month
 > on Google Apps Script.
 
-**Bot:** @elm7fza_bot · **Stack:** Google Apps Script + Google Sheets + Gemini + Telegram Bot API + GitHub Actions · **Tests:** 302, all green · **Released versions:** 53 · **License:** MIT
+**Bot:** @elm7fza_bot · **Stack:** Google Apps Script + Google Sheets + Gemini + Telegram Bot API + GitHub Actions · **Tests:** 310, all green · **Released versions:** 53.3 · **License:** MIT
 
 **بالمصري، لو مش حابب تقرا الإنجليزي:** ده بوت محاسبة شخصية بتكلمه بالعامية
 المصرية زي ما بتتكلم مع صاحبك: «صرفت ٣٥ مواصلات»، «استلفت ٥٠٠ من أمي»،
@@ -40,7 +40,7 @@ piece works, and how to build your own from zero.
 | History import | Send an old WhatsApp log as-is, with or without `/history` (a paste is recognised on its own, v52.1): metadata `[12/1, 11:05 AM] SA7:` is stripped with or without a year, date headers («٣٠/١١») carry to the lines below, «امبارح» resolves from the message's own send date, and «نزلي باقي مرتبي 12750» tops up the current salary cycle without reopening it. Already-recorded movements are skipped, so re-pasting never double-counts; the paste is reserved in the retry queue before its AI call |
 | Bulk import | `/import`: one dated line per movement (local-first, one AI call for the batch), CSV files, or forwarded old messages (original dates kept) |
 | Correction | Reply to any old message to edit it, or say «امسح» to cancel it: the original stays in the sheet with a void row next to it, and the money returns in every total |
-| Salary cycle | `/salary 8400` opens a cycle from the pay date; the runway is salary-anchored and reopens itself on income; `/cycle` reports on the cycle (not the misleading calendar month) with health metrics: burn vs allowance, projected cycle end, debt service (DTI) |
+| Salary cycle | `/salary 8400` opens a cycle from the pay date; the runway is salary-anchored, reopens itself on income and is cash-honest (debt repayments, lending and collections move it; borrowed money stays outside); `/cycle` reports on the cycle (not the misleading calendar month) with health metrics: burn vs allowance, remaining, projected cycle end, debt service (DTI) |
 | Adaptive plan | `/plan auto`: a plan that learns from your last three closed cycles — basics, health and treats from real averages + reserve, 25% debt payoff with a floor, 5% savings; every number editable from Script Properties |
 | Funding sources | Every expense knows where its money came from: your counter, an earmark envelope (`/spend`), or borrowed money (never touches the salary counter); late logging triggers an immediate honest warning |
 | Debt book | What I owe, what I'm owed, repayments that actually reduce balances, every currency on its own line (EGP + USD never mixed) |
@@ -149,6 +149,7 @@ single responsibility.
 | v52 | Reports stage: WhatsApp history import (`/history`) with date-header/امبارح resolution and salary top-up into the live cycle, sheet-wide dedup on import, cycle health metrics (burn, projection, DTI), dashboard cycle-health + foreign-currency blocks, weekly deep backups (`weeklyBackup`), docs professionalized |
 | v52.1 | History hotfix (the 4/12 incident): a pasted chat log takes the /history path on its own, WhatsApp metadata parses without a year, a cut AI reply is salvaged instead of becoming «مش متأكد قصدك», /history and raw pastes reserve a retry-queue row, `tidySheets` |
 | v53 | Safety net: `/selftest` (19 regression samples, dry-run, run by the doctor too), security audit in `/doctor` (secrets, logs, Drive sharing, web app), performance meter for the sheet read, restore runbook in the docs |
+| v53.3 | Cash-honest counter: debt repayments, lending and collections now move the runway (the owner's 5/12 arithmetic was right: 9,760 left, not 21,810); `/runway` lists debt movements; saving rate = income − spending − debt service; no «✈️ باقي» line on replies; menu ordered by real usage and self-reordering |
 
 ## Quick start
 

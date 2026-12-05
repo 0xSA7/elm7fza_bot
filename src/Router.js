@@ -258,8 +258,7 @@ class UpdateDispatcher {
     // 💰 v49.1: تحذير نقص المظروف باين في رد التعديل كمان (زي التسجيل الجديد)
     if (linked.warning) text += '\n' + linked.warning;
     if (learned) text += '\n' + learned;
-    const rw = this.deps.finance.runwayLine();
-    if (rw) text += '\n\n' + rw;
+    // v53.3: no trailing runway line after an edit (owner request)
     this.deps.telegram.send(msg.chat.id, text, { parse_mode: 'HTML' });
     this.deps.log.info('TX_EDIT',
       linked.rows.concat(linked.extra).map(t => t.category + '=' + t.amount).join(', '),
@@ -287,8 +286,7 @@ class UpdateDispatcher {
     let text = I18n.t('voidTitle', lang) + '\n' +
       originals.map(o => o.tx.displayLine(lang)).join('\n') + '\n' +
       I18n.t('voidNote', lang);
-    const rw = this.deps.finance.runwayLine();
-    if (rw) text += '\n\n' + rw;
+    // v53.3: no trailing runway line after a cancellation (owner request)
     this.deps.telegram.send(msg.chat.id, text, { parse_mode: 'HTML' });
     this.deps.log.info('TX_VOID',
       originals.length + ' صف اتلغى (الأصل + صف الإلغاء في الشيت)',

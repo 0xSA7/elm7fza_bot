@@ -145,7 +145,8 @@ test('runwayStatus: القبض والصرف والبداية راجعين صح',
   expect(st.end).toBe(end);
   expect(st.inSince).toBe(5000);         // 💵 القبض في الفترة
   expect(st.spentSince >= 200).toBe(true);
-  expect(st.remaining).toBe(5000 - st.spentSince - st.reserved);
+  // v53.3: cash-honest counter: debt movements in the window ride on top of the old formula
+  expect(st.remaining).toBe(5000 + st.debtNet - st.spentSince - st.reserved);
 });
 
 test('RunwayRepository.refreshAmount بيكتب القبض الفعلي في عمود Amount', function () {

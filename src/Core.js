@@ -313,9 +313,16 @@ class VersionNotifier {
       if (!list.length) return;
       const cur = this.telegram.api('getMyCommands', {});
       const n = (cur && cur.result) ? cur.result.length : 0;
-      if (n >= list.length) return;          // المنيو كامل، مفيش حاجة
+      // v53.3: the menu follows CONFIG's ORDER too (ordered by real usage), not just its
+      //    size: Telegram's actual order is compared to CONFIG's, and a difference
+      //    re-registers silently; only a short menu still gets the loud "اتصلح" message
+      const sig = list.map(function (c) { return c.command; }).join(',');
+      const remoteSig = (cur && cur.result)
+        ? cur.result.map(function (c) { return c.command; }).join(',') : '';
+      if (remoteSig === sig) return;                       // المنيو كامل ومرتب
+      const missing = n < list.length;
       this.telegram.api('setMyCommands', { commands: list });
-      this.telegram.send(this.chatId,
+      if (missing) this.telegram.send(this.chatId,
         '📋 المنيو اتصلاح واتسجل فيه ' + list.length + ' أمر ✅\nاكتب / أو افتح زرار الـ Menu وشوفها');
     } catch (e) {}
   }

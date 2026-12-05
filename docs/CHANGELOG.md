@@ -13,6 +13,56 @@ The same announcements users receive on Telegram live in `src/Changelog.js`
 
 ---
 
+## v53.3 · عداد صادق وردود أهدأ — 2026-12-05
+
+The owner read `/cycle` on 5/12 and did the arithmetic himself: 25,500 received,
+3,690 spent, 12,050 repaid, and the bot said 21,810 left and 838/day. He was
+right and the counter was wrong. Three changes, one commit, +8 tests.
+
+### 💵 The counter is cash-honest
+
+- **Cause:** `runwayStatus()` summed `income` in and `expense` out (plus EGP
+  holds/earmarks). `repay_out`, `loan_out` and `repay_in` have a `cash` sign in
+  `CONFIG.KINDS` but were never part of the runway. Debt service and lending
+  silently left the counter overstated.
+- **Fix:** `remaining = inSince + debtNet − spentSince − reserved`, where
+  `debtNet = repay_in − repay_out − loan_out`. Loans taken (`loan_in`) and the
+  purchases paid with them (`source=loan`) stay outside by design (v49): the
+  pair nets to zero, and borrowed money is not spendable runway. `spentSince`
+  (burn, «الصرف») and the plan buckets remain consumption-only so a one-off
+  debt payment does not read as daily over-burn. Income now also requires the
+  base currency (a USD income no longer inflates the EGP counter).
+- **Owner's cycle after the fix:** remaining 9,760, allowance 375/day (26 days),
+  burn 615/day → 🔴 (an honest signal: the debt payments ate the buffer).
+- **Reports:** `/runway` lists debt movements before «الباقي» so the figure
+  reconciles by eye; the saving rate became `income − expenses − repay_out`
+  (a 12,050 debt payment is not 86% savings). The Dashboard cycle block got
+  `Debt Net`, `Reserved` and `From Loan` columns and the same `Left` formula.
+
+### 🤫 No «✈️ باقي…» line on replies (owner request)
+
+- Removed from save, edit, cancel, `/undo` and `/cycle`. The figure still lives
+  in `/runway`, in `/cycle`'s health line («الباقي 9,760») and in the nightly
+  digest. `runwayLine()` is kept for callers that want it.
+- `/month` confusion answered in USAGE: it is the calendar month, so the
+  30/11 salary half is November's; `/cycle` is the salary lens.
+
+### 📋 Menu ordered by real usage
+
+- `COMMAND_MENU` reordered from the Log tab (typed commands + button presses,
+  Oct 10 - Dec 5): debts 32, undo 29, month 16, stats 15, dashboard 14, today 6,
+  lent 6, doctor 5, then the long tail. Nothing removed in this commit.
+- `VersionNotifier.syncMenu()` now compares Telegram's actual order with
+  CONFIG's and re-registers silently when they differ; a short menu still gets
+  the loud «اتصلح» message. A reorder therefore ships itself.
+
+### After updating
+
+1. `/runway` and `/cycle`: expect the debt line and the honest remaining.
+2. The menu re-registers on your next message; `/doctor` stays 36/36.
+
+---
+
 ## v53 · الشبكة الأمانية — 2026-12-05
 
 Batch 1 of the roadmap: before any new feature, lock the current behaviour with

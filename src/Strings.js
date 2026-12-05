@@ -24,7 +24,7 @@ const STR = {
   historySkipped: { ar: '⏭️ اتتجاهل {n} حركة متسجلة قبل كده (نفس اليوم والمبلغ والتصنيف):', en: '⏭️ Skipped {n} already-recorded movements (same day, amount and category):' },
   historyAllDup:  { ar: '👌 الدفعة دي كلها ({n} حركة) متسجلة قبل كده · مفيش أي تكرار اتكتب في الشيت', en: '👌 All {n} movements in this batch are already recorded; nothing was duplicated' },
   cycleHealthTitle: { ar: 'صحة الدورة', en: 'Cycle health' },
-  cycleBurnLine: { ar: '🔥 معدلك {burn}ج/يوم · السماح {allow}ج/يوم {icon}', en: '🔥 Burning {burn}/day · allowance {allow}/day {icon}' },
+  cycleBurnLine: { ar: '🔥 معدلك {burn}ج/يوم · السماح {allow}ج/يوم {icon} · الباقي {left}ج', en: '🔥 Burning {burn}/day · allowance {allow}/day {icon} · {left} left' },
   cycleProjLine: { ar: '🎯 المتوقع آخر الدورة: {v}ج {icon}', en: '🎯 Projected cycle end: {v} {icon}' },
   csvSaved:     { ar: '📄 اتقرا ملف CSV: {n} صف اتسجل', en: '📄 CSV read: {n} rows saved' },
   csvSkipped:   { ar: '⚠️ {n} صف اتجاهل (بيانات ناقصة أو مبلغ غلط)', en: '⚠️ {n} rows skipped (bad data)' },
@@ -153,7 +153,11 @@ const STR = {
   runwayNone:   { ar: 'مفيش عداد شغال. شغّله: <code>/runway 2026-10-28 2026-11-30</code>', en: 'No active runway. Try <code>/runway 2026-10-28 2026-11-30</code>' },
   runwayCancel: { ar: '📴 العداد اتلغى', en: 'Runway cancelled' },
   runwayLine:   { ar: '✈️ باقي {left} · سماحك {daily} ج/يوم لحد {end} {icon}', en: '✈️ {left} left · {daily}/day until {end} {icon}' },
-  runwayReport: { ar: '✈️ <b>العداد</b> · من {start} لحد {end}\n\n💵 القبض في الفترة: {in}ج\n💸 الصرف: {out}ج\n💰 الباقي: {left}ج\n🎯 سماح يومي: {daily}ج (لسه {n} يوم) {icon}', en: '✈️ <b>Runway</b> · {start} to {end}\n\n💵 Income in period: {in}\n💸 Spent: {out}\n💰 Left: {left}\n🎯 Daily allowance: {daily} ({n} days left) {icon}' },
+  // v53.3: the report is assembled line by line so debt movements show before «الباقي»
+  runwayReport: { ar: '✈️ <b>العداد</b> · من {start} لحد {end}\n\n💵 القبض في الفترة: {in}ج\n💸 الصرف: {out}ج', en: '✈️ <b>Runway</b> · {start} to {end}\n\n💵 Income in period: {in}\n💸 Spent: {out}' },
+  runwayDebt:   { ar: '💳 الديون في الفترة (سداد − / استلاف +): {v}ج', en: '💳 Debt movements in period (repaid − / borrowed +): {v}' },
+  runwayLoan:   { ar: '💰 صرف من فلوس سلفة: {v}ج (داخل الكاش، بره الحرق والخطة)', en: '💰 Spent from borrowed money: {v} (cash, but outside burn and plan)' },
+  runwayLeft:   { ar: '💰 الباقي: {left}ج\n🎯 سماح يومي: {daily}ج (لسه {n} يوم) {icon}', en: '💰 Left: {left}\n🎯 Daily allowance: {daily} ({n} days left) {icon}' },
   editDone:     { ar: 'اتعدلت بدل القديم: {n} حركة دلوقتي الصح', en: 'Edited in place: {n} now correct' },
   // ❌ v51: المسح بقى إلغاء · الأصل بيفضل في الشيت وصف إلغاء بيتسجل جنبه
   editDeleted:  { ar: 'اتلغت كلها والفلوس رجعت في حساباتك', en: 'Cancelled: money is back in your totals' },
