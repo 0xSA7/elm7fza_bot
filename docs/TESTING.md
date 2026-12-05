@@ -96,7 +96,9 @@ The same pattern guards template integrity: the runway line template must not
 contain `{in}` (v40's chatty income line stays dead), and `CHANGELOG` keys
 must stay in sync with the version number.
 
-A third guard lives in the product, not in the suite: `/selftest` (v53) replays
+A fourth guard (`test-english-comments.js`, v58) keeps code comments English:
+string literals, regex patterns and «quoted UI strings» are exempt. A fifth
+guard lives in the product, not in the suite: `/selftest` (v53) replays
 19 real message shapes against the deterministic layers on the live script. The CI
 suite proves the code; the self-test proves the *deployed* script still parses
 what it parsed yesterday. The doctor runs it, so a red sample is never silent.

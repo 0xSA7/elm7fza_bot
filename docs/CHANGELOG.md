@@ -13,6 +13,39 @@ The same announcements users receive on Telegram live in `src/Changelog.js`
 
 ---
 
+## v58 · كود موثّق بالإنجليزي — 2026-12-05
+
+Owner decision (5/12): comments in the code are English from now on; the Egyptian
+dialect stays where the user sees it (bot replies, strings, samples). Four
+commits by layer (58.0 Entry/Ops, 58.1 Routing/Intelligence, 58.2 Domain/Data,
+58.3 Presentation/Config), 601 comment lines across 23 files, same line count,
+zero logic change: the suite stayed at 312 green between every two commits.
+
+The guard (`tests/test-english-comments.js`, landing with 58.3): every `src/`
+line is stripped of string literals, and Arabic found in a comment part fails
+CI. Three exemptions, each deliberate: Arabic **string literals** (STR,
+CHANGELOG, sample names: they are the product), Arabic inside **regex
+patterns** (matching rules), and Arabic **quoted inside «»** in an English
+comment (always a reference to a user-facing string).
+
+### After updating
+
+Nothing to run; comments only. `/doctor` and `/selftest` stay green.
+
+---
+
+## v53.4 · صافي متطابق ومنيو مرتب — 2026-12-05
+
+Follow-up to v53.3, same hour: the owner's `/cycle` still showed
+«صافي: +21,810» next to an honest 38% saving rate. The report net is now the
+runway's exact formula (income − spending + repay_in − repay_out − loan_out;
+loans taken and loan-funded purchases stay outside, like the runway). The nine
+rarely-used commands left the menu by owner decision (week/budget/top/category/
+import/debug/lang/getprompt/setprompt): handlers stay, so typing them still
+works. Menu: 35 commands.
+
+---
+
 ## v53.3 · عداد صادق وردود أهدأ — 2026-12-05
 
 The owner read `/cycle` on 5/12 and did the arithmetic himself: 25,500 received,
