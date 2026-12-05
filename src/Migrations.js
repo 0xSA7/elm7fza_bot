@@ -1,10 +1,10 @@
-// ═══════════════ الميجريشن ═══════════════
-// الطبقة: Entry/one-time · تحويلات بيانات قديمة، بتشتغل يدوي مرة واحدة من المحرر
-// 🔄 شغّلها مرة واحدة بعد التحديث، بتحوّل الداتا القديمة للإنجليزي
+// ═══════════════ Migrations ═══════════════
+// Layer: Entry/one-time · old-data conversions, run manually once from the editor
+// 🔄 run once after updating: converts old data to English
 function migrateToEnglish() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
 
-  // 1) الترانزاكشنز، الهيدرز + كل التصنيفات العربية (حتى اللي اتسجلت بعد ميجريشن سابق)
+  // 1) Transactions: headers + every Arabic category (even ones recorded after a previous migration)
   const tx = ss.getSheetByName('Transactions');
   if (tx) {
     if (String(tx.getRange(1, 1).getValue()).trim() === 'التاريخ') {
@@ -25,7 +25,7 @@ function migrateToEnglish() {
     }
   }
 
-  // 2) التصنيفات والميزانيات
+  // 2) Categories and Budgets
   ['Categories', 'Budgets'].forEach(function (name) {
     const sh = ss.getSheetByName(name);
     if (!sh || sh.getLastRow() < 2) return;
@@ -38,15 +38,15 @@ function migrateToEnglish() {
     sh.getRange(2, 1, last - 1, 2).setValues(data);
   });
 
-  // 3) اللوق
+  // 3) the Log
   const log = ss.getSheetByName('Log');
   if (log) {
     if (log.getLastRow() > 1) log.deleteRows(2, log.getLastRow() - 1);
     log.getRange(1, 1, 1, CONFIG.LOG_HEADERS.length).setValues([CONFIG.LOG_HEADERS]);
   }
 
-  // 4) مسح الـ Prompt العربي القديم عشان يتولد إنجليزي
-  //    (لو معدلتش الـ Prompt بإيدك، عادي شغلها)
+  // 4) clear the old Arabic prompt so an English one regenerates
+  //    (if you never edited the prompt by hand, just run it)
   const pr = ss.getSheetByName('Prompts');
   if (pr && pr.getLastRow() >= 2) {
     const data = pr.getRange(2, 1, pr.getLastRow() - 1, 2).getValues();
@@ -62,8 +62,8 @@ function migrateToEnglish() {
 
 function migrateStorage() {
   const b = AppContext.backup();
-  const clean = b.cleanup();        // بيشيل ملفات النسخة القديمة
-  const n = b.syncTransactions();   // وبينشئ النسخة المضغوطة الجديدة
+  const clean = b.cleanup();        // removes old-format backup files
+  const n = b.syncTransactions();   // and creates the new compressed one
   const s = b.stats();
   Logger.log('Cleanup: ' + clean.removed + ' files (' + clean.freedKB + ' KB)');
   Logger.log('Synced: ' + n + ' tx');
@@ -75,7 +75,7 @@ function migrateStorage() {
     'حجم الفولدر دلوقتي: ' + s.sizeKB + ' KB');
 }
 
-// 💳 شغّلها مرة واحدة بعد التحديث، بتحوّل الداتا القديمة للنظام المحاسبي الجديد
+// 💳 run once after updating: converts old data to the new accounting system
 function migrateToV27() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const tx = ss.getSheetByName('Transactions');
@@ -85,7 +85,7 @@ function migrateToV27() {
     const last = tx.getLastRow();
     const data = tx.getRange(2, 1, last - 1, 9).getValues();
     for (let r = 0; r < data.length; r++) {
-      if (String(data[r][3]) !== 'income') continue;   // بنصلح الدخول بس
+      if (String(data[r][3]) !== 'income') continue;   // incomes only
       const text = (String(data[r][5]) + ' ' + String(data[r][6])).toLowerCase();
       if (/والدي|ابي|ابويا|بويا|بابا|father|dad/.test(text)) {
         data[r][3] = 'loan_in'; data[r][4] = 'Father'; fixed++;
@@ -100,7 +100,7 @@ function migrateToV27() {
     tx.getRange(2, 1, last - 1, 9).setValues(data);
   }
 
-  // التصنيفات الجديدة لو ناقصة
+  // new categories if missing
   const cats = ss.getSheetByName('Categories');
   if (cats) {
     const existing = cats.getLastRow() < 2 ? [] :
@@ -117,7 +117,7 @@ function migrateToV27() {
     '💳 <b>الميجريشن خلصت!</b>\n' + fixed + ' حركة اتعادلت (سلف والديك + الهدية + الرصيد).\n' +
     'ابعت /debts وشوف دفترك الجديد 👀', { parse_mode: 'HTML' });
 }
-// ⚡ شغّلها مرة واحدة، بيمسح البرومبت الكبير القديم عشان يتولد المضغوط الجديد
+// ⚡ run once: clears the old big prompt so the new compact one regenerates
 function migrateToV28() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const pr = ss.getSheetByName('Prompts');
@@ -130,7 +130,7 @@ function migrateToV28() {
   Logger.log('V28 done: البرومبت المضغوط هيتولد مع أول رسالة ✅');
 }
 
-// 🧠 شغّلها مرة بعد التحديث، بتمسح البرومبت المحفوظ عشان يتولد بالقواعد المقواة الجديدة
+// 🧠 run once after updating: clears the stored prompt so it regenerates with the hardened rules
 function migrateToV29() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const pr = ss.getSheetByName('Prompts');
@@ -142,7 +142,7 @@ function migrateToV29() {
   }
   Logger.log('V29 done: البرومبت المقوى هيتولد مع أول رسالة ✅');
 }
-// 🔧 شغّلها مرة واحدة، بتوحد أسماء العيلة في كل المعاملات القديمة
+// 🔧 run once: unifies family names across all old transactions
 function fixPersonNames() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const tx = ss.getSheetByName('Transactions');
@@ -156,7 +156,7 @@ function fixPersonNames() {
     const kind = String(data[r][3]);
     if (kind.indexOf('loan') !== -1 || kind.indexOf('repay') !== -1) {
       const old = String(data[r][4] || '').trim();
-      const mapped = canonicalPerson(old);          // ✅ الاسم قاعد في data[r][4] مش row.person
+      const mapped = canonicalPerson(old);          // ✅ the name lives in data[r][4], not row.person
       if (mapped && mapped !== old) { data[r][4] = mapped; fixed++; }
     }
   }
@@ -168,7 +168,7 @@ function fixPersonNames() {
   Logger.log('Fixed ' + fixed + ' person names');
 }
 
-// ✈️ شغّلها مرة بعد التحديث، بيمسح البرومبت المخزن عشان يتولد بقاعدة العداد الجديدة
+// ✈️ run once after updating: clears the stored prompt so it regenerates with the new runway rule
 function migrateToV31() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const pr = ss.getSheetByName('Prompts');
@@ -181,10 +181,10 @@ function migrateToV31() {
   Logger.log('V31 done: البرومبت بقاعدة العداد هيتولد مع أول رسالة ✅');
 }
 
-// 🔒 v43: تسجيل أسماء الأصحاب في Script Properties (بياناتك في حسابك بس، مش في الكود)
-// شغّلها مرة واحدة من محرر Apps Script بعد ما تبدّل المثال بأسمائك الحقيقية.
-// الصيغة: { "كل كتابة بالعربي": "الاسم الموحد اللي يتكتب في الشيت" }
-// بعد أي تعديل بعدها مش محتاج تعمل حاجة: القراءة بتاعة الأسماء بتتحدث كل تنفيذ.
+// 🔒 v43: store friend names in Script Properties (your data stays in your account, never in the code)
+// run once from the Apps Script editor after replacing the example with your real names.
+// format: { "every Arabic spelling": "the unified name written to the sheet" }
+// nothing to do after later edits: the names cache refreshes on every execution.
 function setPersonAliases() {
   const aliases = {
     'مثال-بالعربي': 'Example',
@@ -195,8 +195,8 @@ function setPersonAliases() {
   Logger.log('PERSON_ALIASES saved: ' + Object.keys(aliases).length + ' spellings');
 }
 
-// 🤝 v47: شغّلها مرة بعد التحديث، بتمسح البرومبت المخزن عشان يتولد
-//    بقواعد الأمانات والمخصصات الجديدة (hold_in / earmark)
+// 🤝 v47: run once after updating: clears the stored prompt so it regenerates
+//    with the new holds/earmarks rules (hold_in / earmark)
 function migrateToV47() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const pr = ss.getSheetByName('Prompts');
@@ -209,9 +209,9 @@ function migrateToV47() {
   Logger.log('V47 done: برومبت الأمانات والمخصصات هيتولد مع أول رسالة ✅');
 }
 
-// 🎁 v48: نقل العزومات والضيافة من «أكل» لـ «هدايا» ·
-//    قرار صاحب الحساب: العزومات اتجمعت مع الهدايا في تصنيف واحد
-//    الدالة pure عشان التيستز تفحصها، والميجريشن غلاف رفيع حواليها
+// 🎁 v48: move treats and hospitality from «Food» to «Gifts» ·
+//    owner decision: treating people merged with gifts into one category
+//    the function is pure so tests can check it; the migration is a thin wrapper around it
 function reclassifyTreats(rows) {
   const RX = /(عزوم[ةه]|عزومات|عزمت|ضياف[ةه]|وليم[ةه])/;
   let changed = 0;
@@ -222,15 +222,15 @@ function reclassifyTreats(rows) {
   return { rows: rows, changed: changed };
 }
 
-// 🎁 شغّلها مرة بعد التحديث: العزومات القديمة تتنقل للتصنيف الصح + البرومبت يتجدد
+// 🎁 run once after updating: old treats move to the right category + the prompt regenerates
 function migrateToV48() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const tx = ss.getSheetByName('Transactions');
   let moved = 0;
 
-  // 🛡️ v48.1: قايمة فاليديشن يدوية قديمة على عمود الفئة (E) كانت بترفض الكتابة
-  //    وتكسر الميجرايشن كله (حادثة E195). بنمسح أي قواعد من أعمدة الكتابة
-  //    A:I كله قبل أي setValues · القاعدة دي عمرها ما كانت من الكود
+  // 🛡️ v48.1: an old hand-made validation list on the category column (E) rejected writes
+  //    and broke the whole migration (the E195 incident). We clear any rules from the write
+  //    columns A:I entirely before any setValues · that rule never came from the code
   if (tx) tx.getRange(1, 1, tx.getMaxRows(), 9).clearDataValidations();
 
   if (tx && tx.getLastRow() >= 2) {
@@ -243,8 +243,8 @@ function migrateToV48() {
     }
   }
 
-  // البرومبت المخزن بيتمسح عشان يتولد بالتلميحات الجديدة
-  // (العزومات→Gifts + منع التقريب + قواعد الفوروارد)
+  // the stored prompt is cleared so it regenerates with the new hints
+  // (treats→Gifts + no rounding + forward rules)
   const pr = ss.getSheetByName('Prompts');
   if (pr && pr.getLastRow() >= 2) {
     const data = pr.getRange(2, 1, pr.getLastRow() - 1, 2).getValues();
@@ -255,7 +255,7 @@ function migrateToV48() {
 
   AppContext.dashboard().build();
   AppContext.backup().syncTransactions();
-  try { AppContext.backup().snapshotSpreadsheet(); } catch (e) {}   // 📸 نسخة قبل أي حاجة تانية
+  try { AppContext.backup().snapshotSpreadsheet(); } catch (e) {}   // 📸 a copy before anything else
   Logger.log('V48 done: ' + moved + ' عزومة اتنقلت من Food لـ Gifts ✅');
   AppContext.telegram().send(AppContext.secrets().chatId,
     '🎁 <b>v48 جاهزة</b>\n' + moved + ' حركة عزومات اتنقلت من «أكل» لـ «هدايا»\n' +
@@ -263,8 +263,8 @@ function migrateToV48() {
     { parse_mode: 'HTML' });
 }
 
-// 🧹 v48.1: عدّاد قواعد الفاليديشن على أعمدة كتابة المعاملات (الدكتور بيستخدمها)
-//    صفر = مفيش قايمة مقفولة ممكن ترفض حفظ أو ميجرايشن
+// 🧹 v48.1: count of validation rules over the transaction write columns (the doctor uses it)
+//    zero = no closed list that can reject a save or a migration
 function txValidationCount() {
   const tx = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Transactions');
   if (!tx) return 0;
@@ -276,20 +276,20 @@ function txValidationCount() {
   return n;
 }
 
-// 💰 v49: شغّلها مرة بعد التحديث · عمود مصدر التمويل (Source) بيتضاف
-//    بأمان للشيت القديم: additive بس، الصفوف القديمة فضلت '' (على العداد)
+// 💰 v49: run once after updating · the funding-source column (Source) is added
+//    safely to an old sheet: additive only, old rows keep '' (on the counter)
 function migrateToV49() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const tx = ss.getSheetByName('Transactions');
   let added = false;
 
-  try { AppContext.backup().snapshotSpreadsheet(); } catch (e) {}   // 📸 نسخة قبل أي حاجة
+  try { AppContext.backup().snapshotSpreadsheet(); } catch (e) {}   // 📸 a copy first
 
   if (tx) {
-    // 🛡️ نفس حماية v48.1: أي فاليديشن يدوي قديم على أعمدة الكتابة بيتشال
+    // 🛡️ same v48.1 protection: any old hand-made validation on the write columns is cleared
     tx.getRange(1, 1, tx.getMaxRows(), 10).clearDataValidations();
 
-    // العمود العاشر (J) = Source · لو الشيت قديم وعموده التاسع آخر عمود، بنزود
+    // column ten (J) = Source · if the old sheet ends at column nine, we add it
     if (tx.getMaxColumns() < 10) tx.insertColumnsAfter(9, 10 - tx.getMaxColumns());
     const head = tx.getRange(1, 10).getValue();
     if (String(head).trim() !== 'Source') {
@@ -298,8 +298,8 @@ function migrateToV49() {
     }
   }
 
-  // البرومبت المخزن بيتمسح عشان يتولد بقواعد مصدر التمويل الجديدة
-  // (سلفة بره العداد + ربط المخصص)
+  // the stored prompt is cleared so it regenerates with the funding-source rules
+  // (loan purchases off the counter + earmark linking)
   const pr = ss.getSheetByName('Prompts');
   if (pr && pr.getLastRow() >= 2) {
     const data = pr.getRange(2, 1, pr.getLastRow() - 1, 2).getValues();
@@ -319,9 +319,9 @@ function migrateToV49() {
     { parse_mode: 'HTML' });
 }
 
-// 🧹 v48.1: شغّلها من المحرر لو ظهرت رسالة «violates the data validation rules» تاني
-//    بتمسح القواعد القديمة من أعمدة كتابة المعاملات (A:I كله، حتى تحت آخر صف،
-//    عشان الحفظ اليومي كمان ما يقعش فيها) وبتفحص باقي التبويبات تقريرياً
+// 🧹 v48.1: run from the editor if "violates the data validation rules" ever appears again
+//    clears old rules from the transaction write columns (all of A:I, even below the last row,
+//    so the daily save never falls into them either) and reports on the other tabs
 function clearLegacyValidations() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const tx = ss.getSheetByName('Transactions');
@@ -342,21 +342,21 @@ function clearLegacyValidations() {
   Logger.log('clearLegacyValidations تمت · شغّل migrateToV48 تاني لو كنت بتعمله');
 }
 
-// ❌ v51: شغّلها مرة بعد التحديث · عمود مرجع الإلغاء (Void Ref) بيتضاف بأمان
-//    للشيت القديم: additive بس، والصفوف القديمة كلها بتفضل زي ما هي (حية).
-//    من غير العمود ده صفوف الإلغاء مش هتتربط بمجموعاتها فالفلوس مش هترجع.
+// ❌ v51: run once after updating · the cancellation-reference column (Void Ref) is added safely
+//    to an old sheet: additive only, and every old row stays exactly as it is (live).
+//    without this column void rows cannot link back to their group, so the money cannot return.
 function migrateToV51() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const tx = ss.getSheetByName('Transactions');
   let added = false;
 
-  try { AppContext.backup().snapshotSpreadsheet(); } catch (e) {}   // 📸 نسخة قبل أي حاجة
+  try { AppContext.backup().snapshotSpreadsheet(); } catch (e) {}   // 📸 a copy first
 
   if (tx) {
-    // 🛡️ نفس حماية v48.1: أي فاليديشن يدوي قديم على أعمدة الكتابة بيتشال
+    // 🛡️ same v48.1 protection: any old hand-made validation on the write columns is cleared
     tx.getRange(1, 1, tx.getMaxRows(), 11).clearDataValidations();
 
-    // العمود الحادي عشر (K) = Void Ref · لو الشيت قديم وعموده العاشر آخر عمود، بنزود
+    // column eleven (K) = Void Ref · if the old sheet ends at column ten, we add it
     if (tx.getMaxColumns() < 11) tx.insertColumnsAfter(10, 11 - tx.getMaxColumns());
     const head = tx.getRange(1, 11).getValue();
     if (String(head).trim() !== 'Void Ref') {
@@ -365,8 +365,8 @@ function migrateToV51() {
     }
   }
 
-  // البرومبت المخزن بيتمسح عشان يتولد بقواعد v51:
-  // (القايمة المقفولة + قاموس أوسع + قاموسك الشخصي لو فيه قواعد متعلمة)
+  // the stored prompt is cleared so it regenerates with the v51 rules:
+  // (the closed list + wider dictionary + your personal dictionary if it has learned rules)
   const pr = ss.getSheetByName('Prompts');
   if (pr && pr.getLastRow() >= 2) {
     const data = pr.getRange(2, 1, pr.getLastRow() - 1, 2).getValues();

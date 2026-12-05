@@ -1,7 +1,7 @@
-// ═══════════════ طابور المحاولات ═══════════════
-// الطبقة: Reliability · حجز مسبق write-ahead ومحاولات لحد ١٢ ساعة
-// لو جيميناي عليها ضغط (429/503): الرسالة بتتحفظ هنا بدل ما تفشل نهائياً،
-// وبتتحاول تاني بتباعد تدريجي لحد ١٢ ساعة، والإشعار بيوصلك لوحده.
+// ═══════════════ Retry queue ═══════════════
+// Layer: Reliability · write-ahead reservation and retries for up to 12 hours
+// if Gemini is under load (429/503): the message is kept here instead of failing for good,
+// retried with gradual spacing for up to 12 hours, and the notification arrives on its own.
 class RetryQueue extends SheetRepository {
   constructor(telegram, chatId, log, lang) {
     super(CONFIG.SHEETS.RETRY, CONFIG.RETRY_HEADERS);
@@ -11,18 +11,18 @@ class RetryQueue extends SheetRepository {
     this.lang = lang;
   }
 
-  // 🛡️ حجز مسبق قبل نداء الـ AI: الرسالة بتيجي هنا الأول قبل ما ندّي، ولو
-  //    التنفيذ اتقتل عند حد الـ ٦ دقايق (جيميني معلّقة) الدورة الجاية
-  //    بلاقيها هنا وبتحاولها تاني، يعني مفيش رسالة تموت في السكوت مهما حصل
+  // 🛡️ write-ahead reservation before the AI call: the message lands here first, and if
+  //    execution is killed at the ~6 minute limit (Gemini hanging) the next cycle
+  //    finds it here and retries it; no message can die silently, whatever happens
   ensureRow(update) {
     try {
-      if (this.findRow(update.update_id) !== -1) return;   // محجوزة قبل كده
+      if (this.findRow(update.update_id) !== -1) return;   // already reserved
       this.append([
         update.update_id,
         JSON.stringify(update.message),
         0,
         new Date(),
-        new Date()          // معادها حالاً، أول دورة بعد أي موت مفاجئ بتشدّها
+        new Date()          // due right now: the first cycle after any sudden death picks it up
       ]);
       this.log.info('AI_PENDING', 'حجز مسبق، الرسالة في أمان لو التنفيذ وقع', { updateId: update.update_id });
     } catch (e) {
@@ -30,7 +30,7 @@ class RetryQueue extends SheetRepository {
     }
   }
 
-  // ✅ المعالجة نجحت خلاص، نمسح الحجز (لو موجود) عشان الطابور ميتكدسش
+  // ✅ processing succeeded: clear the reservation (if any) so the queue does not pile up
   removeRow(updateId) {
     try {
       const row = this.findRow(updateId);
@@ -38,7 +38,7 @@ class RetryQueue extends SheetRepository {
     } catch (e) {}
   }
 
-  // إضافة رسالة فاشلة، مع إشعار واضح مرة واحدة بس
+  // add a failed message, with one clear notification only
   enqueue(update, err) {
     try {
       const existing = this.findRow(update.update_id);
@@ -51,8 +51,8 @@ class RetryQueue extends SheetRepository {
           new Date(Date.now() + CONFIG.RETRY.INTERVAL_MS)
         ]);
       } else {
-        // 🛡️ الحجز المسبق موجود، المحاولة دي فشلت بسرعة (429/شبكة):
-        //    نأجل معادها بمقدار الفترة الأساسية ونبعت الإشعار مرة واحدة
+        // 🛡️ a write-ahead reservation exists and this attempt failed fast (429/network):
+        //    push its due time by the base interval and send the notification once
         this.open().getRange(existing, 5).setValue(new Date(Date.now() + CONFIG.RETRY.INTERVAL_MS));
       }
       const why = String((err && err.message) || err || 'unknown').slice(0, 120);
@@ -71,10 +71,10 @@ class RetryQueue extends SheetRepository {
     return -1;
   }
 
-  // معالجة المستحق، بقفل عشان تنفيذين متوازيين ميعملوش نفس الرسالة مرتين
+  // process what is due, under a lock so two parallel executions never do the same message twice
   processDue(dispatcher) {
     const lock = LockService.getScriptLock();
-    if (!lock.tryLock(2000)) return;   // تنفيذ تاني شغّال فيها، تمام كده
+    if (!lock.tryLock(2000)) return;   // another execution is on it, fine
     try {
       this.processDueLocked(dispatcher);
     } finally {
@@ -90,18 +90,18 @@ class RetryQueue extends SheetRepository {
     const now = Date.now();
     let handled = 0;
 
-    // بالعكس من تحت لفوق، عشان المسح ميبوظش المؤشرات
+    // bottom-up so the deletes do not shift the indices
     for (let i = data.length - 1; i >= 0 && handled < CONFIG.RETRY.MAX_PER_CYCLE; i--) {
       const rowIdx = i + 2;
       const updateId = Number(data[i][0]);
       const nextTry = new Date(data[i][4]).getTime();
-      if (isNaN(nextTry) || nextTry > now) continue;       // لسه معادهاش
+      if (isNaN(nextTry) || nextTry > now) continue;       // not due yet
 
       const firstTry = new Date(data[i][3]).getTime();
       const attempts = Number(data[i][2]) || 0;
       handled++;
 
-      // عدّى الـ ١٢ ساعة؟ نستلم ونبلغ
+      // past the 12 hours? give up and notify
       if (now - firstTry > CONFIG.RETRY.MAX_WAIT_MS) {
         this.finishRow(rowIdx, 'RETRY_TIMEOUT', attempts);
         this.telegram.send(this.chatId, I18n.t('retryTimeout', this.lang.get()));
@@ -110,7 +110,7 @@ class RetryQueue extends SheetRepository {
 
       try {
         dispatcher.processRetry(JSON.parse(String(data[i][1])));
-        // ✅ نجحت، رسالة "اتسجلت" اتبعتت من مسار الحفظ نفسه
+        // ✅ succeeded: the "saved" message was sent by the save path itself
         this.finishRow(rowIdx, 'RETRY_DONE', attempts);
       } catch (err) {
         if (isTransient(err)) {
@@ -119,12 +119,12 @@ class RetryQueue extends SheetRepository {
             this.telegram.send(this.chatId, I18n.t('retryTimeout', this.lang.get()));
           } else {
             sh.getRange(rowIdx, 3).setValue(attempts + 1);
-            // ⏱️ Exponential backoff: دقيقة، دقيقتين، 3، 4، ثم سقف ٣٠ دقيقة
+            // ⏱️ exponential backoff: 1, 2, 3, 4 minutes, then capped at 30
             const backoffMs = Math.min(CONFIG.RETRY.INTERVAL_MS * (attempts + 1), 1800000);
             sh.getRange(rowIdx, 5).setValue(new Date(now + backoffMs));
           }
         } else {
-          // خطأ حقيقي مختلف، مفيش إعادة محاولة
+          // a different real error, no retry
           this.finishRow(rowIdx, 'RETRY_FAILED', attempts);
           const userMsg = (err && err.userMsg) || 'حدث خطأ في المعالجة.';
           this.log.error((err && (err.stack || err.message)) || String(err),

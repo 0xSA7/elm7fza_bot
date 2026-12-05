@@ -1,5 +1,5 @@
-// ═══════════════ محرك السحب ═══════════════
-// الطبقة: Engine · حلقة مقفولة + إقرار قبل المعالجة + فرز الأخطاء
+// ═══════════════ Polling engine ═══════════════
+// Layer: Engine · locked loop + ack before processing + error triage
 class PollingEngine {
   constructor(props, telegram, dispatcher, log, chatId, retryQueue) {
     this.props = props;
@@ -11,36 +11,36 @@ class PollingEngine {
   }
 
   poll() {
-    // 🔒 قفل عالمي: دورة واحدة بس في نفس اللحظة، عشان الرسالة ماتتعالجش مرتين
-    //    (الـ AI ممكن ياخد دقايق وهو مشغول، من غير القفل دورة تانية بترجع تسحب نفس الرسالة)
+    // 🔒 global lock: only one cycle at any moment, so a message is never processed twice
+    //    (a busy AI can take minutes; without the lock another cycle would re-fetch the same message)
     const lock = LockService.getScriptLock();
-    if (!lock.tryLock(0)) return;   // في دورة شغالة بالفعل، نمشي في سلام
+    if (!lock.tryLock(0)) return;   // a cycle is already running, walk away in peace
     try {
       const started = Date.now();
       let offset = Number(this.props.getProperty('POLL_OFFSET') || 0);
-      let timeoutSec = 0;   // أول فحص فوري، لو فاضي نقفل بسرعة
+      let timeoutSec = 0;   // first fetch is instant; if empty we close fast
 
       for (;;) {
         const updates = this.telegram.getUpdates(offset, CONFIG.POLLING.LIMIT, timeoutSec);
         if (!updates.length) break;
 
         updates.forEach(upd => {
-          // 🔁 نأكد السحب ل تليجرام قبل المعالجة، أي دورة تانية متجيبش نفس الرسالة،
-          //    ولو المعالجة وقعت الرسالة بتنزل الطابور (12 ساعة) مش بتضيع
+          // 🔁 ack the offset to Telegram BEFORE processing, so no other cycle can fetch the same message,
+          //    and if processing dies the message lands in the queue (12 hours) instead of being lost
           offset = upd.update_id + 1;
           this.props.setProperty('POLL_OFFSET', String(offset));
 
-          // 🛡️ حجز مسبق قبل أي نداء AI، لو التنفيذ اتقتل عند حد الـ ٦ دقايق
-          //    (جيميني معلّقة بدقايق) الرسالة بتفضل محفوظة في شيت الطابور،
-          //    والدورة الجاية بتحاولها تاني، مفيش رسالة تموت في السكوت تاني
+          // 🛡️ a write-ahead reservation before any AI call: if execution is killed at the ~6 minute limit
+          //    (Gemini hanging for minutes) the message stays safe in the queue sheet,
+          //    and the next cycle retries it; no message dies silently ever again
           const slowAi = this.dispatcher.needsSlowAi(upd);
           if (slowAi) this.retryQueue.ensureRow(upd);
           try {
             this.dispatcher.process(upd);
-            if (slowAi) this.retryQueue.removeRow(upd.update_id);   // ✅ تمّت، نمسح الحجز
+            if (slowAi) this.retryQueue.removeRow(upd.update_id);   // ✅ done, clear the reservation
           } catch (err) {
             if (isTransient(err)) {
-              // ⏳ جيميناي overloaded / شبكة → طابور، مش فشل نهائي
+              // ⏳ Gemini overloaded / network → queue, not a final failure
               this.retryQueue.enqueue(upd, err);
             } else {
               this.reportError(err, upd);
@@ -49,7 +49,7 @@ class PollingEngine {
         });
 
         if (Date.now() - started >= CONFIG.POLLING.MAX_SESSION_MS) break;
-        timeoutSec = CONFIG.POLLING.LONG_POLL_SEC;   // 🌡️ جلسة ساخنة
+        timeoutSec = CONFIG.POLLING.LONG_POLL_SEC;   // 🌡️ hot session
       }
     } catch (e) {
       if (e && e.isConcurrentPoll) return;
@@ -59,11 +59,11 @@ class PollingEngine {
       }
       this.log.error('POLL: ' + ((e && e.message) || e), 'خطأ في دورة السحب', '');
     } finally {
-      // ⏳ الطابور جوه نفس القفل، مفيش محاولتين متوازيتين على نفس الرسالة أبداً
+      // ⏳ the queue runs inside the same lock: never two parallel attempts on the same message
       try { this.retryQueue.processDueLocked(this.dispatcher); }
       catch (e) { this.log.error('RETRY_CYCLE: ' + e, 'خطأ في معالجة الطابور', ''); }
-      this.dispatcher.flushBackup();   // 💾 مزامنة واحدة للدورة كلها
-      lock.releaseLock();             // 🔒 فتح القفل في كل الحالات
+      this.dispatcher.flushBackup();   // 💾 one sync for the whole cycle
+      lock.releaseLock();             // 🔒 release the lock in every case
     }
   }
 

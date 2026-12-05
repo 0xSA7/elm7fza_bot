@@ -1,34 +1,34 @@
-// ═══════════════ عين الـ Watcher (GHD) ═══════════════
-// الطبقة: Watcher · غطاء احتياطي فوق خط النشر
+// ═══════════════ the Watcher's eye (GHD) ═══════════════
+// Layer: Watcher · a safety net above the deploy pipeline
 //
-// الفكرة: GitHub هو اللي بينادي (webhook) لما src/ تتغير، مش احنا نسأل كل شوية.
-//   1) doPost يستلم الـ push: لو مفيش src/ في التغيير بيعدّي في سكوت.
-//      لو فيه src/ بيسجّل الـ sha ويحجز فحص واحد بعد 20 دقيقة (تريجر one-shot بيمسح نفسه)
-//   2) الفحص بيسأل GitHub: الـ run بتاع الـ sha ده عمل إيه؟
-//        نجح                                        → تقرير تليجرام من هنا (التقرير انتقل من Actions v47) ويسجّل آخر sha مندبلوي
-//        فشل بعد ما التيستز عدّت (auth/push/verify) → deploy احتياطي من هنا
-//        مفيش run خالص (workflow تعطل أو GitHub وقع)  → deploy احتياطي من هنا
-//        التيستز نفسها فشلت                        → إنذار بس، مفيش deploy (نفس قاعدة الـ Actions)
-//   3) ghdHeartbeat مرة كل يوم: لو HEAD على GitHub غير آخر sha مندبلوي بيصحّى مرة واحدة لكل commit
+// Idea: GitHub calls us (webhook) when src/ changes; we never poll on our own.
+//   1) doPost receives the push: no src/ in the change → pass silently.
+//      with src/ it records the sha and books one check 20 minutes later (a one-shot trigger that deletes itself)
+//   2) the check asks GitHub: what did the run for this sha do?
+//        succeeded                                    → Telegram report from here (reporting moved out of Actions in v47) and records the last deployed sha
+//        failed after tests passed (auth/push/verify) → fallback deploy from here
+//        no run at all (workflow broken or GitHub down)  → fallback deploy from here
+//        the tests themselves failed                  → alert only, no deploy (same rule as Actions)
+//   3) ghdHeartbeat once a day: if HEAD on GitHub differs from the last deployed sha it wakes up once per commit
 //
-// الأمان: Apps Script مش بيوصّله request headers، فـ HMAC مش ممكن تقنياً.
-//        البديل: token سري في اللينك نفسه (GH_WEBHOOK_TOKEN).
-//        قبل أي deploy احتياطي: snapshot كامل للكود الحالي على Drive (فولدر GHD snapshots)
+// Security: Apps Script receives no request headers, so HMAC is technically impossible.
+//        the alternative: a secret token inside the link itself (GH_WEBHOOK_TOKEN).
+//        before any fallback deploy: a full snapshot of the current code to Drive (GHD snapshots folder)
 //
-// الإعداد (مرة واحدة، التفاصيل في docs/SETUP.md):
-//   Script Properties: GH_PAT (fine-grained، read-only، صلاحية سنة) + GH_WEBHOOK_TOKEN
-//   Deploy كـ Web app → حط الـ /exec?token=... في GitHub → Settings → Webhooks (push)
-//   شغّل ghdSetup مرة من المحرر (بيعمل تريجر ghdHeartbeat اليومي)
+// Setup (once; details in docs/SETUP.md):
+//   Script Properties: GH_PAT (fine-grained, read-only, 1-year scope) + GH_WEBHOOK_TOKEN
+//   deploy as a Web app → put the /exec?token=... URL into GitHub → Settings → Webhooks (push)
+//   run ghdSetup once from the editor (it creates the daily ghdHeartbeat trigger)
 
 const GHD_CFG = {
-  REPO: '0xSA7/elm7fza_bot',   // ممكن تتجاوزها بـ Script Property GH_REPO
+  REPO: '0xSA7/elm7fza_bot',   // can be overridden with the GH_REPO Script Property
   BRANCH: 'main',
-  WATCH_PATHS: ['src/'],       // الكود الفعّال بس: docs وtests وREADME مش بيزعلوا حاجة
+  WATCH_PATHS: ['src/'],       // effective code only: docs, tests and README change nothing
   WORKFLOW_PATH: '.github/workflows/deploy.yml',
-  CHECK_DELAY_MIN: 20,         // ندي الـ Actions فرصته الأول
-  RECHECK_MIN: 10,             // لو الـ run لسه شغال نرجع نسأل بعد كده
-  MAX_WAIT_MIN: 90,            // أقصى انتظار قبل ما نعمل deploy احتياطي
-  AUTO_DEPLOY_ON_HEARTBEAT: false,   // الـ heartbeat اليومي بينبّه بس من غير deploy
+  CHECK_DELAY_MIN: 20,         // give Actions its chance first
+  RECHECK_MIN: 10,             // if the run is still going we ask again later
+  MAX_WAIT_MIN: 90,            // longest wait before a fallback deploy
+  AUTO_DEPLOY_ON_HEARTBEAT: false,   // the daily heartbeat only alerts, never deploys
   SNAPSHOT_FOLDER: 'GHD snapshots'
 };
 
@@ -40,7 +40,7 @@ const GHD_P = {
 };
 
 const GitHubWatcher = {
-  // ── إعدادات + Properties ──
+  // ── config + Properties ──
   cfg: function () {
     const p = PropertiesService.getScriptProperties();
     const repo = p.getProperty('GH_REPO') || GHD_CFG.REPO;
@@ -48,7 +48,7 @@ const GitHubWatcher = {
   },
   props: function () { return PropertiesService.getScriptProperties(); },
 
-  // ── مدخل الويبهوك: App.doPost بيحوله هنا لو اللينك فيه ?token= ──
+  // ── webhook entry: App.doPost forwards here when the link carries ?token= ──
   handlePost: function (e) {
     const p = this.props();
     const token = (e && e.parameter && e.parameter.token) || '';
@@ -60,7 +60,7 @@ const GitHubWatcher = {
     try { payload = JSON.parse((e && e.postData && e.postData.contents) || '{}'); }
     catch (err) { return this._out({ ok: false, error: 'bad json' }); }
 
-    // البرانش الغلط أو حذف برانش: مالناش دعوة
+    // wrong branch or branch deletion: not our business
     if (!payload.ref || payload.ref !== 'refs/heads/' + this.cfg().BRANCH || !payload.after ||
         /^[0]+$/.test(payload.after)) {
       return this._out({ ok: true, action: 'ignored', reason: 'not main' });
@@ -68,14 +68,14 @@ const GitHubWatcher = {
     if (!this.touchesWatchPaths(payload)) {
       return this._out({ ok: true, action: 'ignored', reason: 'no src change' });
     }
-    // فيه src/: سجّل واستنى الـ Actions
+    // contains src/: record and wait for Actions
     p.setProperty(GHD_P.PENDING, payload.after);
     p.setProperty(GHD_P.PENDING_AT, String(Date.now()));
     this.scheduleCheck(this.cfg().CHECK_DELAY_MIN);
     return this._out({ ok: true, action: 'scheduled', sha: payload.after, checkInMin: this.cfg().CHECK_DELAY_MIN });
   },
 
-  // ── هل التغيير مسّ الكود الفعّال؟ ──
+  // ── did the change touch the effective code? ──
   touchesWatchPaths: function (payload) {
     const paths = this.cfg().WATCH_PATHS;
     const hit = function (list) {
@@ -87,12 +87,12 @@ const GitHubWatcher = {
     for (let i = 0; i < commits.length; i++) {
       if (hit(commits[i].added) || hit(commits[i].modified) || hit(commits[i].removed)) return true;
     }
-    // GitHub بيقصّ القايمة لـ 20 commit: لو فاضية والـ sha اتغيّر فالأضمن إننا نفترض إن فيه تغيير
+    // GitHub truncates the list to 20 commits: if it is empty but the sha changed, assume a change
     if (commits.length === 0 && payload.before && payload.after && payload.before !== payload.after) return true;
     return false;
   },
 
-  // ── تريجر الفحص الواحد (one-shot): بينشأ وب يمسح نفسه بعد ما يشتغل ──
+  // ── the one-shot check trigger: created, then deletes itself after running ──
   scheduleCheck: function (minutes) {
     this.clearCheckTriggers();
     ScriptApp.newTrigger('ghdCheck').timeBased().afterDuration(minutes * 60 * 1000).create();
@@ -103,7 +103,7 @@ const GitHubWatcher = {
     });
   },
 
-  // ── الفحص: بيرد بنص قصير عشان التيستز واللوج ──
+  // ── the check: answers with a short string for the tests and the log ──
   check: function () {
     const p = this.props();
     const cfg = this.cfg();
@@ -132,7 +132,7 @@ const GitHubWatcher = {
       this.clearPending();
       return 'cancelled, alerted';
     }
-    // فشل: التيستز عدّت ولا لأ؟
+    // failure: did the tests pass or not?
     if (this.testsStepPassed(run.id)) {
       return this.fallbackDeploy(sha, 'الـ run فشل بعد ما التيستز عدّت (مشكلة auth أو push أو verify)');
     }
@@ -141,14 +141,14 @@ const GitHubWatcher = {
     return 'tests failed, alert only';
   },
 
-  // ── الـ watchdog اليومي: مرة واحدة لكل commit، من غير spam ──
+  // ── the daily watchdog: once per commit, no spam ──
   heartbeat: function () {
     const p = this.props();
     const cfg = this.cfg();
     const head = this.getBranchHead();
     if (!head) return 'github unreachable, silent';
     const deployed = p.getProperty(GHD_P.DEPLOYED);
-    if (!deployed) { this.markDeployed(head); return 'bootstrap: deployed sha set'; }   // أول تشغيلة: نرصّ الحالة من غير ضجيج
+    if (!deployed) { this.markDeployed(head); return 'bootstrap: deployed sha set'; }   // first run: settle the state quietly
     if (head === deployed) return 'in sync';
     const run = this.getRunForSha(head);
     if (run && run.status !== 'completed') return 'run still ' + run.status;
@@ -166,7 +166,7 @@ const GitHubWatcher = {
     return 'alerted once';
   },
 
-  // ── Deploy احتياطي من GAS: snapshot للقديم → نزّل snapshot من GitHub → ارفع → تحقق ──
+  // ── fallback deploy from GAS: snapshot the old → download the snapshot from GitHub → upload → verify ──
   fallbackDeploy: function (sha, reason) {
     const cfg = this.cfg();
     this.alert('🟠 Watcher: ' + reason + '.\nهعمل deploy احتياطي لـ ' + this.short(sha) + ' من GAS.');
@@ -232,10 +232,10 @@ const GitHubWatcher = {
   },
   runLink: function (run) { return '🔗 ' + (run && run.html_url ? run.html_url : 'Actions'); },
 
-  // ── تقرير النجاح (v47: انتقل من خطوة .ci/notify.sh في Actions إلى هنا) ──
-  // بيجيب بنفسه: رسالة الكوميت + رقم النسخة من Config.js عند الـ sha + عدد ملفات src/ + getMe
-  // أفضل جهد: أي فشل في التجميع أو الإرسال مبيمنعش تسجيل الـ deploy
-  // (النجاح متأكد أصلاً من verify بتاع Actions، والتقرير بس رفاهية فوقه)
+  // ── the success report (v47: moved from the .ci/notify.sh step in Actions to here) ──
+  // gathers it itself: the commit message + the version from Config.js at that sha + the src/ file count + getMe
+  // best effort: any failure while assembling or sending never blocks recording the deploy
+  // (success is already guaranteed by the Actions verify; the report is a luxury on top)
   reportSuccess: function (run, sha) {
     try {
       const info = this.collectReportInfo(sha);
@@ -248,8 +248,8 @@ const GitHubWatcher = {
           '\n🤖 البوت @' + bot.name + ': حي وشغال' +
           '\n' + this.runLink(run);
       } else {
-        // في Actions كان ده بيحوّل الـ run نفسها لحمرا؛ هنا الـ run بتفضل خضرا
-        // (الكود وصل فعلاً) والمشكلة بتتعرض في التقرير بس
+        // in Actions this turned the run itself red; here the run stays green
+        // (the code really arrived) and the problem only shows in the report
         text = '🟡 الكود وصل جوجل بس البوت مش بيرد!\n\n📦 ' + this.short(sha) + ' · ' + info.msg +
           ' · Version ' + info.version +
           '\n🤖 getMe فشل: راجع BOT_TOKEN أو الشبكة' +
@@ -338,7 +338,7 @@ const GitHubWatcher = {
     if (put.status !== 200 || !put.data || put.data.error) {
       return { ok: false, detail: 'HTTP ' + put.status + ' ' + ((put.data && put.data.error && put.data.error.message) || '') };
     }
-    // التحقق: ننزل تاني ونقارن بايت بايت
+    // verification: download again and compare byte by byte
     const back = this.scriptApi('GET');
     if (back.status !== 200 || !back.data || !back.data.files) return { ok: false, detail: 'verify GET HTTP ' + back.status };
     const map = {};
@@ -348,7 +348,7 @@ const GitHubWatcher = {
     return bad.length ? { ok: false, detail: 'mismatch: ' + bad.join(', ') } : { ok: true };
   },
 
-  // ── الحالة ──
+  // ── status ──
   markDeployed: function (sha) {
     const p = this.props();
     p.setProperty(GHD_P.DEPLOYED, sha);
@@ -373,7 +373,7 @@ const GitHubWatcher = {
     return o;
   },
 
-  // ── أوامر من المحرر ──
+  // ── commands from the editor ──
   setup: function () {
     ScriptApp.getProjectTriggers().forEach(function (t) {
       if (t && t.getHandlerFunction && t.getHandlerFunction() === 'ghdHeartbeat') ScriptApp.deleteTrigger(t);
@@ -400,7 +400,7 @@ const GitHubWatcher = {
   }
 };
 
-// ── نقاط الدخول اللي التريجرز بتناديها ──
+// ── the entry points the triggers call ──
 function ghdCheck() { return GitHubWatcher.check(); }
 function ghdHeartbeat() { return GitHubWatcher.heartbeat(); }
 function ghdSetup() { return GitHubWatcher.setup(); }

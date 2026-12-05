@@ -1,9 +1,9 @@
-// ═══════════════ نقاط الدخول ═══════════════
-// الطبقة: Entry · تريجرات جوجل + setup + doctor: البوابة الوحيدة بين جوجل وباقي النظام
+// ═══════════════ Entry points ═══════════════
+// Layer: Entry · Google triggers + setup + doctor: the only gateway between Google and the rest of the system
 function pollUpdates() { AppContext.polling().poll(); }
 
 function doPost(e) {
-  // 👁 ويبهوك GitHub (الـ Watcher): بييجي بـ ?token= ، والبوت العادي بـ ?secret=
+  // 👁 GitHub webhook (the Watcher): arrives with ?token= , the plain bot with ?secret=
   if (e && e.parameter && e.parameter.token) return GitHubWatcher.handlePost(e);
   try {
     if (!e || !e.postData || !e.postData.contents) return ContentService.createTextOutput('ok');
@@ -17,21 +17,21 @@ function doPost(e) {
   return ContentService.createTextOutput('ok');
 }
 
-// ── تشغّلها من المحرر ──
+// ── run these from the editor ──
 function installPolling() {
   AppContext.polling().install();
-  // تريجر المزامنة اليومية الساعة 4 صباحاً (ضمانة إن الداتابيز دايماً fresh)
+  // 4am daily sync trigger (a guarantee the database is always fresh)
   ScriptApp.getProjectTriggers().forEach(t => {
     if (t.getHandlerFunction() === 'dailySync') ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger('dailySync').timeBased().atHour(4).everyDays(1).create();
-  // 🌙 تريجر الديجست اليومي 23:30، التقرير قبل النوم
+  // 🌙 daily digest trigger at 23:30, the report before bed
   ScriptApp.getProjectTriggers().forEach(t => {
     if (t.getHandlerFunction() === 'dailySummary') ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger('dailySummary').timeBased().atHour(23).nearMinute(30).everyDays(1).create();
-  // 🗓️ v52: تريجر الباكاب الأسبوعي العميق (السبت 5 صباحاً · نسخة كاملة مستقلة، آخر 12 أسبوع)
-  //    لو حابب تظبط اليوم/الساعة من إعدادات GAS بدل الكود: شوف docs/SETUP.md §Weekly backup
+  // 🗓️ v52: weekly deep backup trigger (Saturday 5am · a full standalone copy, last 12 weeks kept)
+  //    to change the day/hour from the GAS UI instead of code: see docs/SETUP.md §Weekly backup
   ScriptApp.getProjectTriggers().forEach(t => {
     if (t.getHandlerFunction() === 'weeklyBackup') ScriptApp.deleteTrigger(t);
   });
@@ -61,11 +61,11 @@ function setup() {
 
 function clearLog() { AppContext.logRepo().clear(); Logger.log('Log cleared ✅'); }
 
-// 💾 المزامنة اليومية (التريجر بيناديها الساعة 4 صباحاً)
+// 💾 daily sync (the trigger calls it at 4am)
 function dailySync() {
   const n = AppContext.backup().syncTransactions();
   const clean = AppContext.backup().cleanup();
-  // 📸 v48: نسخة Drive كاملة لملف الشيت كله (كل التبويبات) مرة كل يوم
+  // 📸 v48: a full Drive copy of the whole spreadsheet file (every tab) once a day
   const snap = AppContext.backup().maybeDailySnapshot();
   AppContext.logRepo().info('BACKUP', 'daily sync: ' + n + ' tx | cleanup: ' + clean.removed +
     ' files' + (snap ? ' | snapshot: ' + snap.name : ''));
@@ -82,9 +82,9 @@ function dailySummary() {
     (lang === 'ar' ? '🌙 قبل ما تنام:\n\n' : '🌙 End of day:\n\n') + body + PerfMeter.footer(lang));
 }
 
-// 🗓️ v52: الباكاب الأسبوعي العميق · التريجر بيناديها (السبت 5 صباحاً افتراضياً)
-//    نسخة كاملة من ملف الشيت كله بأرشيف مستقل: آخر 12 أسبوع، بعيد عن اليومية (30 يوم)
-//    للتغيير من إعدادات GAS (من غير كود): Triggers → Add Trigger → weeklyBackup → Week timer
+// 🗓️ v52: the weekly deep backup · the trigger calls it (Saturday 5am by default)
+//    a full copy of the whole spreadsheet file with its own archive: last 12 weeks, separate from the daily series (30 days)
+//    to change it from the GAS UI (no code): Triggers → Add Trigger → weeklyBackup → Week timer
 function weeklyBackup() {
   const n = AppContext.backup().syncTransactions();
   const snap = AppContext.backup().weeklySnapshot();
@@ -99,8 +99,8 @@ function monthlyReport() {
       d => d.startsWith(DateUtils.month(-1))));
 }
 
-// 📋 شغّلها مرة واحدة، تسجيل كل الأوامر في منيو تليجرام
-// (نفس اللي بتعمله يدوي من BotFather، بس أوتوماتيك)
+// 📋 run once: registers every command in the Telegram menu
+// (same as doing it by hand from BotFather, just automatic)
 function setupMenuCommands() {
   if (!CONFIG.COMMAND_MENU || !CONFIG.COMMAND_MENU.length) {
     Logger.log('setupMenuCommands: CONFIG.COMMAND_MENU ناقص، المنيو مش اتسجل');
@@ -116,7 +116,7 @@ function setupMenuCommands() {
   }
 }
 
-// 🧠 شغّلها مرة بعد التحديث، مسح البرومبت المخزن عشان يتولد بالقواعد الجديدة
+// 🧠 run once after updating: clears the stored prompt so it regenerates with the new rules
 function migrateToV30() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const pr = ss.getSheetByName('Prompts');
@@ -128,7 +128,7 @@ function migrateToV30() {
   }
   Logger.log('V30 done ✅');
 }
-// 🩺 الفاحص الشامل، من دلوقتي دي أمر التحقق بعد أي تحديث
+// 🩺 the comprehensive checker; from now on this is the verification command after every update
 function doctor() {
   const lines = [];
   let failed = 0;
@@ -174,7 +174,7 @@ function doctor() {
       throw new Error('existsByMessageId ناقصة، شغّل آخر نسخة من الكود');
   });
   check('الحماية: حجز مسبق قبل نداء الـ AI', function () {
-    // 🛡️ اللي بيميّت السقوط الصامت: كل رساية AI بتتحجز في الطابور قبل النداء
+    // 🛡️ the thing that kills silent drops: every AI message is reserved in the queue before the call
     if (typeof AppContext.dispatcher().needsSlowAi !== 'function' ||
         typeof AppContext.retryQueue().ensureRow !== 'function')
       throw new Error('الحجز المسبق ناقص، شغّل آخر نسخة من الكود');
@@ -186,24 +186,24 @@ function doctor() {
       throw new Error('محرك التعديل بالريبلاي ناقص، شغّل آخر نسخة من الكود');
   });
   check('العداد: Amount بيتحدث من القبض الفعلي', function () {
-    // 💵 إصلاح ذاتي: عمود Amount في شيت الـ Runway بيتكتب من شيت المعاملات
+    // 💵 self-heal: the Amount column in the Runway sheet is rewritten from the transactions sheet
     const v = AppContext.runwayRepo().refreshAmount(AppContext.txRepo());
     if (v === undefined) throw new Error('refreshAmount ناقصة، شغّل آخر نسخة من الكود');
   });
   check('الأمانات: KINDS + holdsBook', function () {
-    // 🤝✋ v47: فلوس الناس اللي معايا ومخصصاتي، من غير ما تختلط بالديون ولا الدخل
+    // 🤝✋ v47: other people's money held with me and my earmarks, never mixed with debts or income
     if (!CONFIG.KINDS.hold_in || !CONFIG.KINDS.earmark)
       throw new Error('أنواع الأمانات ناقصة، شغّل آخر نسخة من الكود');
     AppContext.finance().holdsBook();
   });
   check('الخطة: RUNWAY_PLAN + runwayPlanStatus', function () {
-    // 📋 v47: خطة الصرف اللي بتيجي مع كل عداد جديد
+    // 📋 v47: the spending plan that arrives with every new runway
     if (!CONFIG.RUNWAY_PLAN || !CONFIG.RUNWAY_PLAN.length)
       throw new Error('بلوك RUNWAY_PLAN ناقص، شغّل آخر نسخة من الكود');
     AppContext.finance().runwayPlanStatus();
   });
   check('دورة المرتب والاستيراد: أوامر v48 + النسخ الكاملة', function () {
-    // 💼 v48: /salary و /cycle و /import + الباكاب الكامل لكل التبويبات
+    // 💼 v48: /salary and /cycle and /import + the full backup of every tab
     const map = AppContext.commands().map;
     if (typeof map.salary !== 'function' || typeof map.cycle !== 'function' ||
         typeof map.import !== 'function' ||
@@ -212,7 +212,7 @@ function doctor() {
       throw new Error('ميزات v48 ناقصة، شغّل آخر نسخة من الكود');
   });
   check('التمويل: عمود Source + /spend و /envelopes + الربط', function () {
-    // 💰 v49: مصدر التمويل لكل مصروف · الصرف من مخصص بفك المحجوز، ومن سلفة بره العداد
+    // 💰 v49: the funding source of every expense · spending from an earmark releases the reservation, from a loan stays off the counter
     const map = AppContext.commands().map;
     if (CONFIG.TX_HEADERS.indexOf('Source') === -1 ||
         typeof map.spend !== 'function' || typeof map.envelopes !== 'function')
@@ -225,12 +225,12 @@ function doctor() {
       throw new Error('LATE_LOG_DAYS ناقصة في الإعدادات');
   });
   check('الفاليديشن: مفيش قواعد قديمة بتمنع الكتابة في الشيت', function () {
-    // 🛡️ v48.1: قايمة مقفولة يدوية على عمود الفئة رفضت كتابة الميجرايشن (حادثة E195)
+    // 🛡️ v48.1: a hand-made closed validation list on the category column rejected the migration write (the E195 incident)
     const n = txValidationCount();
     if (n > 0) throw new Error(n + ' خلية عندها فاليديشن · شغّل clearLegacyValidations من المحرر');
   });
   check('التعديل بالأمر: ريبلاي بـ /spend أو دين = استبدال + وراثة المظروف', function () {
-    // ♻️ v49.1: أمر تسجيل مترود على مجموعة قديمة بيعدلها بدل ما يضيف عليها
+    // ♻️ v49.1: a recording command replied onto an old group edits it instead of adding on top
     const d = AppContext.dispatcher();
     if (typeof buildTxCommand !== 'function' ||
         typeof d.isCommandEditReply !== 'function' ||
@@ -241,7 +241,7 @@ function doctor() {
       throw new Error('قايمة أوامر التعديل ناقصة');
   });
   check('الخطة التكيفية: PlanService + /plan auto + المؤشرات', function () {
-    // 🧮 v50: الخطة بتتعلم من الدورات المقفولة وتوجه الفائض للديون
+    // 🧮 v50: the plan learns from closed cycles and routes the surplus to debts
     if (typeof PlanService !== 'function' ||
         typeof AppContext.plan().buildAdaptivePlan !== 'function' ||
         typeof AppContext.plan().healthMetrics !== 'function' ||
@@ -251,7 +251,7 @@ function doctor() {
       throw new Error('إعدادات ADAPTIVE ناقصة');
   });
   check('الإلغاء: صفوف void بدل المسح + رجوع الفلوس + السجل كامل', function () {
-    // ❌ v51: «امسح» و /undo بيقلبوا الحركة بصف إلغاء مرآة · الأصل بيفضل في الشيت
+    // ❌ v51: «امسح» and /undo flip the movement with a mirror void row · the original stays in the sheet
     const r = AppContext.txRepo();
     if (typeof r.voidGroup !== 'function' || typeof r.isVoided !== 'function' ||
         typeof r.getAllRaw !== 'function' || typeof r.lastLiveGroup !== 'function' ||
@@ -263,7 +263,7 @@ function doctor() {
       throw new Error('رد الإلغاء ناقص');
   });
   check('التصنيف: قايمة مقفولة + قاموس شخصي + تعلم من التصحيح', function () {
-    // 🧠 v51: خطة التصميم §5 · قواعد أول ثم AI، والتصحيح يبقى قاعدة
+    // 🧠 v51: design plan §5 · rules first then AI, and a correction becomes a rule
     if (typeof getCategoryHints !== 'function' || typeof saveCategoryHint !== 'function' ||
         typeof knownCategories !== 'function' || typeof learnFromCorrection !== 'function')
       throw new Error('محرك التصنيف والتعلم ناقص، شغّل آخر نسخة من الكود');
@@ -275,7 +275,7 @@ function doctor() {
       throw new Error('قاعدة القايمة المقفولة مش في البرومبت، شغّل migrateToV51');
   });
   check('الهستوري والباكاب الأسبوعي: أوامر v52', function () {
-    // 📜🗓️ v52: خطة التصميم §8 (التقارير) + §6 (التسجيل التاريخي)
+    // 📜🗓️ v52: design plan §8 (reports) + §6 (historical logging)
     if (typeof resolveHistoryDates !== 'function' ||
         typeof AppContext.ai().processHistory !== 'function' ||
         typeof AppContext.backup().weeklySnapshot !== 'function' ||
@@ -318,21 +318,21 @@ function doctor() {
   });
   check('التريجر: dailySummary', function () {
     const ok = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'dailySummary'; });
-    if (!ok) {   // 🌙 ناقص؟ هنعمله هنا، عشان الديجست اليومي مايفوتش أبداً
+    if (!ok) {   // 🌙 missing? we create it here, so the daily digest is never lost
       ScriptApp.newTrigger('dailySummary').timeBased().atHour(23).nearMinute(30).everyDays(1).create();
       AppContext.logRepo().info('TRIGGER_CREATED', 'dailySummary 23:30');
     }
   });
   check('التريجر: weeklyBackup', function () {
     const ok = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'weeklyBackup'; });
-    if (!ok) {   // 🗓️ v52: ناقص؟ الاتجاه الافتراضي (السبت 5 ص) · عايز يوم/ساعة تانية؟ SETUP.md §Weekly backups
+    if (!ok) {   // 🗓️ v52: missing? the default direction (Saturday 5am) · want another day/hour? SETUP.md §Weekly backups
       ScriptApp.newTrigger('weeklyBackup').timeBased()
         .onWeekDay(ScriptApp.WeekDay.SATURDAY).atHour(5).create();
       AppContext.logRepo().info('TRIGGER_CREATED', 'weeklyBackup Saturday 5am');
     }
   });
   check('المنيو: مسجل عند تليجرام', function () {
-    AppContext.notifier().syncMenu();   // 📋 لو ناقص بيتسجل قبل الفحص، إصلاح ذاتي
+    AppContext.notifier().syncMenu();   // 📋 if short it re-registers before the check, self-heal
     const res = AppContext.telegram().api('getMyCommands', {});
     if (!res.result || res.result.length < 20)
       throw new Error('مسجل ' + (res.result || []).length + ' بس');

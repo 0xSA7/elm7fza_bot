@@ -1,5 +1,5 @@
-// ═══════════════ جذر التركيب ═══════════════
-// الطبقة: Composition · بناء كل الخدمات مرة واحدة (lazy) في مكان واحد
+// ═══════════════ Composition root ═══════════════
+// Layer: Composition · builds every service once (lazy) in one place
 const AppContext = {
   _cache: {},
 
@@ -41,7 +41,7 @@ const AppContext = {
         (this._cache.fin = new FinanceService(this.txRepo(), this.budgetRepo(), this.lang(), this.runwayRepo()));
   },
   plan() {
-    // 🧮 v50: الخطة التكيفية · محرك §7 في خطة التصميم
+    // 🧮 v50: the adaptive plan · the §7 engine of the design plan
     return this._cache.plan || (this._cache.plan = new PlanService(
       this.txRepo(), this.runwayRepo(), this.finance(), this.props()));
   },

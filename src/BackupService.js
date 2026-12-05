@@ -1,5 +1,5 @@
-// ═══════════════ النسخ الاحتياطي ═══════════════
-// الطبقة: Data · مزامنة الدرايف اليومية المضغوطة
+// ═══════════════ Backups ═══════════════
+// Layer: Data · the compressed daily Drive sync
 class BackupService {
   constructor(txRepo, props) { this.tx = txRepo; this.props = props; }
 
@@ -12,8 +12,8 @@ class BackupService {
     return folder;
   }
 
-  // كتابة مضغوطة: بترمي القديم وتكتب .gz جديد
-  // (الشيت هو المصدر الحقيقي للداتا، فالاستبدال آمن 100%)
+  // compressed write: throws the old file away and writes a new .gz
+  // (the sheet is the real source of the data, so replacing is 100% safe)
   writeCompressed(baseName, content) {
     const folder = this.folder();
     const gzName = baseName + '.gz';
@@ -31,9 +31,9 @@ class BackupService {
     file.setContent(content);
   }
 
-  // ── المعاملات: الداتا الكاملة، مضغوطة وبتتحدث مع كل عملية ──
-  // 📝 v51: القراية الخام بالملغي (getAllRaw) مش الحية بس · الباكاب مرجع المراجعة:
-  //    كل صف أصلي وصف إلغائه موجودين، مفيش أي حاجة بتضيع من سجل الحسابات
+  // ── transactions: the full data, compressed, refreshed on every change ──
+  // 📝 v51: the RAW read including cancelled rows (getAllRaw), not just live ones · the backup is the audit reference:
+  //    every original row and its cancellation row are both there, nothing ever leaves the ledger
   syncTransactions() {
     const rows = this.tx.getAllRaw();
     const lines = rows.map(t => JSON.stringify(this.toRecord(t)));
@@ -44,18 +44,18 @@ class BackupService {
     return rows.length;
   }
 
-  // 📸 v48: نسخة كاملة من ملف الشيت كله · كل التبويبات (حتى الجديدة اللي بتتحجز بعدين)
-  //    التراجع الأقصى لو أي حاجة راحت غلط، مش بس المعاملات
+  // 📸 v48: a full copy of the whole spreadsheet file · every tab (even ones reserved later)
+  //    the maximum rollback if anything goes wrong, not just the transactions
   snapshotSpreadsheet() {
     return this.snapshotAs(CONFIG.BACKUP.SNAPSHOT_PREFIX);
   }
 
-  // 💾 المحرك المشترك: نسخة كاملة بس_prefix معين (يومي أو أسبوعي)
+  // 💾 the shared engine: a full copy under a given prefix (daily or weekly)
   snapshotAs(prefix) {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const folder = this.folder();
     const name = prefix + DateUtils.today();
-    // نسخة اليوم موجودة (أمر /backup تاني نفس اليوم)؟ بنشيلها ونعملها من جديد
+    // today's copy already exists (a second /backup the same day)? remove it and make a fresh one
     const old = folder.getFilesByName(name);
     while (old.hasNext()) old.next().setTrashed(true);
     DriveApp.getFileById(ss.getId()).makeCopy(name, folder);
@@ -64,13 +64,13 @@ class BackupService {
     return { name: name, removed: pruned.removed };
   }
 
-  // 🗓️ v52: النسخة الأسبوعية العميقة · تريجر weeklyBackup بيناديها
-  //    نفس ملف الشيت كله، بس بأرشيف أطول (آخر 12 أسبوع) مستقل عن اليومية
+  // 🗓️ v52: the weekly deep copy · the weeklyBackup trigger calls it
+  //    same whole spreadsheet file, but a longer archive (last 12 weeks) independent of the daily one
   weeklySnapshot() {
     return this.snapshotAs(CONFIG.BACKUP.WEEKLY_PREFIX);
   }
 
-  // 🧹 الاحتفاظ بآخر N نسخة بادئة معينة (الأحدث بالاسم · التاريخ جوه الاسم)
+  // 🧹 keep the last N copies with a given prefix (newest by name · the date is inside the name)
   pruneByPrefix(prefix, keep) {
     try {
       const names = [];
@@ -79,7 +79,7 @@ class BackupService {
         const n = String(files.next().getName());
         if (n.indexOf(prefix) === 0) names.push(n);
       }
-      names.sort().reverse();   // الأحدث أول (المقارنة النصية للتواريخ ISO شغالة صح)
+      names.sort().reverse();   // newest first (text comparison works for ISO dates)
       let removed = 0;
       names.slice(keep).forEach(n => {
         const it = this.folder().getFilesByName(n);
@@ -89,13 +89,13 @@ class BackupService {
     } catch (e) { return { removed: 0, error: String(e) }; }
   }
 
-  // 🧹 الاحتفاظ بآخر N نسخة (الأحدث بالاسم · التاريخ جوه الاسم)
+  // 🧹 keep the last N copies (newest by name · the date is inside the name)
   pruneSnapshots() {
     return this.pruneByPrefix(CONFIG.BACKUP.SNAPSHOT_PREFIX, CONFIG.BACKUP.SNAPSHOT_KEEP);
   }
 
-  // ⏰ نسخة واحدة في اليوم بالظبط (بيناديها المزامنة اليومية) ·
-  //    لو /backup اتعمل بإيدك النهارده، التريجر الصباحي مش بيكرر نسخة تانية
+  // ⏰ exactly one copy per day (the daily sync calls it) ·
+  //    if /backup was run by hand today, the morning trigger does not add a second copy
   maybeDailySnapshot() {
     try {
       const today = DateUtils.today();
@@ -115,12 +115,12 @@ class BackupService {
         ? Utilities.formatDate(t.createdAt, DateUtils.tz, "yyyy-MM-dd'T'HH:mm:ss")
         : String(t.createdAt),
       source: t.source || '',
-      void_ref: t.voidRef || ''   // ❌ v51: صفوف الإلغاء بتربط بالمجموعة الأصلية
+      void_ref: t.voidRef || ''   // ❌ v51: void rows link back to their original group
     };
   }
 
-  // ── أرشيف اللوق: المهم بس (ERROR/WARN)، ملف شهري واحد مضغوط ──
-  // لو الدفعة كلها INFO → مفيش كتابة أصلاً
+  // ── log archive: the important part only (ERROR/WARN), one compressed monthly file ──
+  // if the whole batch is INFO → no write at all
   archiveLog(rows) {
     try {
       const important = rows.filter(r => CONFIG.BACKUP.ARCHIVE_LEVELS.indexOf(r[1]) !== -1);
@@ -141,10 +141,10 @@ class BackupService {
         update_id: r[4], lang: r[5], details: r[6], raw: r[7]
       }));
       this.writeCompressed(baseName, content + newLines.join('\n'));
-    } catch (e) { /* الأرشيف عمره ما يكسر التشغيل */ }
+    } catch (e) { /* the archive never breaks a run */ }
   }
 
-  // ── التنظيف الدوري: أرشيف أقدم من سنة + ملفات النسخة القديمة غير المضغوطة ──
+  // ── periodic cleanup: archives older than a year + old uncompressed backup files ──
   cleanup() {
     try {
       const folder = this.folder();
@@ -154,14 +154,14 @@ class BackupService {
       while (files.hasNext()) {
         const f = files.next();
         const name = f.getName();
-        // 📸 النسخ اليومية الكاملة بتتنظم لوحدها في pruneSnapshots، مش هنا
+        // 📸 full daily copies prune themselves in pruneSnapshots, not here
         if (name.indexOf(CONFIG.BACKUP.SNAPSHOT_PREFIX) === 0) continue;
-        // 1) أرشيف لوق قديم (المقارنة النصية yyyy-MM شغالة صح)
+        // 1) old log archive (text comparison works for yyyy-MM)
         if (name.indexOf(CONFIG.BACKUP.LOG_PREFIX) === 0 && name.indexOf('.gz') !== -1) {
           const month = name.replace(CONFIG.BACKUP.LOG_PREFIX, '').replace('.jsonl.gz', '');
           if (month && month < cutoff) { bytes += f.getSize(); f.setTrashed(true); removed++; continue; }
         }
-        // 2) ملفات النسخة القديمة (transactions.jsonl غير المضغوط + log_batch_*)
+        // 2) old-format files (uncompressed transactions.jsonl + log_batch_*)
         if (name === CONFIG.BACKUP.TX_FILE ||
             (name.indexOf('log_batch_') === 0 && name.indexOf('.jsonl') !== -1)) {
           bytes += f.getSize(); f.setTrashed(true); removed++;
@@ -179,7 +179,7 @@ class BackupService {
     while (files.hasNext()) { const f = files.next(); count++; bytes += f.getSize(); }
     return { files: count, sizeKB: Math.round(bytes / 1024 * 10) / 10 };
   }
-    // 💾 Debounce: علامة "في جديد" والمزامنة الحقيقية مرة واحدة في آخر الدورة
+    // 💾 debounce: a "something new" flag, and the real sync once at the end of the cycle
   markDirty() { this._dirty = true; }
   flushIfDirty() {
     if (!this._dirty) return;
