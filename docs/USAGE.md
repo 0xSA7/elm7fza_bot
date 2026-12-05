@@ -499,6 +499,35 @@ Run `/doctor` once from Telegram after updating: it registers `/history` in
 the menu and creates the weekly backup trigger if missing. No migration
 needed — no schema changed.
 
+## The reports stage (v59): statement, month review, search modes, features
+
+**`/statement <name>`** — one person's full account: the last 15 debt/hold movements
+with them, the current balance per currency on each side, and the age of the oldest
+unreturned portion (the earliest movement from which today's balance still nets out).
+Family words unify automatically (`/statement ماما` = Mother). Every movement in the
+list is reply-editable like any other.
+
+**`/report`** — this month vs last month: totals with the percentage change, category
+by category (`this month ← last` with the delta), the top 5 single expenses of the
+month, and your burn rate (month spend ÷ days elapsed).
+
+**`/search`** got two new modes: a number searches by exact amount
+(`/search 300`), and `d/m` or `d/m/yyyy` searches by day (`/search 30/11`). Words
+still search notes, categories and original messages.
+
+**Feature flags (`/features`)** — the owner's remote control. The list shows every
+optional feature with its state; `/features anomaly_alert off` toggles. Core features
+(parsing, saving, dedup, edit/cancel, undo, polling, backups, doctor, selftest) are
+welded on and cannot be turned off. Upcoming features (investments, zakat, whatif)
+sit on the switchboard marked «لسه ما اتبنى» and refuse toggling until they exist.
+The nightly digest carries an anomaly line (today's spending at 3× or more of your
+two-week average) when `anomaly_alert` is on.
+
+**The Live column (v59)** — after updating, run `/dashboard` once: a `Live` formula
+column lands on the Transactions tab and every dashboard formula (monthly trend,
+categories, debt book, cycle health, FX) starts counting only live rows, exactly
+like the bot's own reads. Cancelled originals no longer inflate the sheet numbers.
+
 ## Commands reference
 
 **Money views**
@@ -512,7 +541,9 @@ needed — no schema changed.
 | `/top` | highest spending items this month |
 | `/budget` | budget status per category (Budgets tab holds the limits) |
 | `/last` | last 5 transactions |
-| `/search كلمة` | full-text search over notes and original messages |
+| `/search كلمة\|300\|30/11` | search by word, exact amount, or day |
+| `/statement اسم` | 📄 one person's full account with the oldest unreturned portion's age |
+| `/report` | 📊 this month vs last month, top 5 items, burn rate |
 | `/category مواصلات` | all transactions of one category |
 | `/dashboard` | rebuilds and links the charts sheet |
 | `/export` | CSV of every live movement (cancelled ones stay in the sheet and the Drive backup) |
@@ -553,6 +584,7 @@ needed — no schema changed.
 | `/debug` | deep diagnostic dump |
 | `/doctor` | 🩺 full self-check: heals triggers, menu, prompts; runs the security audit (secrets in Script Properties, no token shape in the Log tab, Sheet not shared publicly, doPost disabled or protected) and the regression samples; prints the measured sheet-read time (v53) |
 | `/selftest` | 🧪 the 19 regression samples on their own: date resolving, local brain, salary top-up, paste routing, model rules, truncation salvage, the history prompt · dry-run, zero tokens, nothing written (v53) |
+| `/features` | 🎛️ list and toggle optional features (`/features anomaly_alert off`); core features stay on |
 | `/ping` | is the bot alive |
 | `/backup` | force a Drive sync + a full snapshot of every tab now |
 

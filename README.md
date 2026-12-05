@@ -5,7 +5,7 @@
 > chat, thinks with Gemini, keeps its books in Google Sheets, and runs for $0/month
 > on Google Apps Script.
 
-**Bot:** @elm7fza_bot · **Stack:** Google Apps Script + Google Sheets + Gemini + Telegram Bot API + GitHub Actions · **Tests:** 310, all green · **Released versions:** 53.3 · **License:** MIT
+**Bot:** @elm7fza_bot · **Stack:** Google Apps Script + Google Sheets + Gemini + Telegram Bot API + GitHub Actions · **Tests:** 324, all green · **Released versions:** 59 · **License:** MIT
 
 **بالمصري، لو مش حابب تقرا الإنجليزي:** ده بوت محاسبة شخصية بتكلمه بالعامية
 المصرية زي ما بتتكلم مع صاحبك: «صرفت ٣٥ مواصلات»، «استلفت ٥٠٠ من أمي»،
@@ -46,10 +46,10 @@ piece works, and how to build your own from zero.
 | Debt book | What I owe, what I'm owed, repayments that actually reduce balances, every currency on its own line (EGP + USD never mixed) |
 | Holds & earmarks | «حد ساب عندي فلوس» or «خصصت للموبايل»: money in your pocket the daily allowance never touches (`/hold`, `/aside`, `/envelopes`) |
 | Learning | Correct a category once and the rule is learned, saved, and applied locally at zero tokens from then on (`/hints`) |
-| Reports | today, week, month, 3-month stats, top items, budgets, dashboard with charts (monthly trend, categories, debt book per currency, cycle health, foreign currencies with FX estimate) |
+| Reports | today, month, 3-month stats, budgets, dashboard with charts (monthly trend, categories, debt book per currency, cycle health, foreign currencies with FX estimate), `/report` month-over-month with top items and burn rate, `/statement` per-person account with aging of the oldest unreturned money, `/search` by word, amount or date |
 | Reliability | Global poll lock, ack-before-process, write-ahead retry queue (12h), dedup by update id |
 | Backups | Every change syncs a compressed JSONL to Drive; a full copy of the whole spreadsheet (all tabs) lands daily (last 30 kept) **and weekly** (last 12 weeks kept, `weeklyBackup` trigger); `/export` gives you CSV anytime |
-| Ops | `/doctor` self-heals triggers and menus, runs a security audit (secrets, logs, Drive sharing, web app) and the regression samples, and prints the measured sheet-read time; `/selftest` runs the 19 samples on its own (dry-run, zero tokens); `/status`, `/debug` (v53) |
+| Ops | `/doctor` self-heals triggers and menus, runs a security audit (secrets, logs, Drive sharing, web app) and the regression samples, and prints the measured sheet-read time; `/selftest` runs the 19 samples on its own (dry-run, zero tokens); `/features` toggles optional features on and off (core features are welded on; upcoming ones sit on the switchboard until they exist); `/status`, `/debug` |
 | Deploy | One command: tests, version bump, commit, push, CI ships to Google and reports on Telegram |
 | Watcher | GitHub webhook + one-shot check: if Actions never ran or failed after green tests, GAS deploys the code itself (snapshot first); daily heartbeat alerts once per undeployed commit |
 
@@ -150,6 +150,9 @@ single responsibility.
 | v52.1 | History hotfix (the 4/12 incident): a pasted chat log takes the /history path on its own, WhatsApp metadata parses without a year, a cut AI reply is salvaged instead of becoming «مش متأكد قصدك», /history and raw pastes reserve a retry-queue row, `tidySheets` |
 | v53 | Safety net: `/selftest` (19 regression samples, dry-run, run by the doctor too), security audit in `/doctor` (secrets, logs, Drive sharing, web app), performance meter for the sheet read, restore runbook in the docs |
 | v53.3 | Cash-honest counter: debt repayments, lending and collections now move the runway (the owner's 5/12 arithmetic was right: 9,760 left, not 21,810); `/runway` lists debt movements; saving rate = income − spending − debt service; no «✈️ باقي» line on replies; menu ordered by real usage and self-reordering |
+| v53.4 | The report net line matches the runway exactly; nine rarely-used commands off the menu (handlers stay) |
+| v58 | All 601 code comments translated to English with a CI guard (string literals, regex patterns and «quoted UI strings» exempt) |
+| v59 | The reports stage: `/statement`, `/report`, `/search` amount/date modes, the Live column (dashboard formulas count only live rows), feature flags with `/features`, the nightly anomaly line |
 
 ## Quick start
 

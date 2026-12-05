@@ -13,6 +13,59 @@ The same announcements users receive on Telegram live in `src/Changelog.js`
 
 ---
 
+## v59 · التقارير والتحكم — 2026-12-05
+
+The reports stage of the roadmap (its "v54"), delivered after v58 by the owner's
+ordering. Three commits (59.0 statements+report+search / 59.1 the Live column /
+59.2 feature flags), +12 tests.
+
+### 📄 59.0 · `/statement`, `/report`, `/search` modes
+
+- `/statement <name>`: the last 15 debt/hold movements with one person, the balance
+  per currency on each side, and the **aging of the oldest unreturned portion**:
+  the earliest movement from which today's balance still nets out (`sum(i..end) ==
+  balance` with an increasing movement at `i`). Family words unify through
+  `canonicalPerson`. Every listed movement stays reply-editable.
+- `/report`: this month vs last month — totals with the percentage change,
+  category by category with the delta, the top 5 single expenses, and the burn
+  rate. All base-currency.
+- `/search`: a number searches by exact amount, `d/m` (or `d/m/yyyy`) by day;
+  words keep the old behavior.
+
+### 🧹 59.1 · the Live column
+
+- The v51 cancellation ledger left cancelled originals in the sheet, and the
+  dashboard formulas (SUMIFS by kind/category/currency/date) happily counted
+  them. The bot's reads filtered; the sheet's formulas did not.
+- `ensureLiveColumn()` (DashboardService): a `Live` header at column L and one
+  `=COUNTIF($K$2:$K$<last>,H<row>)=0` formula per row (TRUE when no void row
+  points at the row's message id). Refreshed on every build, so appended rows are
+  always covered. Every dashboard SUMIFS (monthly, categories, debt book, cycle
+  health, FX) now carries `Transactions!$L:$L,TRUE`.
+- `tidySheets` preserves column L; `migrateToV54()` snapshots, builds once and
+  announces. Run `/dashboard` once after updating.
+
+### 🎛️ 59.2 · feature flags
+
+- `CONFIG.FEATURES`: nine **core** features welded on (parsing, saving, dedup,
+  edit/cancel, undo, polling, backups, doctor, selftest) and an OPTIONAL registry
+  where each entry carries a label, a default, and a `soon` marker for the
+  not-yet-built (investments, zakat, whatif).
+- `FeatureFlags` (Core.js): overrides persist in the `FEATURES` Script Property;
+  `/features` lists and toggles; core and soon entries refuse politely; unknown
+  keys are rejected. `/statement` and `/report` are the first gated commands.
+- The nightly digest gained an **anomaly line** (flag `anomaly_alert`): today's
+  EGP spending at 3× or more of the two-week average (at least 3 history days) —
+  pure statistics, zero AI.
+
+### After updating
+
+1. `/dashboard` once (the Live column + rebuilt formulas).
+2. `/features` to see the switchboard; everything ships on its defaults.
+3. `/doctor` and `/selftest` stay green; nothing else to run.
+
+---
+
 ## v58 · كود موثّق بالإنجليزي — 2026-12-05
 
 Owner decision (5/12): comments in the code are English from now on; the Egyptian

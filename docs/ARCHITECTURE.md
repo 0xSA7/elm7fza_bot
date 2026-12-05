@@ -67,7 +67,7 @@ declaring its layer and its one responsibility:
 | GitHubWatcher.js | Ops | deploy safety net: GitHub webhook (`?token=`), one-shot check after 20 min, fallback deploy with Drive snapshot, daily heartbeat |
 | PollingEngine.js | Engine | locked poll loop, offset ack, error triage |
 | RetryQueue.js | Reliability | write-ahead reservation + retries up to 12h |
-| Core.js | Kernel | errors, date/text utils, language, dedup, version notice, personal dictionaries (hints/aliases), category gate |
+| Core.js | Kernel | errors, date/text utils, language, dedup, version notice, personal dictionaries (hints/aliases), category gate, FeatureFlags |
 | Config.js | Config | runtime constants: sheets, categories, intents, kinds |
 | Strings.js | Presentation | STR, MESSAGES, KEYBOARD, BUTTONS, I18n: every sentence |
 | Changelog.js | Presentation | per-version welcome messages |
@@ -421,6 +421,9 @@ verdict. Rule: every new real-world parsing bug becomes a new sample in
   `/doctor` self-heals the Telegram menu from that list.
 - New regression sample: push `{ kind, name, check }` into `SELFTEST_SAMPLES`
   (SelfTest.js); the check throws with the detail when the expectation fails.
+- New optional feature: register it in `CONFIG.FEATURES.OPTIONAL` (with `def` and,
+  until built, `soon: true`), gate the command with `FeatureFlags.isEnabled(key)`,
+  and it appears on the `/features` switchboard automatically.
 - New category: `DEFAULT_CATEGORIES` + `CATEGORY_AR_EN` + `QUICK_MAP` entries.
 - New report: a method on `FinanceService` reading through the repositories,
   plus strings in `STR` (ar/en).
