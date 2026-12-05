@@ -13,6 +13,53 @@ The same announcements users receive on Telegram live in `src/Changelog.js`
 
 ---
 
+## v60 · الميزانية الهجينة — 2026-12-05
+
+The owner's own budgeting system, requested with his 5/12 table: four classic
+methods welded into one command. One commit for the engine and one for the
+records, +17 tests (341 total).
+
+### 🧮 The system (`/budget`, flag: `hybrid_budget`)
+
+- **Zero-Based**: every pound of the window's income (the active salary cycle,
+  or the calendar month with no cycle) gets a job the moment it is counted.
+- **Pay Yourself First**: the protected 60% leads the report — emergency 20%,
+  short-term goals 10%, wealth building 10%, debt repayment 20% — and living
+  gets the remaining 40% (needs & obligations 35%, luxury 5%).
+- **Envelopes**: six independent envelopes, each with allocation, actual
+  movement and consumption %. Spending envelopes warn at 80% (⚠️) and breach
+  at 100% (🚨). The debt envelope deliberately never turns red for overpaying:
+  repaying more than allocated earns 💪, because acceleration is a win. The
+  three savings envelopes share one honest actual: net earmarks of the window
+  (`/aside` minus `/unaside`, so a `/spend` release never double-counts).
+- **Debt Avalanche**: `/budget rate فلان 10` sets a debt's monthly cost %
+  (stored in the `DEBT_RATES` Script Property, `off` clears it). The report
+  ranks EGP debts costliest-first with «ابدأ بيه» on the target; `/debts`
+  carries a pointer once any cost exists.
+- Category mapping is a total partition: needs = Food, Groceries, Utilities,
+  Home, Transport, Health, Education, Other; luxury = Outings, Entertainment,
+  Clothes, Gifts, Personal. EGP only; loan-funded purchases stay outside (v49).
+
+### 🖨️ The surfaces
+
+- `/budget 35 5 20 20 10 10` edits the ratios in the owner's table order
+  (zeros allowed, sum exactly 100; `BUDGET_RATIOS` property), `/budget reset`
+  returns the default table. Junk in the property falls back to defaults.
+- The report ends with the reality line — «فاضل معاك في العداد فعلاً» — the
+  same cash-honest number `/runway` shows, and a hint line.
+- The nightly digest gains one compact budget state line (flag-gated).
+- `/budget` returns to the Telegram menu (39 commands) next to `/cycle`; the
+  old per-category caps (Budgets tab) keep firing on every save and appear
+  under the hybrid report when limits exist.
+
+### After updating
+
+Nothing to run. `/budget` works immediately on the live cycle; set debt costs
+with `/budget rate` whenever you want the avalanche order. `/doctor` and
+`/selftest` stay green.
+
+---
+
 ## v59 · التقارير والتحكم — 2026-12-05
 
 The reports stage of the roadmap (its "v54"), delivered after v58 by the owner's

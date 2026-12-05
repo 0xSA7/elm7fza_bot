@@ -5,7 +5,7 @@
 > chat, thinks with Gemini, keeps its books in Google Sheets, and runs for $0/month
 > on Google Apps Script.
 
-**Bot:** @elm7fza_bot · **Stack:** Google Apps Script + Google Sheets + Gemini + Telegram Bot API + GitHub Actions · **Tests:** 324, all green · **Released versions:** 59 · **License:** MIT
+**Bot:** @elm7fza_bot · **Stack:** Google Apps Script + Google Sheets + Gemini + Telegram Bot API + GitHub Actions · **Tests:** 341, all green · **Released versions:** 60 · **License:** MIT
 
 **بالمصري، لو مش حابب تقرا الإنجليزي:** ده بوت محاسبة شخصية بتكلمه بالعامية
 المصرية زي ما بتتكلم مع صاحبك: «صرفت ٣٥ مواصلات»، «استلفت ٥٠٠ من أمي»،
@@ -42,6 +42,7 @@ piece works, and how to build your own from zero.
 | Correction | Reply to any old message to edit it, or say «امسح» to cancel it: the original stays in the sheet with a void row next to it, and the money returns in every total |
 | Salary cycle | `/salary 8400` opens a cycle from the pay date; the runway is salary-anchored, reopens itself on income and is cash-honest (debt repayments, lending and collections move it; borrowed money stays outside); `/cycle` reports on the cycle (not the misleading calendar month) with health metrics: burn vs allowance, remaining, projected cycle end, debt service (DTI) |
 | Adaptive plan | `/plan auto`: a plan that learns from your last three closed cycles — basics, health and treats from real averages + reserve, 25% debt payoff with a floor, 5% savings; every number editable from Script Properties |
+| Hybrid budget | `/budget` (v60): the owner's four-method system — Zero-Based (every pound of the cycle's income gets a job), Pay Yourself First (60% protected before living: emergency 20% + goals 10% + wealth 10% + debt 20%; living gets 40%: needs 35% + luxury 5%), six independent envelopes with an 80% warning line (overpaying debt earns 💪, never 🚨), and a Debt Avalanche (set each debt's monthly cost with `/budget rate`, extra payments attack the costliest first). Ratios editable with `/budget 35 5 20 20 10 10`; the reality line shows what the counter actually holds |
 | Funding sources | Every expense knows where its money came from: your counter, an earmark envelope (`/spend`), or borrowed money (never touches the salary counter); late logging triggers an immediate honest warning |
 | Debt book | What I owe, what I'm owed, repayments that actually reduce balances, every currency on its own line (EGP + USD never mixed) |
 | Holds & earmarks | «حد ساب عندي فلوس» or «خصصت للموبايل»: money in your pocket the daily allowance never touches (`/hold`, `/aside`, `/envelopes`) |
@@ -153,6 +154,7 @@ single responsibility.
 | v53.4 | The report net line matches the runway exactly; nine rarely-used commands off the menu (handlers stay) |
 | v58 | All 601 code comments translated to English with a CI guard (string literals, regex patterns and «quoted UI strings» exempt) |
 | v59 | The reports stage: `/statement`, `/report`, `/search` amount/date modes, the Live column (dashboard formulas count only live rows), feature flags with `/features`, the nightly anomaly line |
+| v60 | The hybrid budget: `/budget` back on the menu with Zero-Based + Pay Yourself First + six envelopes (owner's 5/12 table: 35/5/20/20/10/10) + Debt Avalanche (`/budget rate`), the nightly digest budget line, flag-gated (`hybrid_budget`) |
 
 ## Quick start
 

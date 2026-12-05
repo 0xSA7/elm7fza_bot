@@ -60,6 +60,7 @@ declaring its layer and its one responsibility:
 | TelegramClient.js | Client | Bot API wrapper |
 | FinanceService.js | Domain | reports, runway math, debt book, budget warnings |
 | PlanService.js | Domain | v50 adaptive plan engine: cycle history, 8-step algorithm, health metrics |
+| BudgetService.js | Domain | v60 hybrid budget engine: the owner's ratio table (BUDGET_RATIOS property), the cycle/month window, zero-based allocation, per-envelope actuals (categories / repay_out / net earmarks), the debt avalanche (DEBT_RATES property) and the digest line |
 | Models.js | Domain | Transaction, ExtractionResult; AI category gate (closed list) |
 | DashboardService.js | Reports | builds the Dashboard tab with charts |
 | Repositories.js | Data | sheet access layer for all 8 tabs; live/raw reads; the void engine |

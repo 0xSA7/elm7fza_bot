@@ -528,6 +528,42 @@ column lands on the Transactions tab and every dashboard formula (monthly trend,
 categories, debt book, cycle health, FX) starts counting only live rows, exactly
 like the bot's own reads. Cancelled originals no longer inflate the sheet numbers.
 
+## The hybrid budget (v60)
+
+`/budget` is the owner's own system, four classic methods welded into one
+report:
+
+- **Zero-Based Budgeting**: every pound of the cycle's income gets a job the
+  moment it is counted. The report starts from «الدخل: 25,500ج · كل جنيه له
+  وظيفة».
+- **Pay Yourself First**: the protected block is allocated before living —
+  emergency 20%, short-term goals 10%, wealth building 10%, debt repayment 20%
+  (60% total). Only then comes living: needs & obligations 35% and luxury 5%
+  (40%). The protected block leads the report because that IS the method.
+- **Envelope budgeting**: six independent envelopes, each with its allocation,
+  its actual movement and its consumption percentage. A spending envelope that
+  crosses 80% gets ⚠️ and one that crosses 100% gets 🚨. The debt envelope is
+  different on purpose: repaying MORE than allocated is acceleration, not a
+  breach — it earns 💪. The three savings envelopes share one honest measure:
+  «اتحجز فعلياً من المخصصات» is the net of your `/aside` and `/unaside` in the
+  window (an earmark released by `/spend` never double-counts: the expense
+  lands in its category envelope, the release walks the savings back).
+- **Debt Avalanche**: give each debt its monthly cost with
+  `/budget rate فلان 10` (a percentage per month; `off` clears it) and the
+  report ranks your EGP debts costliest-first, with «ابدأ بيه» on the target.
+  `/debts` carries a pointer to the order once any cost is set.
+
+The window is the active salary cycle; with no cycle it falls back to the
+calendar month. The last line is the reality check: «فاضل معاك في العداد
+فعلاً» — the cash-honest counter, the same number `/runway` shows.
+
+The ratios are yours, not the bot's: `/budget 35 5 20 20 10 10` (in the
+owner's table order: needs, luxury, debt, emergency, goals, wealth; zeros
+allowed, sum must be 100) and `/budget reset` returns the default table.
+The whole feature sits behind the `hybrid_budget` flag (`/features`), and the
+nightly digest gains one compact state line. Per-category caps in the Budgets
+tab keep working on every save and still appear under the hybrid report.
+
 ## Commands reference
 
 **Money views**
@@ -539,7 +575,7 @@ like the bot's own reads. Cancelled originals no longer inflate the sheet number
 | `/month` | this month |
 | `/stats` | statistics and 3-month comparison |
 | `/top` | highest spending items this month |
-| `/budget` | budget status per category (Budgets tab holds the limits) |
+| `/budget` | 🧮 the hybrid budget: every pound of the cycle's income allocated across the six envelopes, actual spending vs allocation, the avalanche order, and the reality line (v60) |
 | `/last` | last 5 transactions |
 | `/search كلمة\|300\|30/11` | search by word, exact amount, or day |
 | `/statement اسم` | 📄 one person's full account with the oldest unreturned portion's age |
@@ -562,6 +598,8 @@ like the bot's own reads. Cancelled originals no longer inflate the sheet number
 | `/spend غرض 3000 [date]` | 💰 spend from an earmark envelope (released once, never double-counted) |
 | `/envelopes` | 💰 every envelope: set aside / spent / remaining |
 | `/plan [55 5 10 15 15]` | view the spending plan, change the percentages (`reset` for default), or `/plan auto` / `/plan auto 15920` for the adaptive plan |
+| `/budget 35 5 20 20 10 10` | 🧮 the six hybrid ratios in the table order (zeros allowed, sum 100) · `/budget reset` for the default table |
+| `/budget rate فلان 10` | ⚔️ a debt's monthly cost % for the avalanche (`/budget rate فلان off` clears it) |
 | `/salary 8400 [date]` | 💼 record salary (varies each cycle), rotate the cycle |
 | `/cycle` | 🔁 the current salary-cycle report (pay date to pay date) |
 | `/import` + lines | 📥 bulk import: one movement per line with its date, or send a CSV file |
@@ -600,7 +638,9 @@ like the bot's own reads. Cancelled originals no longer inflate the sheet number
 ## The daily digest
 
 Every night at 23:30 you get a summary before bed: income, spending, whether
-you're on pace for the runway, tomorrow's allowance. If AI servers were busy,
+you're on pace for the runway, tomorrow's allowance, and (v60) one compact
+budget line — every spending envelope with its consumption percentage and its
+mark. If AI servers were busy,
 the queue message is honest about it and confirms on success (up to 12h later).
 If reading the sheet ever takes longer than a second and a half, a small
 «⏱» line reports the measured time (v53): growth is a number before it becomes
