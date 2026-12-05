@@ -283,6 +283,11 @@ function doctor() {
     if (!CONFIG.HISTORY_MAX_LINES || !CONFIG.BACKUP.WEEKLY_PREFIX)
       throw new Error('إعدادات v52 ناقصة');
   });
+  // 🔐 v53: quick security audit · four questions (secrets, logs, sharing, web app);
+  //    a failure names the problem and the fix. See SecurityChecks.js.
+  securityVerdicts(collectSecurityAudit()).forEach(function (v) {
+    check(v.name, function () { if (v.problem) throw new Error(v.problem); });
+  });
   check('🧪 الانحدار: /selftest مسجل وكل العينات خضرا (dry-run)', function () {
     // v53: the doctor checks the wiring, the self-test checks the logic. Run it here
     // so a red sample blocks the "all green" verdict the owner relies on.
