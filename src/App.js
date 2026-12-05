@@ -78,8 +78,10 @@ function dailySummary() {
   const txCount = AppContext.txRepo().getAll().length;
   const body = AppContext.finance().today();
   PerfMeter.record('dailySummary', Date.now() - t0, txCount + ' tx');
+  const anomaly = FeatureFlags.isEnabled('anomaly_alert') ? AppContext.finance().anomalyLine() : '';
   AppContext.telegram().send(AppContext.secrets().chatId,
-    (lang === 'ar' ? '🌙 قبل ما تنام:\n\n' : '🌙 End of day:\n\n') + body + PerfMeter.footer(lang));
+    (lang === 'ar' ? '🌙 قبل ما تنام:\n\n' : '🌙 End of day:\n\n') + body +
+    (anomaly ? '\n\n' + anomaly : '') + PerfMeter.footer(lang));
 }
 
 // 🗓️ v52: the weekly deep backup · the trigger calls it (Saturday 5am by default)

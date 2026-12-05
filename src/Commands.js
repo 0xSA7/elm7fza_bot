@@ -81,8 +81,13 @@ function registerCommands(registry) {
       try { d.backup.syncTransactions(); } catch (e) {}
     })
     .register('search', (d, m, a) => send(d, m, d.finance.search(a), HTML))
-    .register('statement', (d, m, a) => send(d, m, d.finance.statementReport(a), HTML))   // 📄 v54
-    .register('report', (d, m) => send(d, m, d.finance.monthlyReport(), HTML))           // 📊 v54
+    .register('statement', (d, m, a) => send(d, m,       // 📄 v54 (flag: statements)
+      FeatureFlags.isEnabled('statements')
+        ? d.finance.statementReport(a) : I18n.t('featureOff', d.lang.get()), HTML))
+    .register('report', (d, m) => send(d, m,             // 📊 v54 (flag: month_report)
+      FeatureFlags.isEnabled('month_report')
+        ? d.finance.monthlyReport() : I18n.t('featureOff', d.lang.get()), HTML))
+    .register('features', (d, m, a) => featuresCommand(d, m, a))   // 🎛️ v54
     .register('category', (d, m, a) => {
       const cat = (a || '').trim();
       if (!cat) return send(d, m, 'Usage: <code>/category Food</code> or <code>/category Other</code>', HTML);
@@ -573,6 +578,33 @@ function parseImportLine(line, brain) {
   tx.date = date;
   if (!tx.rawText) tx.rawText = String(line).slice(0, 200);
   return tx;
+}
+
+// ═══ 🎛️ v54: feature flags · the owner's remote control ═══
+function featuresCommand(d, m, args) {
+  const lang = d.lang.get();
+  const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) {
+    let text = I18n.t('featuresTitle', lang) + '\n\n';
+    FeatureFlags.list().forEach(function (f) {
+      text += (f.soon ? '⏳ ' : (f.on ? '✅ ' : '⛔ ')) + f.label + '\n';
+    });
+    text += '\n' + I18n.t('featuresUsage', lang);
+    return d.telegram.send(m.chat.id, text, { parse_mode: 'HTML' });
+  }
+  const key = parts[0].toLowerCase();
+  const on = parts[1] ? /^(on|شغل|تشغيل)$/i.test(parts[1]) : true;
+  const off = parts[1] ? /^(off|اقفل|وقف|ايقاف)$/i.test(parts[1]) : false;
+  if (parts[1] && !on && !off) return d.telegram.send(m.chat.id, I18n.t('featuresUsage', lang), { parse_mode: 'HTML' });
+  const res = FeatureFlags.set(key, on && !off);
+  const f = FeatureFlags.list().filter(function (x) { return x.key === key; })[0];
+  if (res === 'core') return d.telegram.send(m.chat.id, I18n.t('featuresCore', lang, { label: key }), { parse_mode: 'HTML' });
+  if (res === 'soon') return d.telegram.send(m.chat.id, I18n.t('featuresSoon', lang, { label: f ? f.label : key }), { parse_mode: 'HTML' });
+  if (res !== true) return d.telegram.send(m.chat.id, I18n.t('featuresUsage', lang), { parse_mode: 'HTML' });
+  d.log.info('FEATURES', key + ' = ' + (on && !off), { updateId: m.message_id, lang: lang });
+  d.telegram.send(m.chat.id, I18n.t('featuresSet', lang, {
+    label: f ? f.label : key,
+    state: (on && !off) ? I18n.t('featuresOn', lang) : I18n.t('featuresOff', lang) }), { parse_mode: 'HTML' });
 }
 
 // ═══ 📜 v52: WhatsApp history · paste the old conversation as-is and the bot unpacks it ═══

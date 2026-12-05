@@ -1,7 +1,7 @@
 // ═══════════════ Configuration ═══════════════
 // Layer: Config · runtime constants: tabs, categories, the local brain, transaction kinds, polling and retries
 const CONFIG = {
-  VERSION: 58,
+  VERSION: 59,
   BASE_CURRENCY: 'EGP',   // 💱 the base currency of the runway, the plan and the reports · the rest are separate ledgers
   MODEL: 'gemini-3.8-flash',
   SHEETS: {
@@ -208,7 +208,25 @@ const CONFIG = {
     { command: 'export',       description: 'تصدير كل الداتا CSV' },
     { command: 'hints',        description: '🧠 القاموس الشخصي المتعلم من تصحيحاتك' },
     { command: 'selftest',     description: '🧪 اختبار الانحدار: العينات الحقيقية dry-run' },
+    { command: 'features',     description: '🎛️ تشغيل وإيقاف الفيتشرات' },
   ],
+
+  // 🎛️ v54: feature flags · the owner toggles what runs; core features are welded on and
+  //    can never be turned off. OPTIONAL entries: def = default state, soon = not built yet
+  //    (toggling one is refused politely). Overrides persist in the FEATURES Script Property
+  //    as JSON; /features is the remote control.
+  FEATURES: {
+    CORE: ['parsing', 'saving', 'dedup', 'edit_cancel', 'undo', 'polling', 'backups', 'doctor', 'selftest'],
+    OPTIONAL: {
+      statements:    { label: '📄 كشوف الحساب (/statement)', def: true },
+      month_report:  { label: '📊 مرور الشهر (/report)', def: true },
+      search_modes:  { label: '🔢 البحث بالمبلغ والتاريخ', def: true },
+      anomaly_alert: { label: '🚨 تنبيه الشذوذ في الملخص الليلي', def: true },
+      investments:   { label: '💰 الاستثمار (لسه ما اتبنى)', def: false, soon: true },
+      zakat:         { label: '🕌 حاسبة الزكاة (لسه ما اتبنت)', def: false, soon: true },
+      whatif:        { label: '🧮 المحاكاة /whatif (لسه ما اتبنت)', def: false, soon: true }
+    }
+  },
 
   BACKUP: {
     FOLDER_NAME: 'WalletBot DB',

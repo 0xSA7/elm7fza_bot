@@ -645,6 +645,27 @@ class FinanceService {
     return text;
   }
 
+  // 🚨 v54: the anomaly line for the nightly digest (flag: anomaly_alert) · pure statistics,
+  //    zero AI: today's EGP spend versus the average of the spending days of the last two
+  //    weeks. Fires only at 3x or more, with at least 3 history days, so it stays rare.
+  anomalyLine() {
+    const base = CONFIG.BASE_CURRENCY || 'EGP';
+    const today = DateUtils.today();
+    let todaySpend = 0;
+    const daily = {};
+    this.tx.getAll().forEach(t => {
+      if (t.kind !== 'expense' || (t.currency || base) !== base) return;
+      if (t.date === today) { todaySpend += t.amount; return; }
+      if (t.date >= DateUtils.today(-14)) daily[t.date] = (daily[t.date] || 0) + t.amount;
+    });
+    const days = Object.keys(daily).filter(d => daily[d] >= 0.5);
+    if (days.length < 3 || todaySpend < 0.5) return '';
+    const avg = days.reduce((s, d) => s + daily[d], 0) / days.length;
+    if (todaySpend < 3 * avg) return '';
+    return '🚨 ' + this.t('anomalyLine', { v: TextUtils.fmt(todaySpend),
+                                           avg: TextUtils.fmt(Math.round(avg)) });
+  }
+
   // 📄 v54: /statement <name> · one person's full account: every debt/hold movement with
   //    them (last 15), the current balance per currency, and the age of the oldest
   //    unreturned portion: the earliest movement from which the current balance still

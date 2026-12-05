@@ -175,6 +175,55 @@ function canonicalPerson(raw) {
   return _personCiIndex()[name.toLowerCase()] || name;
 }
 
+// ═══ 🎛️ v54: feature flags · the owner's remote control over what runs ═══
+// Core features are welded on (a bot that cannot save is not a bot). Optional features
+// read their override from the FEATURES Script Property, defaulting to CONFIG.FEATURES.
+// "soon" features are refused politely: they exist on the switchboard before they exist.
+const FeatureFlags = {
+  _cache: null,
+  _overrides() {
+    if (this._cache !== null) return this._cache;
+    let over = {};
+    try { over = TextUtils.safeJson(
+      PropertiesService.getScriptProperties().getProperty('FEATURES') || ''); } catch (e) {}
+    this._cache = (over && typeof over === 'object') ? over : {};
+    return this._cache;
+  },
+  isCore(key) {
+    return (CONFIG.FEATURES.CORE || []).indexOf(key) !== -1;
+  },
+  isEnabled(key) {
+    if (this.isCore(key)) return true;                       // welded on
+    const opt = (CONFIG.FEATURES.OPTIONAL || {})[key];
+    if (!opt) return false;                                  // unknown feature = off
+    const over = this._overrides();
+    return key in over ? !!over[key] : !!opt.def;
+  },
+  // returns true on success; a string is the refusal reason
+  set(key, on) {
+    const opt = (CONFIG.FEATURES.OPTIONAL || {})[key];
+    if (this.isCore(key)) return 'core';
+    if (!opt) return 'unknown';
+    if (opt.soon) return 'soon';
+    const over = this._overrides();
+    over[key] = !!on;
+    PropertiesService.getScriptProperties().setProperty('FEATURES', JSON.stringify(over));
+    this._cache = over;
+    return true;
+  },
+  list() {
+    const over = this._overrides();
+    return Object.keys(CONFIG.FEATURES.OPTIONAL || {}).map(function (k) {
+      const o = CONFIG.FEATURES.OPTIONAL[k];
+      return { key: k, label: o.label, on: (k in over) ? !!over[k] : !!o.def, soon: !!o.soon };
+    });
+  },
+  reset() {
+    PropertiesService.getScriptProperties().deleteProperty('FEATURES');
+    this._cache = {};
+  }
+};
+
 // ═══ 🧠 v51: the personal category dictionary (design plan §5.4) ═══
 // every reply correction is a learning chance: fix a word's category once and the rule is saved
 // in Script Properties (CATEGORY_HINTS) and applied locally immediately, without the AI.

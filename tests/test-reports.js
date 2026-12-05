@@ -139,3 +139,80 @@ test('Live: tidySheets بتحافظ على العمود وmigrateToV54 idempoten
   AppContext.dispatcher().handleEditReply({ chat: { id: 'test' },
     message_id: 620020 + 400, reply_to_message: { message_id: 620020 }, text: 'امسح' });
 });
+
+// ═══ v54.3: مفاتيح الفيتشرات ═══
+test('FeatureFlags: الافتراضي والتوجل والاستمرار ورفض الأساسيات والجاي', function () {
+  FeatureFlags.reset();
+  expect(FeatureFlags.isEnabled('statements')).toBe(true);      // افتراضي شغال
+  expect(FeatureFlags.isEnabled('investments')).toBe(false);    // جاي ومقفول
+  expect(FeatureFlags.isEnabled('parsing')).toBe(true);         // أساس: شغال دايماً
+  expect(FeatureFlags.set('statements', false)).toBe(true);
+  expect(FeatureFlags.isEnabled('statements')).toBe(false);     // اتقفل
+  expect(FeatureFlags.set('statements', true)).toBe(true);
+  expect(FeatureFlags.isEnabled('statements')).toBe(true);
+  expect(FeatureFlags.set('parsing', false)).toBe('core');      // ميتقفلش
+  expect(FeatureFlags.isEnabled('parsing')).toBe(true);
+  expect(FeatureFlags.set('investments', true)).toBe('soon');   // لسه ما اتبنى
+  expect(FeatureFlags.isEnabled('investments')).toBe(false);
+  expect(FeatureFlags.set('حاجة-مش-موجودة', true)).toBe('unknown');
+  FeatureFlags.reset();
+  expect(FeatureFlags.isEnabled('statements')).toBe(true);      // رجع الافتراضي
+});
+
+test('/features: القايمة والتوجل من الشات، والأمر المقفول بيرد بلطف', function () {
+  FeatureFlags.reset();
+  const deps = AppContext.dispatcher().deps;
+  __mockFetchLog.calls = [];
+  AppContext.commands().run('features', deps, { chat: { id: 'test' }, message_id: 640001 }, '');
+  let out = __mockFetchLog.calls.filter(function (c) { return c.url.indexOf('sendMessage') !== -1; })
+    .pop().payload;
+  expect(out.indexOf('كشوف الحساب')).not.toBe(-1);
+  expect(out.indexOf('✅ 📄')).not.toBe(-1);   // البادئة الشغالة
+  expect(out.indexOf('لسه ما اتبنى')).not.toBe(-1);
+
+  AppContext.commands().run('features', deps, { chat: { id: 'test' }, message_id: 640002 },
+    'month_report off');
+  out = __mockFetchLog.calls.filter(function (c) { return c.url.indexOf('sendMessage') !== -1; })
+    .pop().payload;
+  expect(out.indexOf('مرور الشهر')).not.toBe(-1);
+  expect(out.indexOf('مقفول ⛔')).not.toBe(-1);
+
+  AppContext.commands().run('report', deps, { chat: { id: 'test' }, message_id: 640003 }, '');
+  out = __mockFetchLog.calls.filter(function (c) { return c.url.indexOf('sendMessage') !== -1; })
+    .pop().payload;
+  expect(out.indexOf('الفيتشر ده مقفول')).not.toBe(-1);         // مقفول بلطف
+
+  AppContext.commands().run('features', deps, { chat: { id: 'test' }, message_id: 640004 },
+    'month_report on');
+  AppContext.commands().run('report', deps, { chat: { id: 'test' }, message_id: 640005 }, '');
+  out = __mockFetchLog.calls.filter(function (c) { return c.url.indexOf('sendMessage') !== -1; })
+    .pop().payload;
+  expect(out.indexOf('مرور الشهر')).not.toBe(-1);               // رجع يشتغل
+  FeatureFlags.reset();
+});
+
+test('تنبيه الشذوذ: ٣ أضعاف المتوسط بيفطّر، والمتوسط مطلوب ٣ أيام على الأقل', function () {
+  const sb = reportsSandbox();
+  [-13, -10, -7, -4].forEach(function (d, i) {
+    sb.txRepo.add(new Transaction({ date: DateUtils.today(d), amount: 100, kind: 'expense',
+      category: 'Food', messageId: 650000 + i, currency: 'EGP' }));
+  });
+  expect(sb.fin.anomalyLine()).toBe('');                        // مفيش صرف النهارده
+  sb.txRepo.add(new Transaction({ date: DateUtils.today(), amount: 250, kind: 'expense',
+    category: 'Food', messageId: 650009, currency: 'EGP' }));
+  expect(sb.fin.anomalyLine()).toBe('');                        // 250 < 3×100 → هادي
+  sb.txRepo.add(new Transaction({ date: DateUtils.today(), amount: 100, kind: 'expense',
+    category: 'Food', messageId: 650010, currency: 'EGP' }));
+  const line = sb.fin.anomalyLine();                            // 350 > 3×100 → يفطّر
+  expect(line.indexOf('صرف النهارده 350')).not.toBe(-1);
+  expect(line.indexOf('100ج/يوم')).not.toBe(-1);
+  // يومين تاريخ بس (مش ٣) → مفيش إنذار مهما الصرف
+  const sb2 = reportsSandbox();
+  [-5, -2].forEach(function (d, i) {
+    sb2.txRepo.add(new Transaction({ date: DateUtils.today(d), amount: 100, kind: 'expense',
+      category: 'Food', messageId: 650010 + i, currency: 'EGP' }));
+  });
+  sb2.txRepo.add(new Transaction({ date: DateUtils.today(), amount: 5000, kind: 'expense',
+    category: 'Food', messageId: 650012, currency: 'EGP' }));
+  expect(sb2.fin.anomalyLine()).toBe('');
+});
