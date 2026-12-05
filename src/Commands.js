@@ -81,6 +81,8 @@ function registerCommands(registry) {
       try { d.backup.syncTransactions(); } catch (e) {}
     })
     .register('search', (d, m, a) => send(d, m, d.finance.search(a), HTML))
+    .register('statement', (d, m, a) => send(d, m, d.finance.statementReport(a), HTML))   // 📄 v54
+    .register('report', (d, m) => send(d, m, d.finance.monthlyReport(), HTML))           // 📊 v54
     .register('category', (d, m, a) => {
       const cat = (a || '').trim();
       if (!cat) return send(d, m, 'Usage: <code>/category Food</code> or <code>/category Other</code>', HTML);

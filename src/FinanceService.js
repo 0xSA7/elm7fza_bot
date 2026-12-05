@@ -645,16 +645,123 @@ class FinanceService {
     return text;
   }
 
+  // 📄 v54: /statement <name> · one person's full account: every debt/hold movement with
+  //    them (last 15), the current balance per currency, and the age of the oldest
+  //    unreturned portion: the earliest movement from which the current balance still
+  //    nets out, i.e. the money that has been outstanding the longest.
+  statementReport(name) {
+    const person = canonicalPerson(String(name || '').trim());
+    if (!person) return this.t('statementUsage');
+    const DEBT = ['loan_in', 'loan_in_off', 'repay_out', 'loan_out', 'loan_out_off', 'repay_in'];
+    const rows = this.tx.getAll()
+      .filter(t => DEBT.indexOf(t.kind) !== -1 && t.category === person)
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    if (!rows.length) return '📄 ' + this.t('statementNone', { name: TextUtils.esc(person) });
+    const base = CONFIG.BASE_CURRENCY || 'EGP';
+    const owed = {}, due = {};
+    let text = '📄 <b>' + this.t('statementTitle', { name: TextUtils.esc(person) }) + '</b>\n\n';
+    rows.forEach(t => {
+      const cur = t.currency || base;
+      if (t.kind === 'loan_in' || t.kind === 'loan_in_off') owed[cur] = (owed[cur] || 0) + t.amount;
+      else if (t.kind === 'repay_out') owed[cur] = (owed[cur] || 0) - t.amount;
+      else if (t.kind === 'loan_out' || t.kind === 'loan_out_off') due[cur] = (due[cur] || 0) + t.amount;
+      else if (t.kind === 'repay_in') due[cur] = (due[cur] || 0) - t.amount;
+    });
+    text += rows.slice(-15).reverse().map(t => t.displayLine(this.i18n.get())).join('\n') +
+      (rows.length > 15 ? '\n… +' + (rows.length - 15) : '') + '\n\n';
+    const ow = Object.keys(owed).filter(c => owed[c] >= 0.5).map(c => TextUtils.fmt(owed[c]) + ' ' + c).join(' + ');
+    const du = Object.keys(due).filter(c => due[c] >= 0.5).map(c => TextUtils.fmt(due[c]) + ' ' + c).join(' + ');
+    if (ow) text += '🟠 ' + this.t('statementOwe', { v: ow }) + '\n';
+    if (du) text += '🔵 ' + this.t('statementDue', { v: du }) + '\n';
+    // aging per side (base currency): the earliest movement from which the current
+    // balance still nets out = the oldest unreturned money
+    const age = function (plusKinds, minusKinds, bal) {
+      if (bal < 0.5) return null;
+      const rel = rows.map(t => plusKinds.indexOf(t.kind) !== -1 ? t.amount :
+        minusKinds.indexOf(t.kind) !== -1 ? -t.amount : 0);
+      const total = rel.reduce((s, v) => s + v, 0);
+      let prefix = 0;
+      for (let i = 0; i < rows.length; i++) {
+        if (rel[i] > 0 && Math.abs(total - prefix - bal) < 0.01)
+          return Math.max(1, Math.round((new Date(DateUtils.today()) - new Date(rows[i].date)) / 86400000));
+        prefix += rel[i];
+      }
+      return null;
+    };
+    const a1 = age(['loan_in', 'loan_in_off'], ['repay_out'], owed[base] || 0);
+    const a2 = age(['loan_out', 'loan_out_off'], ['repay_in'], due[base] || 0);
+    if (a1) text += '⏳ ' + this.t('statementAgeOwe', { d: a1 }) + '\n';
+    if (a2) text += '⏳ ' + this.t('statementAgeDue', { d: a2 }) + '\n';
+    return text + '\n' + this.t('statementHint');
+  }
+
+  // 📊 v54: /report · this month vs last month, category by category, top items, burn rate
+  monthlyReport() {
+    const base = CONFIG.BASE_CURRENCY || 'EGP';
+    const cur = DateUtils.month(), prev = DateUtils.month(-1);
+    const sum = function (prefix) {
+      const byCat = {}; let total = 0;
+      this.tx.getAll().forEach(t => {
+        if (t.kind !== 'expense' || (t.currency || base) !== base) return;
+        if (!t.date.startsWith(prefix)) return;
+        byCat[t.category] = (byCat[t.category] || 0) + t.amount;
+        total += t.amount;
+      });
+      return { byCat: byCat, total: total };
+    };
+    const A = sum.call(this, prev), B = sum.call(this, cur);
+    const days = Number(DateUtils.today().slice(8, 10));
+    let text = '📊 <b>' + this.t('reportTitle', { cur: cur, prev: prev }) + '</b>\n\n';
+    text += this.t('reportTotals', { a: TextUtils.fmt(A.total), b: TextUtils.fmt(B.total) }) + '\n';
+    if (A.total > 0)
+      text += (B.total <= A.total ? '🟢 ' : '🔴 ') + this.t('reportDelta',
+        { pct: Math.round((B.total - A.total) / A.total * 100) }) + '\n';
+    if (B.total > 0) text += '🔥 ' + this.t('reportBurn', { v: TextUtils.fmt(B.total / days), d: days }) + '\n';
+    const cats = Object.keys(B.byCat).sort((x, y) => B.byCat[y] - B.byCat[x]);
+    if (cats.length) {
+      text += '\n' + this.t('reportByCat') + ':\n';
+      cats.slice(0, 8).forEach(c => {
+        const a = A.byCat[c] || 0, b = B.byCat[c];
+        const diff = a > 0 ? ' (' + (b > a ? '+' : '') + Math.round((b - a) / a * 100) + '%)' : '';
+        text += '• ' + this.catLabel(c) + ': ' + TextUtils.fmt(b) + (a ? ' ← ' + TextUtils.fmt(a) : '') + diff + '\n';
+      });
+    }
+    const top = this.tx.getAll()
+      .filter(t => t.kind === 'expense' && (t.currency || base) === base && t.date.startsWith(cur))
+      .sort((x, y) => y.amount - x.amount).slice(0, 5);
+    if (top.length) {
+      text += '\n🔝 ' + this.t('reportTop') + ':\n';
+      top.forEach((t, i) => { text += (i + 1) + '. ' + TextUtils.fmt(t.amount) + ' · ' +
+        this.catLabel(t.category) + (t.note ? ' (' + TextUtils.esc(t.note) + ')' : '') + ' · ' + t.date + '\n'; });
+    }
+    return text;
+  }
+
   search(query) {
     if (!query || !query.trim()) return this.t('searchUsage');
-    const q = query.toLowerCase();
-    const rows = this.tx.getAll().filter(t =>
-      t.category.toLowerCase().indexOf(q) !== -1 ||
-      t.note.toLowerCase().indexOf(q) !== -1 ||
-      t.rawText.toLowerCase().indexOf(q) !== -1);
-    if (!rows.length) return '🔍 ' + this.t('noResults') + ': "' + query + '"';
+    // 🔢 v54: a number searches by amount, d/m (or d/m/yyyy) searches by date
+    const q0 = String(query).trim();
+    const dm = q0.match(/^(\d{1,2})\s*[/\-]\s*(\d{1,2})(?:\s*[/\-]\s*(\d{2,4}))?$/);
+    const isNum = /^\d+([.,]\d+)?$/.test(q0);
+    let rows = this.tx.getAll(), label = q0;
+    if (dm) {
+      const iso = isoFromDayMonth(dm[1], dm[2], dm[3]);
+      if (!iso) return '🔍 ' + this.t('noResults') + ': "' + TextUtils.esc(q0) + '"';
+      rows = rows.filter(t => t.date === iso);
+      label = iso;
+    } else if (isNum) {
+      const v = Number(q0.replace(',', '.'));
+      rows = rows.filter(t => Math.abs(t.amount - v) < 0.01);
+    } else {
+      const q = q0.toLowerCase();
+      rows = rows.filter(t =>
+        t.category.toLowerCase().indexOf(q) !== -1 ||
+        t.note.toLowerCase().indexOf(q) !== -1 ||
+        t.rawText.toLowerCase().indexOf(q) !== -1);
+    }
+    if (!rows.length) return '🔍 ' + this.t('noResults') + ': "' + TextUtils.esc(q0) + '"';
     const totals = {};   // 💱 v48: the total per currency, separately
-    let text = '🔍 <b>' + this.t('searchResults') + ' ("' + TextUtils.esc(query) + '"):</b>\n\n';
+    let text = '🔍 <b>' + this.t('searchResults') + ' ("' + TextUtils.esc(label) + '"):</b>\n\n';
     rows.slice(-10).reverse().forEach(t => {
       totals[t.currency] = (totals[t.currency] || 0) + t.amount;
       text += '• ' + t.date + ' [' + t.kind + '] ' + TextUtils.fmt(t.amount) + ' ' + t.currency +
