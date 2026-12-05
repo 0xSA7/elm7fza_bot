@@ -1,5 +1,5 @@
-// ═══════════════ توجيه الرسايل ═══════════════
-// الطبقة: Routing · أزرار/أوامر/نص/صوت/صورة + محرك التعديل والمسح بالريبلاي
+// ═══════════════ Message routing ═══════════════
+// Layer: Routing · buttons/commands/text/voice/photo + the reply-to-edit-and-cancel engine
 class ButtonRouter {
   constructor() {
     this.aliases = {};
@@ -38,7 +38,7 @@ class UpdateDispatcher {
     if (this.deps.deduper.seen(update.update_id)) return;
 
     this.dispatch(msg, update.update_id);
-    // ✅ العلامة بعد نجاح المعالجة، لو المعالجة وقعت الرسالة بترجع تتسحب تاني
+    // ✅ mark AFTER successful processing: if processing died, the message gets re-fetched
     this.deps.deduper.mark(update.update_id);
   }
 
@@ -63,7 +63,7 @@ class UpdateDispatcher {
     if (button) return this.deps.commands.run(button, this.deps, msg, '');
 
     if (msg.text && msg.text[0] === '/') {
-      // ♻️ v49.1: أمر تسجيل مترود بيه على مجموعة قديمة = تعديلها مش إضافة جديدة
+      // ♻️ v49.1: a recording command replied onto an old group = edit it, not a new addition
       if (this.isCommandEditReply(msg)) return this.handleCommandEditReply(msg);
       return this.runCommand(msg);
     }
@@ -75,8 +75,8 @@ class UpdateDispatcher {
     this.deps.telegram.send(msg.chat.id, I18n.t('unsupported', lang));
   }
 
-  // ⌘ v48: الأمر ممكن يجي وراه أسطر (زي /import وسطوره) ·
-  //    أول سطر هو الأمر والباقي args كاملة بأسطرها من غير أي كسر
+  // ⌘ v48: a command may carry lines after it (like /import and its lines) ·
+  //    the first line is the command, the rest are args with their newlines intact
   parseCommandText(raw) {
     const nl = raw.indexOf('\n');
     const head = (nl === -1 ? raw : raw.slice(0, nl)).trim();
@@ -93,22 +93,22 @@ class UpdateDispatcher {
     this.deps.commands.run(p.cmd, this.deps, msg, p.args);
   }
 
-  // 🔄 إعادة معالجة من طابور المحاولات، بدون فحص تكرار
+  // 🔄 reprocessing from the retry queue, without the dedup check
   processRetry(msg) {
     const button = this.deps.buttons.match(msg.text);
     if (button) return this.deps.commands.run(button, this.deps, msg, '');
     if (msg.text && msg.text[0] === '/') {
-      // ♻️ v49.1: أمر تسجيل مترود على مجموعة قديمة = تعديلها، حتى من الطابور
+      // ♻️ v49.1: a recording command replied onto an old group = edit it, even from the queue
       if (this.isCommandEditReply(msg)) return this.handleCommandEditReply(msg);
       return this.runCommand(msg);
     }
-    if (msg.text) return this.routeText(msg);   // ♻️ التعديل بالريبلاي شغال من الطابور كمان
+    if (msg.text) return this.routeText(msg);   // ♻️ reply-to-edit works from the queue too
     if (msg.voice) return this.handleVoice(msg);
     if (msg.photo) return this.handlePhoto(msg);
-    if (msg.document) return this.handleDocument(msg);   // 📄 ملفات CSV من الطابور كمان
+    if (msg.document) return this.handleDocument(msg);   // 📄 CSV files from the queue too
   }
 
-  // ♻️ مسار النص: ريبلاي على رسالة متسجلة عندك = تعديل/مسح، مش إضافة جديدة
+  // ♻️ text path: a reply to one of your recorded messages = edit/cancel, not a new addition
   routeText(msg) {
     if (msg.reply_to_message &&
         this.deps.txRepo.findByMessageId(msg.reply_to_message.message_id).length)
@@ -116,27 +116,27 @@ class UpdateDispatcher {
     return this.handleText(msg);
   }
 
-  // ♻️♻️ التعديل بالريبلاي: Reply على رسالتك القديمة واكتب التصحيح:
-  //    «كشف امي كان ب 600 مش 200» → الحركات القديمة تتشال والصح يتسجل مكانها،
-  //    وريبلاي بـ «امسح» → الحركة تتشال خلاص والفلوس ترجع في كل الحسابات فوراً.
-  //    الرسالة الأصلية (رقمها) تفضل هي مرجع المجموعة، فتنفع تعمل ريبلاي تاني وتعدل تاني.
+  // ♻️♻️ reply-to-edit: reply to your old message and type the fix:
+  //    «mom's check was 600 not 200» → the old rows are removed and the correct ones recorded in their place,
+  //    and a reply saying «امسح» (delete) → the movement is cancelled and the money returns to every account immediately.
+  //    the original message (its id) stays the group reference, so you can reply again and edit again.
   handleEditReply(msg) {
     const rootMid = msg.reply_to_message.message_id;
     const originals = this.deps.txRepo.findByMessageId(rootMid);
-    if (!originals.length) return false;      // الرسالة دي مش مصدر حركات → مسار عادي
+    if (!originals.length) return false;      // this message is not a transaction source → normal path
     const lang = this.deps.lang.get();
 
     this.deps.log.info('MSG_EDIT',
       String(msg.text).slice(0, 60) + ' ⇐ ' + originals.length + ' صفوف',
       { updateId: msg.message_id, lang: lang });
 
-    // 🗑️ v51: «امسح» بالريبلاي = إلغاء مش مسح · الأصل يفضل وصف إلغاء بيتسجل
+    // 🗑️ v51: «امسح» by reply = cancel, not delete · the original stays and a cancellation row is recorded
     if (isDeleteIntent(msg.text)) return this.applyVoidReply(msg, originals);
 
-    // 🧠 تصحيح بصيغة سريعة («600 دوا»)، صفر توكنز
+    // 🧠 a quick-format fix («600 medicine»), zero tokens
     const intent = this.deps.brain ? this.deps.brain.try(msg.text) : null;
     if (intent && intent.type === 'tx' && intent.transactions.length) {
-      const refDate = originals[originals.length - 1].tx.date;   // نحافظ على تاريخ الأصل
+      const refDate = originals[originals.length - 1].tx.date;   // keep the original date
       intent.transactions.forEach(t => {
         t.date = refDate;
         t.messageId = rootMid;
@@ -146,16 +146,16 @@ class UpdateDispatcher {
       return this.applyEdit(msg, { transactions: intent.transactions }, originals);
     }
 
-    // 🤖 تصحيح حر: AI بسياق الأصل كامل ببيحسب المجموعة الجديدة كاملة
+    // 🤖 free-form fix: AI with the full original context computes the complete new group
     const result = this.deps.ai.processCorrection(
       msg.text,
       originals[0].tx.rawText || String(msg.reply_to_message.text || ''),
       originals.map(o => o.tx), msg.message_id);
     if (result.transactions.length) return this.applyEdit(msg, result, originals);
-    // 🗑️ v51: طلب مسح بصيغة حرة طويلة الـ AI فهمها → نفس محرك الإلغاء
+    // 🗑️ v51: a delete request in long free text the AI understood → same cancellation engine
     if (result.delete) return this.applyVoidReply(msg, originals);
 
-    // ⚠️ مفهوش تعديل واضح، القديم زي ما هو بالظبط (مفيش أي حاجة اتشالت)
+    // ⚠️ no clear edit; the old rows stay exactly as they are (nothing was removed)
     const note = result.reply ? String(result.reply).slice(0, 300) : I18n.t('editUnclear', lang);
     this.deps.telegram.send(msg.chat.id, '🤔 ' + TextUtils.esc(note), { parse_mode: 'HTML' });
     return true;
@@ -167,8 +167,8 @@ class UpdateDispatcher {
     return String(base).slice(0, 200) + ' | تصحيح: ' + String(msg.text).slice(0, 120);
   }
 
-  // ♻️ v49.1: هل ده أمر تسجيل مترود على رسالة مجموعة مسجلة؟
-  //    أوامر التقارير والقراية بتشتغل عادي حتى لو مترود بيها
+  // ♻️ v49.1: is this a recording command replied onto a recorded group?
+  //    report and read commands work normally even when sent as replies
   isCommandEditReply(msg) {
     if (!msg.reply_to_message) return false;
     const p = this.parseCommandText(String(msg.text || ''));
@@ -176,9 +176,9 @@ class UpdateDispatcher {
     return this.deps.txRepo.findByMessageId(msg.reply_to_message.message_id).length > 0;
   }
 
-  // ♻️ v49.1: أمر تسجيل بالريبلاي على مجموعة قديمة = استبدالها مش إضافة عليها
-  //    «/spend موبايل 1000» ريبلاي على «/spend موبايل 300»: القديم كله يتشال
-  //    (بما فيه صف فك التخصيص) فالمظروف يرجع رصيده، والجديد يتسجل بربط صح
+  // ♻️ v49.1: a recording command by reply onto an old group = replace it, not add on top
+  //    «/spend phone 1000» replied onto «/spend phone 300»: the old rows are removed
+  //    (including the release row) so the envelope gets its balance back, and the new one is recorded with the right link
   handleCommandEditReply(msg) {
     const rootMid = msg.reply_to_message.message_id;
     const originals = this.deps.txRepo.findByMessageId(rootMid);
@@ -186,14 +186,14 @@ class UpdateDispatcher {
     const lang = this.deps.lang.get();
     const p = this.parseCommandText(String(msg.text || ''));
     const built = buildTxCommand(this.deps, msg, p.args, p.cmd);
-    if (!built) return this.runCommand(msg);          // أمر مش من أوامر التسجيل → مساره العادي
+    if (!built) return this.runCommand(msg);          // not a recording command → its normal path
     if (built.usage) return this.deps.telegram.send(msg.chat.id, built.usage, { parse_mode: 'HTML' });
     if (built.error) return this.deps.telegram.send(msg.chat.id, built.error, { parse_mode: 'HTML' });
 
     this.deps.log.info('MSG_EDIT',
       p.cmd + ' ⇐ ' + originals.length + ' صفوف', { updateId: msg.message_id, lang: lang });
 
-    // 💬 من غير تاريخ صريح في التصحيح → تاريخ الأصل محفوظ (زي التعديل النصي بالظبط)
+    // 💬 without an explicit date in the fix → the original date is kept (exactly like the text edit)
     if (!/\d{4}-\d{1,2}-\d{1,2}/.test(String(p.args || ''))) {
       const refDate = originals[originals.length - 1].tx.date;
       built.transactions.forEach(function (t) { t.date = refDate; });
@@ -201,61 +201,61 @@ class UpdateDispatcher {
     return this.applyEdit(msg, { transactions: built.transactions }, originals);
   }
 
-  // 💰 v49.1: وراثة ربط المظروف في التصحيح السريع · الأصل مصروف من مخصص
-  //    (source=earmark:X) والتصحيح الجديد مصروف من غير مصدر ولسه في نفس
-  //    الغرض/التصنيف → نكمل من نفس المظروف، بدل ما المصروف ينزل على العداد
-  //    والمظروف يفضل محجوز (خصم مرتين، حادثة الموبايل القديمة)
+  // 💰 v49.1: envelope-link inheritance in a quick fix · the original was spent from an earmark
+  //    (source=earmark:X) and the new spend has no source but is still in the same
+  //    purpose/category → continue from the same envelope, instead of the spend landing on the counter
+  //    while the envelope stays reserved (double deduction, the old phone incident)
   inheritEarmarkSource(originals, transactions) {
     try {
       const linked = (originals || []).filter(function (o) {
         return o.tx && o.tx.kind === 'expense' &&
                String(o.tx.source || '').indexOf('earmark:') === 0;
       });
-      if (linked.length !== 1) return;                 // مفيش ربط واحد واضح في الأصل
+      if (linked.length !== 1) return;                 // no single clear link in the original
       const purpose = String(linked[0].tx.source.slice(8));
       const fresh = (transactions || []).filter(function (t) {
         return t.kind === 'expense' && !t.source;
       });
-      if (fresh.length !== 1) return;                  // التصحيح مش واضح → سيبه زي ما هو
+      if (fresh.length !== 1) return;                  // the fix is ambiguous → leave it as is
       const t = fresh[0];
       const same = String(t.note || '').trim() === purpose ||
                    t.category === purposeCategory(purpose);
       if (same) t.source = 'earmark:' + purpose;
-    } catch (e) { /* وراثة استرشادية: أي غلطة مش بتوقف التعديل */ }
+    } catch (e) { /* inheritance is best-effort: any error never blocks the edit */ }
   }
 
   applyEdit(msg, result, originals) {
     const rootMid = msg.reply_to_message.message_id;
     const lang = this.deps.lang.get();
     result.transactions.forEach(t => {
-      t.messageId = rootMid;                       // 💬 الأصل يفضل مرجع المجموعة
+      t.messageId = rootMid;                       // 💬 the original stays the group reference
       if (!t.rawText) t.rawText = this.editRawText(originals, msg);
     });
 
-    // 🔁 إعادة محاولة من الطابور؟ القديم الحالي هو نتيجة التعديل السابق:
-    //    بنشيله وبنحط الجديد → نفس النتيجة مهما اتكرر (idempotent)
-    // 🧹 v51: صفوف الإلغاء القديمة على المجموعة دي بتتشال معاه · التعديل بيحيي
-    //    المجموعة من أول وجديد، فإلغاء قديم يفضل واقف هيبطل الجديد بالغلط
+    // 🔁 a retry from the queue? the current rows are the previous edit's result:
+    //    remove them and add the new ones → same outcome no matter how many retries (idempotent)
+    // 🧹 v51: old cancellation rows for this group are removed with them · an edit revives
+    //    the group from scratch, so a stale cancellation standing there would kill the new rows by mistake
     this.deps.txRepo.deleteRows(
       this.deps.txRepo.findByMessageId(rootMid)
         .concat(this.deps.txRepo.findVoidRows(rootMid)));
 
-    // 💰 v49.1: تصحيح سريع لمجموعة مربوطة بمظروف والتصحيح من غير مصدر →
-    //    وراثة ربط المظروف قبل الربط، فالخصم يفضل مرة واحدة
+    // 💰 v49.1: quick fix of an envelope-linked group where the fix has no source →
+    //    inherit the envelope link before linking, so the deduction stays single
     this.inheritEarmarkSource(originals, result.transactions);
 
-    // 💰 v49: إعادة ربط المخصص · مسح القديم رجّع رصيد المظروف، فالصحيح
-    //    الجديد لازم يطلع من المظروف تاني (صف earmark_out جديد بقدره)
+    // 💰 v49: re-link the earmark · removing the old rows returned the envelope balance, so the
+    //    corrected spend must come out of the envelope again (a new earmark_out row of its amount)
     const linked = this.deps.finance.linkEarmarks(result.transactions);
     linked.rows.concat(linked.extra).forEach(t => this.deps.txRepo.add(t));
 
-    // 🧠 v51: التعلم من التصحيح (خطة التصميم §5.4) · كلمة اتصحح تصنيفها
-    //    أو اسم اتصحف → قاعدة شخصية تتحفظ وتشتغل محلياً من دلوقتي (/hints)
+    // 🧠 v51: learning from corrections (design plan §5.4) · a word whose category was fixed
+    //    or a name whose spelling was fixed → a personal rule saved and applied locally from now on (/hints)
     const learned = learnFromCorrection(originals, result.transactions);
 
     let text = '♻️ <b>' + I18n.t('editDone', lang, { n: linked.rows.length + linked.extra.length }) + '</b>:\n' +
       linked.rows.concat(linked.extra).map(t => t.displayLine(lang)).join('\n');
-    // 💰 v49.1: تحذير نقص المظروف باين في رد التعديل كمان (زي التسجيل الجديد)
+    // 💰 v49.1: the over-envelope warning shows in the edit reply too (like a fresh save)
     if (linked.warning) text += '\n' + linked.warning;
     if (learned) text += '\n' + learned;
     // v53.3: no trailing runway line after an edit (owner request)
@@ -268,14 +268,14 @@ class UpdateDispatcher {
     return true;
   }
 
-  // ❌ v51: «امسح» بقى إلغاء مش مسح · الأصل بيفضل في الشيت وصفوف إلغاء
-  //    بتتسجل بقدره (الفعل + إلغاؤه للمراجعة)، والفلوس بترجع في كل الحسابات:
-  //    خصم ملغي بيرجع للمتبقي، وإيداع ملغي بيتشال من القبض، ومظروف ملغي بيرجع رصيده
+  // ❌ v51: «امسح» is a cancellation, not a delete · the original stays in the sheet and cancellation rows
+  //    of its amounts are recorded (the act + its cancellation, for review), and the money returns in every account:
+  //    a cancelled deduction goes back to the remainder, a cancelled deposit is removed from received cash, a cancelled envelope gets its balance back
   applyVoidReply(msg, originals) {
     const lang = this.deps.lang.get();
     const rootMid = msg.reply_to_message.message_id;
 
-    // 🔒 ملغاية خلاص؟ طمأنة من غير أي صفوف جديدة (امسح تاني/إعادة محاولة)
+    // 🔒 already cancelled? reassurance with no new rows (a second «امسح» / a queue retry)
     if (this.deps.txRepo.isVoided(rootMid)) {
       this.deps.telegram.send(msg.chat.id, I18n.t('voidAlready', lang), { parse_mode: 'HTML' });
       return true;
@@ -296,47 +296,47 @@ class UpdateDispatcher {
     return true;
   }
 
-  // 💵 عمود Amount في شيت الـ Runway = القبض الفعلي بعد كل تغيير
+  // 💵 the Amount column in the Runway sheet = actual received cash after every change
   refreshRunwayAmount() {
     try { this.deps.runway.refreshAmount(this.deps.txRepo); } catch (e) {}
   }
 
-  // 🛡️ هل الرسالة دي هتروح للـ AI؟ (صوت/صورة/نص العقل المحلي مش فاهمه)
-  //    محرك السحب بيسأل قبل المعالجة عشان يحجز الرسالة في طابور المحاولات
-  //    قبل النداء، فلو التنفيذ اتقتل عند حد الـ ٦ دقايق ماتضيعش
+  // 🛡️ will this message go to the AI? (voice/photo/text the local brain does not understand)
+  //    the polling engine asks before processing so it can reserve the message in the retry queue
+  //    before the call; if execution is killed at the ~6 minute limit it cannot be lost
   needsSlowAi(update) {
     const msg = update && update.message;
     if (!msg) return false;
     if (String(msg.chat.id) !== String(this.deps.chatId)) return false;
-    if (msg.voice || msg.photo) return true;              // 🎙️📸 دايماً AI
-    if (msg.document) return true;                        // 📄 ملف CSV: فيه تنزيل ومعالجة
+    if (msg.voice || msg.photo) return true;              // 🎙️📸 always AI
+    if (msg.document) return true;                        // 📄 CSV file: download + processing
     if (!msg.text) return false;
     if (msg.text[0] === '/') {
-      // 📥 v48: الاستيراد فيه نداء AI · لازم يحجز في الطابور قبل ما يبدأ
-      // 📜 v52.1: /history كمان (كان مستثنى بالغلط: لو النداء وقع، اللزقة كلها كانت بتضيع)
+      // 📥 v48: the import makes an AI call · it must reserve in the queue before starting
+      // 📜 v52.1: /history too (it was excluded by mistake: if the call died, the whole paste was lost)
       return /^\/(import|history)(\s|@|$)/i.test(msg.text.trim());
     }
     if (this.deps.buttons.match(msg.text)) return false;
-    // 📨 v48: الفوروارد عمره ما يمشي محلي · التواريخ النسبية بتتقاس على تاريخ الأصل
+    // 📨 v48: forwards never go local · relative dates are measured against the original's date
     if (msg.forward_date) return true;
-    // 📜 v52.1: لزقة هيستوري من غير أمر → السطور الحرة رايحة لنداء AI واحد
+    // 📜 v52.1: a history paste with no command → its free lines go to one AI call
     if (looksLikeHistoryPaste(msg.text)) return true;
     const intent = this.deps.brain ? this.deps.brain.try(msg.text) : null;
-    return !intent;                                        // مش محلولة محلياً → AI
+    return !intent;                                        // not solved locally → AI
   }
 
-  // 💾 مزامنة الدرايف مرة واحدة في آخر الدورة
+  // 💾 one Drive sync at the end of the cycle
   flushBackup() {
     try { this.deps.backup.flushIfDirty(); }
     catch (e) { this.deps.log.warn('BACKUP', 'flush failed: ' + e); }
   }
 
-  // 💬 v48: ملاحظة إضافية بعد نص الحفظ (تلميح الاستيراد مثلاً)
+  // 💬 v48: an extra note after the save text (the import hint for example)
   persistAndReply(msg, result, extraNote) {
     const mid = msg.message_id;
-    result.transactions.forEach(t => { t.messageId = mid; });   // 🔁 نفس معرف الرسالة على كل الصفوف
+    result.transactions.forEach(t => { t.messageId = mid; });   // 🔁 the same message id on every row
 
-    // 🔒 نفس الرسالة متتسجلش مرتين أبداً، مهما حصل إعادة محاولة من الطابور
+    // 🔒 the same message is never recorded twice, whatever retry the queue produces
     if (this.deps.txRepo.existsByMessageId(mid)) {
       this.deps.log.info('TX_DUP_SKIP', 'message ' + mid + ' متسجلة قبل كده، اتجاهلت عشان ميتكررش', { updateId: mid });
       this.deps.telegram.send(msg.chat.id, '✅ ' + I18n.t('dupSkipped', this.deps.lang.get()));
@@ -344,7 +344,7 @@ class UpdateDispatcher {
     }
 
     let text = this.deps.finance.save(result.transactions);
-    if (result.runwayUntil) {                    // ✈️ عداد جاي مع معاملة دخل
+    if (result.runwayUntil) {                    // ✈️ a runway arrived with an income transaction
       const end = DateUtils.normalizeIso(result.runwayUntil);
       const start = result.transactions.length ? result.transactions[0].date : DateUtils.today();
       this.deps.runway.set(start, end,
@@ -352,13 +352,13 @@ class UpdateDispatcher {
       text += '\n\n✈️ ' + I18n.t('runwaySet', this.deps.lang.get(), { end: DateUtils.shortDate(end) });
     }
     if (extraNote) text += '\n\n' + extraNote;
-    // ✨ v51: رد الحفظ منسق HTML (المبالغ عريضة وسطر العداد واضح)
+    // ✨ v51: the save reply is HTML-formatted (bold amounts and a clear runway line)
     this.deps.telegram.send(msg.chat.id, text, { parse_mode: 'HTML' });
     this.deps.log.info('TX_SAVED',
       result.transactions.map(t => t.category + '=' + t.amount).join(', '),
       { updateId: msg.message_id, lang: this.deps.lang.get() });
     this.deps.backup.markDirty();
-    this.refreshRunwayAmount();   // 💵 القبض الفعلي يتكتب في شيت الـ Runway مع كل حفظ
+    this.refreshRunwayAmount();   // 💵 actual received cash is written to the Runway sheet on every save
   }
 
   handleText(msg) {
@@ -372,9 +372,9 @@ class UpdateDispatcher {
       return this.deps.commands.run('history', this.deps, msg, msg.text);
     }
 
-    // 🧠 الطبقة المحلية: صفر توكنز (بحماية: لو التوصيلة ناقصة البوت شغال عادي)
-    //    📨 v48: الفوروارد مستثنى من الطبقة المحلية · «امبارح» في رسالة معادة إرسالها
-    //    لازم تتقاس على تاريخ الأصل مش النهارده، وده قرار الـ AI هو اللي بياخده
+    // 🧠 the local layer: zero tokens (guarded: if the wiring is missing the bot still works)
+    //    📨 v48: forwards are excluded from the local layer · «امبارح» (yesterday) in a re-sent message
+    //    must be measured against the original's date, not today, and that decision belongs to the AI
     if (!msg.forward_date) {
       const intent = this.deps.brain ? this.deps.brain.try(msg.text) : null;
       if (intent) {
@@ -398,11 +398,11 @@ class UpdateDispatcher {
       }
     }
 
-    // 🤖 نداء AI واحد شامل (مع تاريخ الأصل لو الرسالة فوروارد)
+    // 🤖 one comprehensive AI call (with the original date if the message is a forward)
     const opts = msg.forward_date ? { forwardDate: forwardDateIso(msg) } : null;
     const result = this.deps.ai.processText(msg.text, msg.message_id, opts);
     if (result.isTransaction && result.transactions.length) return this.persistAndReply(msg, result);
-    if (result.runwayUntil) {                    // ✈️ جملة عداد من غير معاملة
+    if (result.runwayUntil) {                    // ✈️ a runway sentence without a transaction
       const end = DateUtils.normalizeIso(result.runwayUntil);
       this.deps.runway.set(DateUtils.today(), end, 0);
       this.deps.telegram.send(msg.chat.id, '✈️ ' + I18n.t('runwaySet', this.deps.lang.get(), { end: DateUtils.shortDate(end) }));
@@ -413,7 +413,7 @@ class UpdateDispatcher {
   }
 
   handleVoice(msg) {
-    // 🎙️ نداء واحد: تفريغ + استخراج مع بعض
+    // 🎙️ one call: transcription + extraction together
     const out = this.deps.ai.processVoice(msg.voice.file_id, msg.message_id);
     msg.text = out.transcript || '[voice]';
     if (out.result.isTransaction && out.result.transactions.length) return this.persistAndReply(msg, out.result);
@@ -428,8 +428,8 @@ class UpdateDispatcher {
     this.deps.telegram.send(msg.chat.id, result.reply || 'No clear amounts found 🤔');
   }
 
-  // 📄 v48: ملف CSV (نفس مخرج /export بالظبط) بيرجع يدخل كله دفعة واحدة ·
-  //    كل الصفوف بتاخد رقم رسالة الملف، فالتعديل والمسح بالريبلاي بيشتغلوا على الدفعة كلها
+  // 📄 v48: a CSV file (exactly /export's output) goes back in as one batch ·
+  //    every row takes the file's message id, so reply-to-edit and cancel work on the whole batch
   handleDocument(msg) {
     const doc = msg.document;
     const name = String(doc.file_name || '');
@@ -458,15 +458,15 @@ class UpdateDispatcher {
   }
 }
 
-// 🗑️ هل الريبلاي طلب مسح؟ شرط صارم عشان مايمسحش بالغلط:
-//    من غير أي أرقام + أول كلمة من كلمات المسح + كلام قصير (الباقي سيبه للـ AI)
-//    ❌ v51: «المسح» بقى إلغاء بيرجع الفلوس ويسجل الحركتين، مش تشليح فيزيائي
+// 🗑️ is the reply a delete request? a strict condition so it never deletes by accident:
+//    no digits + the first word is a delete word + short text (the rest is left to the AI)
+//    ❌ v51: «deletion» is now a cancellation that returns the money and records both rows, not a physical removal
 const DELETE_WORDS = ['امسح', 'امسحي', 'امسحها', 'احذف', 'احذفي', 'احذفها', 'الغي', 'الغها',
   'الغاء', 'إلغاء', 'اسحب', 'اسحبها', 'كان غلط', 'غلطان', 'متسجلش', 'متبصش', 'مكرر', 'متكرر',
   'delete', 'remove', 'cancel', 'void'];
 
-// ♻️ v49.1: أوامر التسجيل · الريبلاي بيها على مجموعة قديمة = استبدالها مش إضافة.
-//    أي أمر تاني (تقارير، قراية، /import و /salary) بيشتغل عادي حتى لو مترود بيه
+// ♻️ v49.1: recording commands · a reply with one onto an old group = replace it, not add.
+//    any other command (reports, reads, /import and /salary) works normally even as a reply
 const TX_EDIT_CMDS = ['spend', 'aside', 'unaside', 'hold', 'unhold',
   'lent', 'borrowed', 'repaid', 'collected', 'lentold', 'borrowedold'];
 
@@ -475,28 +475,28 @@ function isDeleteIntent(text) {
     .trim().toLowerCase()
     .replace(/[!؟?\.،,:]/g, ' ')
     .replace(/\s+/g, ' ');
-  if (!t || /[0-9٠-٩]/.test(t)) return false;   // فيه رقم → ده تصحيح مش مسح
-  // 📏 v51: الحد اتوسع من 40 لـ 80 حرف · جملة المسح الحقيقية للمستخدم
-  //    «امسح كل العملية سواء كانت ايداع ف مظروف او سحب منه او من خارجه» (58 حرف)
-  //    كانت بتروح للـ AI والرد بيقول «تم مسح» من غير أي حاجة تحصل فعلاً
-  if (t.length > 80) return false;              // كلام طويل جداً → يروح للـ AI يفهمه
+  if (!t || /[0-9٠-٩]/.test(t)) return false;   // contains a digit → this is a fix, not a delete
+  // 📏 v51: the limit grew from 40 to 80 chars · the user's real delete sentence
+  //    «امسح كل العملية سواء كانت ايداع ف مظروف او سحب منه او من خارجه» (58 chars)
+  //    used to go to the AI, and the reply said «deleted» while nothing actually happened
+  if (t.length > 80) return false;              // very long text → the AI interprets it
   const first = t.split(' ')[0];
   return DELETE_WORDS.indexOf(first) !== -1 || DELETE_WORDS.indexOf(t) !== -1;
 }
 
-// ═══ 🧠 v51: التعلم من التصحيح (خطة التصميم §5.4) ═══
-// بدل ما تصحح نفس الغلط كل شهر، التصحيح بيتحول لقاعدة شخصية صغيرة:
-// • تصنيف: صحّح تصنيف كلمة مرة (نفس المبلغ) → الكلمة تبقى قاعدة محلية
-// • أسماء: صحّح تهجئة اسم (والاسم الصح معروف في الدفتر) → alias يوحّد التهجئة
-// القواعد في Script Properties مش في موديل: /hints بيرضها لك وتقدر تمسحها
+// ═══ 🧠 v51: learning from corrections (design plan §5.4) ═══
+// instead of correcting the same mistake every month, the correction becomes a small personal rule:
+// • category: fix a word's category once (same amount) → the word becomes a local rule
+// • names: fix a name's spelling (with the correct name known in the book) → an alias unifies the spelling
+// rules live in Script Properties, not in a model: /hints shows them and you can clear them
 function learnFromCorrection(originals, fresh) {
   try {
     const olds = (originals || []).map(function (o) { return o && o.tx ? o.tx : o; });
     const news = fresh || [];
-    if (olds.length !== 1 || news.length !== 1) return '';   // قاعدة 1:1 بس، الواضح فقط
+    if (olds.length !== 1 || news.length !== 1) return '';   // 1:1 rules only, the unambiguous ones
     const a = olds[0], b = news[0];
 
-    // 🗂️ قاعدة تصنيف: نفس النوع ونفس المبلغ، التصنيف بس اللي اتغير
+    // 🗂️ category rule: same kind and same amount, only the category changed
     if (a.kind === 'expense' && b.kind === 'expense' &&
         Math.abs(a.amount - b.amount) < 0.01 && a.category !== b.category &&
         isKnownCategory(b.category)) {
@@ -507,8 +507,8 @@ function learnFromCorrection(originals, fresh) {
       }
     }
 
-    // 👤 قاعدة اسم: نفس نوع الدين/الأمانة ونفس المبلغ، الاسم بس اللي اتغير،
-    //    والاسم الجديد معروف في الدفتر والقديم مجهول → التهجئة القديمة توحّد للجديد
+    // 👤 name rule: same debt/hold kind and same amount, only the name changed,
+    //    the new name is known in the book and the old one is unknown → the old spelling unifies to the new
     const personKind = /^(loan_in|loan_out|repay_in|repay_out|hold_in|hold_out|loan_in_off|loan_out_off)$/.test(a.kind);
     if (personKind && a.kind === b.kind &&
         Math.abs(a.amount - b.amount) < 0.01 && a.category !== b.category) {
@@ -516,18 +516,18 @@ function learnFromCorrection(originals, fresh) {
         AppContext.finance().debtBook() : { owed: {}, due: {} };
       const known = {};
       Object.keys(book.owed).concat(Object.keys(book.due)).forEach(function (p) { known[p] = true; });
-      // القديم مجهول تماماً (مش في الدفتر ولا في قاموس الأسماء) والجديد معروف → alias
+      // the old is fully unknown (not in the book nor the name dictionary) and the new is known → alias
       if (known[b.category] && !known[a.category] &&
           canonicalPerson(a.category) === a.category &&
           savePersonAlias(a.category, b.category))
         return '🧠 ' + I18n.t('learnedName', 'ar', { from: a.category, to: b.category });
     }
-  } catch (e) { /* التعلم استرشادي: أي غلطة مش بتوقف التعديل */ }
+  } catch (e) { /* learning is best-effort: any error never blocks the edit */ }
   return '';
 }
 
-// 🔎 الكلمة اللي سببت التصنيف الغلط: من نص الأصل، من غير أفعال ووحدات وحروف
-//    وأسماء التصنيفات · لو كلمة واحدة واضحة بس → هي دي اللي تتحفظ قاعدة
+// 🔎 the word that caused the wrong category: from the original text, without verbs, units and prepositions
+//    and category names · a single clear word only → that is what becomes a saved rule
 function correctionTriggerWord(oldTx, newTx) {
   const skip = {};
   (CONFIG.INTENTS.SPEND_VERBS || []).concat(CONFIG.INTENTS.INCOME_VERBS || [],
@@ -544,10 +544,10 @@ function correctionTriggerWord(oldTx, newTx) {
       return w.length >= 3 && !/^\d+$/.test(w) &&
              !skip[w.toLowerCase()] && !notName[w.toLowerCase()];
     });
-  return tokens.length === 1 ? tokens[0] : '';   // مش واضحة → مايتعلمش حاجة غلط
+  return tokens.length === 1 ? tokens[0] : '';   // ambiguous → learn nothing wrong
 }
 
-// 📨 v48: تاريخ رسالة الفوروارد الأصلي (forward_date بيجي بالثواني)
+// 📨 v48: the original date of a forwarded message (forward_date arrives in seconds)
 function forwardDateIso(msg) {
   if (!msg || !msg.forward_date) return null;
   try {
@@ -555,8 +555,8 @@ function forwardDateIso(msg) {
   } catch (e) { return null; }
 }
 
-// 📄 v48: قراية CSV (نفس مخرج /export): Date,Amount,Currency,Type,Category,Note
-//    التنصيص محترم (الملاحظة اللي فيها فواصل متسجلة بين علامتي تنصيص)، والصفوف الناقصة بتتخطى
+// 📄 v48: CSV reading (exactly /export's output): Date,Amount,Currency,Type,Category,Note
+//    quoting is respected (a note containing commas is stored between quotes), and broken rows are skipped
 function parseCsvTransactions(text) {
   const lines = parseCsvLines(String(text || ''));
   if (!lines.length) return { rows: [], skipped: 0 };
@@ -569,7 +569,7 @@ function parseCsvTransactions(text) {
   let skipped = 0;
   for (let li = 1; li < lines.length; li++) {
     const c = lines[li];
-    if (c.length === 1 && !String(c[0]).trim()) continue;      // سطر فاضي
+    if (c.length === 1 && !String(c[0]).trim()) continue;      // empty line
     const date = DateUtils.normalizeIso(String(c[iDate] || ''));
     const amount = Number(String(c[iAmount] || '').replace(',', '.'));
     if (!isFinite(amount) || amount <= 0) { skipped++; continue; }
@@ -585,7 +585,7 @@ function parseCsvTransactions(text) {
   return { rows: rows, skipped: skipped };
 }
 
-// 🔬 تفكيك أسطر CSV: آلة حالة صغيرة بتحترم "النص المقتبس"
+// 🔬 CSV line splitting: a small state machine that respects "quoted text"
 function parseCsvLines(text) {
   const lines = [];
   let cur = [], field = '', inQ = false;
@@ -593,13 +593,13 @@ function parseCsvLines(text) {
     const ch = text[i];
     if (inQ) {
       if (ch === '"') {
-        if (text[i + 1] === '"') { field += '"'; i++; }   // "" داخل التنصيص = "
+        if (text[i + 1] === '"') { field += '"'; i++; }   // "" inside quotes = "
         else inQ = false;
       } else field += ch;
     } else if (ch === '"') inQ = true;
     else if (ch === ',') { cur.push(field); field = ''; }
     else if (ch === '\n') { cur.push(field); field = ''; lines.push(cur); cur = []; }
-    else if (ch === '\r') { /* نهاية سطر ويندوز بتتجاهل */ }
+    else if (ch === '\r') { /* windows line ending, ignored */ }
     else field += ch;
   }
   if (field !== '' || cur.length) { cur.push(field); lines.push(cur); }

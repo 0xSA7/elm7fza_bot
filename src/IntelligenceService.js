@@ -1,5 +1,5 @@
-// ═══════════════ خدمة الذكاء ═══════════════
-// الطبقة: Intelligence · برومبت الاستخراج + CORRECTION MODE للتعديل بالريبلاي
+// ═══════════════ Intelligence service ═══════════════
+// Layer: Intelligence · the extraction prompt + CORRECTION MODE for reply edits
 class IntelligenceService {
   constructor(gemini, promptRepo, categoryRepo, telegram, finance, langService) {
     this.gemini = gemini;
@@ -48,8 +48,8 @@ class IntelligenceService {
     return p;
   }
 
-  // 🧠 v51: القاموس الشخصي (خطة التصميم §5.4) · قواعد اتعلمت من تصحيحات
-  //    المستخدم نفسه · بترفعها للـ AI عشان يستخدمها، وهي بتتقدم على hints المدمجة
+  // 🧠 v51: the personal dictionary (design plan §5.4) · rules learned from the
+  //    user's own corrections · sent up to the AI to use, and they override the built-in hints
   personalHintsLine() {
     try {
       const hints = (typeof getCategoryHints === 'function') ? getCategoryHints() : {};
@@ -60,10 +60,10 @@ class IntelligenceService {
     } catch (e) { return ''; }
   }
 
-  // لو الرسالة فيها أرقام → غالباً معاملة → بنوفر توكنز السياق
-  // الصوت مستحنب مسبقاً → السياق موجود دايماً
-  // 🧑‍🤝‍🧑 قايمة الناس لازم تمشي في الحالتين، من غيرها الـ AI
-  //    يهجّي اسم صاحبك بالإنجليزي وأنت مسجلها بالعربي فيتحسب شخص جديد
+  // a message with digits → most likely a transaction → we save context tokens
+  // voice is pre-emptied → the context is always present
+  // 🧑‍🤝‍🧑 the people list must ride along in both cases; without it the AI
+  //    spells your friend's name in English while you recorded it in Arabic, and it becomes a new person
   contextLine(text, isVoice) {
     const people = this.knownPeopleLine();
     if (!isVoice && text && /[0-9٠-٩]/.test(text))
@@ -71,9 +71,9 @@ class IntelligenceService {
     return 'Context: ' + this.finance.compactContextForAi() + people;
   }
 
-  // 🧑‍🤝‍🧑 أسماء الناس المسجلة في الدفتر: سطر صغير (~٣٠ توكن) بيمشي مع كل نداء:
-  //    الرسالة فيها أرقام كان السياق كله بيتشال، والـ AI مش كان شايف
-  //    إن الشخص ده مسجل، فكان بيخترع تهجئة جديدة وبيطلع شخص جديد
+  // 🧑‍🤝‍🧑 the names recorded in the book: one small line (~30 tokens) rides with every call:
+  //    when a message had digits the whole context used to be dropped, and the AI never saw
+  //    that this person was recorded, so it invented a new spelling and created a new person
   knownPeopleLine() {
     try {
       const book = this.finance.debtBook();
@@ -86,8 +86,8 @@ class IntelligenceService {
     } catch (e) { return ''; }
   }
 
-  // 📝 نص: نداء واحد، معاملة أو إجابة سؤال
-  //    v48: الفوروارد بياخد تاريخ الأصل عشان «امبارح» في رسالة قديمة تتحسب على وقتها الصح
+  // 📝 text: one call, a transaction or a question answered
+  //    v48: a forward takes the original's date so «امبارح» in an old message is resolved to its own time
   processText(text, messageId, opts) {
     opts = opts || {};
     let prompt = this.buildPrompt(text);
@@ -100,8 +100,8 @@ class IntelligenceService {
     return new ExtractionResult(parsed, text, messageId);
   }
 
-  // 📥 v48: الاستيراد الجماعي · دفعة سطور في نداء واحد
-  //    كل سطر حركة بتاريخها الحقيقي (ورقة قديمة أو رسايل متجمعه)
+  // 📥 v48: bulk import · a batch of lines in one call
+  //    every line is a movement with its real date (an old paper note or gathered messages)
   processImport(lines, messageId) {
     const text = lines.map(function (l, i) { return (i + 1) + '. ' + l; }).join('\n');
     const prompt = this.buildPrompt(text) +
@@ -114,9 +114,9 @@ class IntelligenceService {
     return new ExtractionResult(parsed, lines.join('\n'), messageId);
   }
 
-  // 📜 v52: هيستوري الواتساب · دفعة سطور بيها سياق تاريخ محسوب من هيدرات المحادثة
-  //    resolveHistoryDates شالت ميتا واتساب والهيدرات، وحددت تاريخ كل سطر
-  //    واحنا بنبعت التاريخ جوه السطر: «1. [2026-11-30] 130ج فطار»
+  // 📜 v52: WhatsApp history · a batch of lines whose date context was resolved from the chat headers
+  //    resolveHistoryDates removed the WhatsApp meta and headers and dated every line;
+  //    we send the date inside the line: «1. [2026-11-30] 130ج breakfast»
   processHistory(items, messageId) {
     const parsed = this.gemini.generate([{ text: this.buildHistoryPrompt(items) }], { context: '[History]' });
     return new ExtractionResult(parsed, items.map(function (it) { return it.line; }).join('\n'), messageId);
@@ -140,8 +140,8 @@ class IntelligenceService {
       'system, not a transaction: ignore it and just record the income.';
   }
 
-  // ♻️ تصحيح بالريبلاي: نص التصحيح + نص الرسالة الأصلية + الصفوف المسجلة منها
-  //    → الموديل بيرجع القائمة الجديدة كاملة (بما فيها اللي ماتغيرش)
+  // ♻️ a reply correction: the fix text + the original message text + the rows recorded from it
+  //    → the model returns the complete new list (including the unchanged ones)
   processCorrection(replyText, originalText, currentRows, messageId) {
     const rowsStr = currentRows.map(function (t) {
       return t.kind + ' | ' + t.category + ' | ' + t.amount + ' ' + (t.currency || 'EGP') +
@@ -159,7 +159,7 @@ class IntelligenceService {
     return new ExtractionResult(parsed, replyText, messageId);
   }
 
-  // 🎙️ صوت: تفريغ + استخراج في نداء واحد (كانوا اتنين)
+  // 🎙️ voice: transcription + extraction in one call (they used to be two)
   processVoice(fileId, messageId) {
     const b64 = Utilities.base64Encode(this.telegram.downloadFile(fileId).getBytes());
     const parsed = this.gemini.generate([
@@ -174,7 +174,7 @@ class IntelligenceService {
     };
   }
 
-  // 📸 صورة: زي ما هي، نداء واحد
+  // 📸 photo: as-is, one call
   extractReceipt(fileId, caption, messageId) {
     const b64 = Utilities.base64Encode(this.telegram.downloadFile(fileId).getBytes());
     const parsed = this.gemini.generate([

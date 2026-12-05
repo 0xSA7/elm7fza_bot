@@ -1,5 +1,5 @@
-// ═══════════════ أوامر التليجرام ═══════════════
-// الطبقة: Routing · تسجيل الأوامر الثلاثين + تقارير الحالة + أوامر الديون اليدوية
+// ═══════════════ Telegram commands ═══════════════
+// Layer: Routing · registering the commands + status reports + manual debt entry
 function registerCommands(registry) {
   const send = (d, m, text, extra) => d.telegram.send(m.chat.id, text, extra);
   const HTML = { parse_mode: 'HTML' };
@@ -27,7 +27,7 @@ function registerCommands(registry) {
       const parts = String(a || '').trim().split(/\s+/).filter(String);
       const lang = d.lang.get();
       if (!parts.length) {
-        // 📊 تقرير كامل: القبض والصرف والباقي + المحجوز + خطة الصرف، والعمود بيتصلح لوحده
+        // 📊 full report: received, spent, left + reserved + the spending plan; the column self-heals
         try { d.runway.refreshAmount(d.txRepo); } catch (e) {}
         const st = d.finance.runwayStatus();
         if (!st) return send(d, m, I18n.t('runwayNone', lang), HTML);
@@ -42,13 +42,13 @@ function registerCommands(registry) {
             v: (st.debtNet < 0 ? '−' : '+') + TextUtils.fmt(Math.abs(st.debtNet)) });
         if (st.loanFunded >= 0.5)
           text += '\n' + I18n.t('runwayLoan', lang, { v: TextUtils.fmt(st.loanFunded) });
-        // ✋ v47: المحجوز (أمانات ومخصصات) سطر لوحده
+        // ✋ v47: reserved (holds and earmarks) gets its own line
         if (st.reserved >= 0.5)
           text += '\n' + I18n.t('runwayHold', lang, { v: TextUtils.fmt(st.reserved) });
         text += '\n' + I18n.t('runwayLeft', lang, {
           left: TextUtils.fmt(st.remaining), daily: TextUtils.fmt(st.allowed),
           n: st.daysLeft, icon: st.icon });
-        // 📋 v47: خطة الصرف كاملة تحت التقرير
+        // 📋 v47: the full spending plan under the report
         const plan = d.finance.runwayPlanStatus();
         if (plan) {
           text += '\n\n' + I18n.t('planTitle', lang, { in: TextUtils.fmt(plan.income) });
@@ -66,7 +66,7 @@ function registerCommands(registry) {
       const end = DateUtils.normalizeIso(parts[parts.length - 1]);
       const start = parts.length > 1 ? DateUtils.normalizeIso(parts[0]) : DateUtils.today();
       d.runway.set(start, end, 0);
-      try { d.runway.refreshAmount(d.txRepo); } catch (e) {}   // 💵 Amount = القبض الفعلي مش صفر
+      try { d.runway.refreshAmount(d.txRepo); } catch (e) {}   // 💵 Amount = actual received cash, not zero
       send(d, m, '✈️ ' + I18n.t('runwaySet', lang, { end: DateUtils.shortDate(end) }));
     })
     .register('debts',  (d, m) => send(d, m, d.finance.debtsReport(), HTML))
@@ -76,7 +76,7 @@ function registerCommands(registry) {
     .register('history', (d, m, a) => historyCommand(d, m, a))
     .register('last',   (d, m) => send(d, m, d.finance.lastFive(), HTML))
     .register('undo',   (d, m) => {
-      // ❌ v51: /undo = إلغاء آخر مجموعة حية (الأصل بيفضل في الشيت + صف إلغاء)
+      // ❌ v51: /undo = cancel the last live group (the original stays in the sheet + a cancellation row)
       send(d, m, d.finance.undo(), HTML);
       try { d.backup.syncTransactions(); } catch (e) {}
     })
@@ -107,7 +107,7 @@ function registerCommands(registry) {
     .register('backup', (d, m) => {
       const n = d.backup.syncTransactions();
       const clean = d.backup.cleanup();
-      // 📸 v48: نسخة كاملة من ملف الشيت كله · كل التبويبات مش المعاملات بس
+      // 📸 v48: a full copy of the whole spreadsheet file · every tab, not just transactions
       let snapLine = '';
       try {
         const snap = d.backup.snapshotSpreadsheet();
@@ -121,8 +121,8 @@ function registerCommands(registry) {
     })
     .register('status', (d, m) => send(d, m, statusReport(d), HTML))
     .register('debug',  (d, m) => send(d, m, debugReport(d), HTML))
-    .register('doctor', (d, m) => doctor())   // 🩺 الفحص الشامل بقى أمر تليجرام
-    .register('selftest', (d, m) => selfTestCommand(d, m))   // 🧪 v53: عينات الانحدار dry-run
+    .register('doctor', (d, m) => doctor())   // 🩺 the comprehensive check became a Telegram command
+    .register('selftest', (d, m) => selfTestCommand(d, m))   // 🧪 v53: the regression samples, dry-run
     .register('export', (d, m) => d.telegram.sendDocument(
         m.chat.id, Utilities.newBlob('\uFEFF' + d.finance.toCsv(), 'text/csv', 'expenses.csv'), '📤 All transactions'))
     .register('getprompt', (d, m, a) => {
@@ -146,7 +146,7 @@ function registerCommands(registry) {
     .register('collected',   (d, m, a) => recordDebt(d, m, a, 'repay_in'))
     .register('lentold',     (d, m, a) => recordDebt(d, m, a, 'loan_out_off'))
     .register('borrowedold', (d, m, a) => recordDebt(d, m, a, 'loan_in_off'))
-    // 🤝✋ v47: الأمانات والمخصصات · نفس محرك الإدخال اليدوي الدقيق
+    // 🤝✋ v47: holds and earmarks · the same precise manual-entry engine
     .register('hold',        (d, m, a) => recordDebt(d, m, a, 'hold_in'))
     .register('unhold',      (d, m, a) => recordDebt(d, m, a, 'hold_out'))
     .register('aside',       (d, m, a) => recordDebt(d, m, a, 'earmark'))
@@ -155,12 +155,12 @@ function registerCommands(registry) {
     .register('envelopes',   (d, m) => send(d, m, d.finance.envelopesReport(), HTML))
     .register('spend',       (d, m, a) => spendCommand(d, m, a))
     .register('plan',        (d, m, a) => planCommand(d, m, a))
-    // 🧠 v51: القاموس الشخصي المتعلم من تصحيحاتك · قابل للتفتيش والمسح
+    // 🧠 v51: the personal dictionary learned from your corrections · inspectable and clearable
     .register('hints',       (d, m, a) => hintsCommand(d, m, a));
 }
 
 function statusReport(d) {
-  // ❌ v51: العدّاد بيبين الحية والملغاة · سجل المراجعة موجود ومحفوظ
+  // ❌ v51: the counter shows live and cancelled · the audit record exists and is kept
   const live = d.txRepo.getAll().length;
   const raw = (typeof d.txRepo.getAllRaw === 'function') ? d.txRepo.getAllRaw().length : live;
   const voided = raw - live;
@@ -201,29 +201,29 @@ function debugReport(d) {
   return text;
 }
 
-// ═══ أوامر الديون والأمانات اليدوية ═══
+// ═══ manual debt and hold commands ═══
 const DEBT_CMDS = {
   loan_out: 'lent', loan_in: 'borrowed', repay_out: 'repaid', repay_in: 'collected',
   loan_out_off: 'lentold', loan_in_off: 'borrowedold',
   hold_in: 'hold', hold_out: 'unhold', earmark: 'aside', earmark_out: 'unaside'
 };
 
-// 🔄 v49.1: الأمر ↔ النوع · الباني الموحد بيمشي على نفس منطق كل أمر
+// 🔄 v49.1: command ↔ kind · the unified builder follows each command's exact logic
 const KIND_OF_CMD = {};
 Object.keys(DEBT_CMDS).forEach(function (k) { KIND_OF_CMD[DEBT_CMDS[k]] = k; });
 
-// ═══ ♻️ v49.1: باني حركات أوامر التسجيل ═══
-// نفس المنطق للمسار العادي ومسار التعديل بالريبلاي، عشان التعديل يحسّ بنفس
-// القواعد بالظبط (فحص المظروف، التصنيف من الغرض، المصدر):
-//   {usage} الصيغة غلط | {error} الحالة مانعة (مظروف مش موجود) | {transactions}
+// ═══ ♻️ v49.1: the transaction builder for recording commands ═══
+// the same logic for the normal path and the reply-edit path, so an edit feels exactly
+// the same rules (envelope check, category from the purpose, the source):
+//   {usage} bad format | {error} a blocking state (envelope missing) | {transactions}
 function buildTxCommand(d, m, args, cmd) {
   const lang = d.lang.get();
 
-  // 💰 /spend: مصروف من مظروف المخصص مش من عداد المرتب
+  // 💰 /spend: an expense from the earmark envelope, not from the salary counter
   if (cmd === 'spend') {
     const entry = parseDebtEntry(args);
     if (!entry) return { usage: I18n.t('spendUsage', lang) };
-    // المظروف لازم يكون موجود: /spend لغرض من غير مخصص = مكشوف مش تسجيل ع السليم
+    // the envelope must exist: /spend for a purpose with no earmark = rejected, not silently recorded
     const marks = d.finance.holdsBook().marks;
     const purpose = d.finance.findEnvelope(marks, entry.name);
     if (!purpose) {
@@ -243,7 +243,7 @@ function buildTxCommand(d, m, args, cmd) {
     })] };
   }
 
-  // 💳 أوامر الديون والأمانات والمخصصات
+  // 💳 debt, hold and earmark commands
   const kind = KIND_OF_CMD[cmd];
   if (!kind) return null;
   const entry = parseDebtEntry(args);
@@ -263,21 +263,21 @@ function recordDebt(d, m, args, kind) {
     return d.telegram.send(m.chat.id, built.usage, { parse_mode: 'HTML' });
   if (built && built.error)
     return d.telegram.send(m.chat.id, built.error, { parse_mode: 'HTML' });
-  // 🔒 نفس أمر الدين مش هيـتسجل مرتين (إعادة محاولة من الطابور مثلاً)
+  // 🔒 the same debt command never records twice (a queue retry for example)
   if (d.txRepo.existsByMessageId(m.message_id)) {
     d.log.info('TX_DUP_SKIP', 'debt cmd message ' + m.message_id + ' متسجلة قبل كده', { updateId: m.message_id });
     return;
   }
   const entry = { name: built.transactions[0].category, amount: built.transactions[0].amount,
                   date: built.transactions[0].date };
-  // ✨ v51: رد الحفظ HTML (المبالغ عريضة وسطر العداد منسق)
+  // ✨ v51: HTML save reply (bold amounts and a formatted runway line)
   d.telegram.send(m.chat.id, d.finance.save(built.transactions), { parse_mode: 'HTML' });
   d.backup.markDirty();
   d.log.info('DEBT_CMD', kind + ' | ' + entry.name + '=' + entry.amount + ' | ' + entry.date,
              { updateId: m.message_id, lang: d.lang.get() });
 }
 
-// ═══ 💰 v49: الصرف من مخصص · المبلغ يطلع من مظروف الغرض مش من عداد المرتب ═══
+// ═══ 💰 v49: spending from an earmark · the amount leaves the purpose envelope, not the salary counter ═══
 function spendCommand(d, m, args) {
   const built = buildTxCommand(d, m, args, 'spend');
   if (built.usage)
@@ -285,25 +285,25 @@ function spendCommand(d, m, args) {
   if (built.error)
     return d.telegram.send(m.chat.id, built.error, { parse_mode: 'HTML' });
 
-  // 🔒 نفس أمر الصرف مش هيتسجل مرتين (إعادة محاولة من الطابور مثلاً)
+  // 🔒 the same spend command never records twice (a queue retry for example)
   if (d.txRepo.existsByMessageId(m.message_id)) {
     d.log.info('TX_DUP_SKIP', 'spend cmd message ' + m.message_id + ' متسجلة قبل كده', { updateId: m.message_id });
     return;
   }
 
   const tx = built.transactions[0];
-  // 💰 الربط بيحصل جوه save: صف earmark_out بيتولد بقدر رصيد المظروف
+  // 💰 linking happens inside save: an earmark_out row is generated up to the envelope balance
   d.telegram.send(m.chat.id, d.finance.save([tx]), { parse_mode: 'HTML' });
   d.backup.markDirty();
   d.log.info('SPEND_CMD', tx.note + '=' + tx.amount + ' | ' + tx.date,
              { updateId: m.message_id, lang: d.lang.get() });
 }
 
-// 🗂️ غرض المخصص → تصنيف المصروف: من قاموسك الشخصي الأول (v51)، أو قاموس
-//    الكلمات، أو اسم تصنيف موجود، وإلا Other
+// 🗂️ earmark purpose → expense category: your personal dictionary first (v51), then the
+//    word dictionary, or an existing category name, otherwise Other
 function purposeCategory(purpose) {
   const p = String(purpose || '').trim();
-  // 🧠 v51: تصحيحاتك المتعلمة بتتقدم على القاموس المدمج
+  // 🧠 v51: your learned corrections take priority over the built-in dictionary
   try {
     const hints = getCategoryHints();
     if (hints[p]) return hints[p];
@@ -317,7 +317,7 @@ function purposeCategory(purpose) {
   return 'Other';
 }
 
-// ═══ 🧠 v51: القاموس الشخصي · كل قاعدة اتعلمت من تصحيح بالريبلاي ═══
+// ═══ 🧠 v51: the personal dictionary · every rule learned from a reply correction ═══
 function hintsCommand(d, m, args) {
   const lang = d.lang.get();
   const arg = String(args || '').trim().toLowerCase();
@@ -350,7 +350,7 @@ function hintsCommand(d, m, args) {
   return d.telegram.send(m.chat.id, text, { parse_mode: 'HTML' });
 }
 
-// 📋 v47: خطة الصرف · عرض حي، أو تعديل النسب: /plan 55 5 10 15 15
+// 📋 v47: the spending plan · a live view, or changing the percentages: /plan 55 5 10 15 15
 function planCommand(d, m, args) {
   const lang = d.lang.get();
   const parts = String(args || '').trim().split(/\s+/).filter(String);
@@ -373,7 +373,7 @@ function planCommand(d, m, args) {
     return d.telegram.send(m.chat.id, I18n.t('planReset', lang));
   }
 
-  // 🧮 v50: الخطة التكيفية من التاريخ الفعلي: /plan auto أو /plan auto 15920
+  // 🧮 v50: the adaptive plan from real history: /plan auto or /plan auto 15920
   if (['auto', 'تكيفي', 'تلقائي', 'adaptive'].indexOf(parts[0].toLowerCase()) !== -1)
     return adaptivePlanCommand(d, m, parts[1]);
 
@@ -386,7 +386,7 @@ function planCommand(d, m, args) {
   d.telegram.send(m.chat.id, I18n.t('planSet', lang, { pcts: nums.join(' ') }));
 }
 
-// ═══ 🧮 v50: الخطة التكيفية · بتتعلم من الدورات المقفولة وتوجه الفائض للديون ═══
+// ═══ 🧮 v50: the adaptive plan · learns from closed cycles and routes the surplus to debts ═══
 function adaptivePlanCommand(d, m, salaryArg) {
   const lang = d.lang.get();
   const plan = d.plan.buildAdaptivePlan(salaryArg);
@@ -395,7 +395,7 @@ function adaptivePlanCommand(d, m, salaryArg) {
 
   let text = I18n.t('planAutoTitle', lang, { salary: TextUtils.fmt(plan.salary) }) + '\n';
   plan.rows.forEach(function (r) {
-    if (r.pct <= 0 && r.amount < 1) return;            // مجموعة صفر مش بتظهر
+    if (r.pct <= 0 && r.amount < 1) return;            // a zero bucket is not shown
     text += I18n.t('planAutoLine', lang, { label: (lang === 'en' ? r.en : r.ar),
       pct: r.pct, amount: TextUtils.fmt(r.amount) }) + '\n';
   });
@@ -404,7 +404,7 @@ function adaptivePlanCommand(d, m, salaryArg) {
       { total: TextUtils.fmt(plan.debtTotal), months: plan.monthsToClear }) + '\n';
   if (plan.foreignDebts) text += I18n.t('planAutoForeign', lang) + '\n';
 
-  // 📚 مصدر الأرقام: تاريخ فعلي ولا افتراضي؟
+  // 📚 the source of the numbers: real history or defaults?
   const hist = d.plan.cyclesHistory();
   if (hist.length)
     text += '\n' + I18n.t('planAutoFromHist', lang,
@@ -421,7 +421,7 @@ function adaptivePlanCommand(d, m, salaryArg) {
   if (plan.rows.filter(function (r) { return r.key === 'reserve'; })[0].amount >= 1)
     text += I18n.t('planAutoReserveNote', lang) + '\n';
 
-  // 🩺 المؤشرات
+  // 🩺 the metrics
   const met = d.plan.healthMetrics(plan);
   text += '\n' + I18n.t('planMetricsTitle', lang) + '\n';
   if (met.safeDaily !== null)
@@ -453,7 +453,7 @@ function parseDebtEntry(args) {
   return { name: name.join(' '), amount: amount, date: date || DateUtils.today() };
 }
 
-// ═══ 💼 v48: المرتب ودورة المرتب · اليوم والمبلغ متغيرين، الدورة بتفتح من تاريخ القبض ═══
+// ═══ 💼 v48: salary and the salary cycle · day and amount vary, the cycle opens from the pay date ═══
 function salaryCommand(d, m, args) {
   const lang = d.lang.get();
   const parts = String(args || '').trim().split(/\s+/).filter(Boolean);
@@ -470,13 +470,13 @@ function salaryCommand(d, m, args) {
     return d.telegram.send(m.chat.id, I18n.t('salaryUsage', lang), { parse_mode: 'HTML' });
   const date = parts[1] ? DateUtils.normalizeIso(parts[1]) : DateUtils.today();
 
-  // 🔒 نفس أمر المرتب مش هيتسجل مرتين (إعادة محاولة من الطابور مثلاً)
+  // 🔒 the same salary command never records twice (a queue retry for example)
   if (d.txRepo.existsByMessageId(m.message_id)) {
     d.log.info('TX_DUP_SKIP', 'salary cmd message ' + m.message_id + ' متسجلة قبل كده', { updateId: m.message_id });
     return;
   }
 
-  // 🔁 الدورة = من مرتب لمرتب: القديمة بتتقفل والجديدة بتفتح من تاريخ القبض
+  // 🔁 the cycle = pay to pay: the old one closes and the new one opens from the pay date
   if (d.runway.getActive()) d.runway.closeAll();
 
   const tx = new Transaction({
@@ -490,7 +490,7 @@ function salaryCommand(d, m, args) {
   d.log.info('SALARY_CMD', amount + ' @ ' + date, { updateId: m.message_id, lang: lang });
 }
 
-// ═══ 📥 v48: الاستيراد الجماعي · سطر لكل حركة، الطبقة المحلية الأول والباقي نداء AI واحد ═══
+// ═══ 📥 v48: bulk import · one movement per line, the local layer first and the rest in one AI call ═══
 function importCommand(d, m, args) {
   const lang = d.lang.get();
   const lines = splitImportLines(args);
@@ -500,14 +500,14 @@ function importCommand(d, m, args) {
     return d.telegram.send(m.chat.id, I18n.t('importTooMany', lang,
       { n: lines.length, max: CONFIG.IMPORT_MAX_LINES }));
 
-  // 🔒 نفس رسالة الاستيراد مش هتتسجل مرتين أبداً
+  // 🔒 the same import message is never recorded twice, ever
   if (d.txRepo.existsByMessageId(m.message_id)) {
     d.log.info('TX_DUP_SKIP', 'import cmd message ' + m.message_id + ' متسجلة قبل كده', { updateId: m.message_id });
     d.telegram.send(m.chat.id, '✅ ' + I18n.t('dupSkipped', lang));
     return;
   }
 
-  // 🧠 الطبقة المحلية الأول: السطور اللي فيها تاريخ وصيغة بسيطة تتسجل من غير أي توكنز
+  // 🧠 the local layer first: lines with a date and a simple format are recorded with zero tokens
   const localRows = [], aiLines = [];
   lines.forEach(function (line) {
     const parsed = parseImportLine(line, d.brain);
@@ -515,7 +515,7 @@ function importCommand(d, m, args) {
     else aiLines.push(line);
   });
 
-  // 🤖 الباقي كله في نداء AI واحد للدفعة كلها
+  // 🤖 everything else in one AI call for the whole batch
   let rows = localRows;
   if (aiLines.length) {
     const result = d.ai.processImport(aiLines, m.message_id);
@@ -526,7 +526,7 @@ function importCommand(d, m, args) {
     return d.telegram.send(m.chat.id, I18n.t('importNothing', lang));
 
   rows.forEach(function (t) {
-    t.messageId = m.message_id;                 // ♻️ الدفعة كلها مجموعة واحدة للتعديل بالريبلاي
+    t.messageId = m.message_id;                 // ♻️ the whole batch is one reply-editable group
     if (!t.rawText) t.rawText = String(args || '').slice(0, 200);
   });
   const text = d.finance.save(rows);
@@ -538,15 +538,15 @@ function importCommand(d, m, args) {
     { updateId: m.message_id, lang: lang });
 }
 
-// 🧹 تقسيم الدفعة: شيل الرموز والنقط والتشيك، وتجاهل سطور التعليق #
+// 🧹 batch splitting: drop symbols, dots and checks, ignore # comment lines
 function splitImportLines(args) {
   return String(args || '').split(/\r?\n/)
     .map(function (l) { return l.replace(/^[\s\-\u2022*\u00B7\u2013\u2014]+/, '').trim(); })
     .filter(function (l) { return l && l[0] !== '#'; });
 }
 
-// 🧠 سطر استيراد بصيغة واضحة: «20/11 موبايل 3000» أو «5/11/2026 مواصلات 30»
-//    يرجّع Transaction جاهز أو null لو السطر محتاج الـ AI يفهمه
+// 🧠 an import line in a clear format: «20/11 phone 3000» or «5/11/2026 transport 30»
+//    returns a ready Transaction, or null when the line needs the AI to understand it
 function parseImportLine(line, brain) {
   const latin = String(line || '').replace(/[٠-٩]/g, function (c) {
     return String('٠١٢٣٤٥٦٧٨٩'.indexOf(c));
@@ -558,12 +558,12 @@ function parseImportLine(line, brain) {
   let year = mt[3] ? Number(mt[3]) : Number(DateUtils.today().slice(0, 4));
   if (year < 100) year += 2000;
   let date = year + '-' + ('0' + mon).slice(-2) + '-' + ('0' + day).slice(-2);
-  // من غير سنة والتاريخ طلع مستقبلي → السنة اللي فات (ورقة قديمة مش حاجة لسه تحصل)
+  // no year and the date lands in the future → the previous year (an old note, not something yet to happen)
   if (date > DateUtils.today() && !mt[3]) {
     year -= 1;
     date = year + '-' + ('0' + mon).slice(-2) + '-' + ('0' + day).slice(-2);
   }
-  if (date > DateUtils.today()) return null;   // بتاريخ مستقبلي صريح → سيبه للـ AI
+  if (date > DateUtils.today()) return null;   // explicitly future-dated → leave it to the AI
   const rest = mt[4].trim();
   const intent = brain ? brain.quickEntry(brain.norm(rest)) : null;
   if (!intent || intent.type !== 'tx' || intent.transactions.length !== 1) return null;
@@ -573,10 +573,10 @@ function parseImportLine(line, brain) {
   return tx;
 }
 
-// ═══ 📜 v52: هيستوري الواتساب · لزق المحادثة القديمة زي ما هي والبوت يفكها ═══
-// الفرق عن /import: التاريخ مش لازم يكون في كل سطر · بيتحدد من سياق المحادثة:
-// هيدرات التاريخ «٣٠/١١» وتاريخ إرسال كل رسالة واتساب و«امبارح» وكلام زي
-// «نزلي باقي مرتبي» · والحركات بتدخل الميزانية الحالية فوراً حتى لو الدورة شغالة
+// ═══ 📜 v52: WhatsApp history · paste the old conversation as-is and the bot unpacks it ═══
+// the difference from /import: the date does not need to be on every line · it comes from the conversation context:
+// date headers «٣٠/١١», the send date of each WhatsApp message, «امبارح» (yesterday) and lines like
+// «my salary remainder landed» · movements enter the current budget immediately even with a running cycle
 function historyCommand(d, m, args) {
   const lang = d.lang.get();
   const lines = splitImportLines(args);
@@ -586,17 +586,17 @@ function historyCommand(d, m, args) {
     return d.telegram.send(m.chat.id, I18n.t('importTooMany', lang,
       { n: lines.length, max: CONFIG.HISTORY_MAX_LINES }));
 
-  // 🔒 نفس رسالة الهستوري مش هتتسجل مرتين أبداً
+  // 🔒 the same history message is never recorded twice, ever
   if (d.txRepo.existsByMessageId(m.message_id)) {
     d.log.info('TX_DUP_SKIP', 'history cmd message ' + m.message_id + ' متسجلة قبل كده', { updateId: m.message_id });
     d.telegram.send(m.chat.id, '✅ ' + I18n.t('dupSkipped', lang));
     return;
   }
 
-  // 1️⃣ فك التواريخ: ميتا واتساب + هيدرات + امبارح → تاريخ لكل سطر
+  // 1️⃣ unpack the dates: WhatsApp meta + headers + «امبارح» → a date per line
   const items = resolveHistoryDates(lines);
 
-  // 2️⃣ الطبقة المحلية الأول (صفر توكنز): باقي المرتب + السطور البسيطة
+  // 2️⃣ the local layer first (zero tokens): the salary remainder + simple lines
   const localRows = [], aiItems = [];
   let topup = null;
   items.forEach(function (it) {
@@ -607,8 +607,8 @@ function historyCommand(d, m, args) {
     else aiItems.push(it);
   });
 
-  // 💼 باقي المرتب: دخل بيتجمع على الدورة الحالية من غير ما يقفلها ويفتح واحدة جديدة
-  //    (maybeOpenFromIncome مش بيفتح عداد لو في عداد شغال، و refreshAmount بيزود المبلغ)
+  // 💼 the salary remainder: an income added to the current cycle without closing it and opening a new one
+  //    (maybeOpenFromIncome never opens a runway while one is running, and refreshAmount grows the amount)
   let rows = localRows;
   if (topup) {
     rows.push(new Transaction({
@@ -619,7 +619,7 @@ function historyCommand(d, m, args) {
     }));
   }
 
-  // 3️⃣ السطور الحرة في نداء AI واحد بوضع الهستوري (كل سطر بتابعه المحسوب)
+  // 3️⃣ the free lines in one AI call in history mode (each line carries its resolved date)
   if (aiItems.length) {
     const result = d.ai.processHistory(aiItems, m.message_id);
     rows = rows.concat(result.transactions);
@@ -628,8 +628,8 @@ function historyCommand(d, m, args) {
   if (!rows.length)
     return d.telegram.send(m.chat.id, I18n.t('historyNothing', lang));
 
-  // 4️⃣ مانع التكرار ضد الشيت: نفس اليوم + المبلغ + النوع + التصنيف = متسجل قبل كده
-  //    (بيتقال في الرد مش بيختفي بصمت · التكرار جوه نفس الدفعة بيفضل عادي)
+  // 4️⃣ dedup against the sheet: same day + amount + kind + category = already recorded
+  //    (said in the reply, never silently dropped · repeats inside one batch stay, they are real)
   const existing = {};
   d.txRepo.getAll().forEach(function (t) {
     existing[t.date + '|' + t.amount + '|' + t.kind + '|' + t.category] = true;
@@ -647,11 +647,11 @@ function historyCommand(d, m, args) {
                            { parse_mode: 'HTML' });
 
   kept.forEach(function (t) {
-    t.messageId = m.message_id;                 // ♻️ الدفعة كلها مجموعة واحدة للتعديل بالريبلاي
+    t.messageId = m.message_id;                 // ♻️ the whole batch is one reply-editable group
     if (!t.rawText) t.rawText = String(args || '').slice(0, 200);
   });
 
-  // 5️⃣ الحفظ: تحذير التأخير + ملاحظة خارج الدورة + سطر العداد بيتولوا تلقائي
+  // 5️⃣ saving: the late warning + the out-of-cycle note + the runway line happen automatically
   const dates = kept.map(function (t) { return t.date; }).sort();
   let out = '📜 <b>' + I18n.t('historySaved', lang, {
     n: kept.length, from: DateUtils.shortDate(dates[0]), to: DateUtils.shortDate(dates[dates.length - 1])
@@ -673,9 +673,9 @@ function historyCommand(d, m, args) {
     { updateId: m.message_id, lang: lang });
 }
 
-// 🔎 فك التواريخ من لزقة المحادثة · المخرج: [{line, date}] جاهزين للطبقتين
-//    القاعدة: كل رسالة واتساب جديدة بتحدد سياق جديد = يوم إرسالها، وهيدر التاريخ
-//    جواها («٣٠/١١») بيتقدم عليه، والتاريخ الصريح جوه سطر بيحدد السطر واللي بعده
+// 🔎 unpack the dates from a pasted conversation · output: [{line, date}] ready for both layers
+//    the rule: every new WhatsApp message sets a new context = its send day, and a date header
+//    inside it («٣٠/١١») takes priority; an explicit date inside a line dates that line and the ones after it
 function resolveHistoryDates(lines) {
   const out = [];
   let ctx = null, sendDate = null;
@@ -714,24 +714,24 @@ function resolveHistoryDates(lines) {
 
     const found = extractHistoryDate(line);
     if (found && found.headerOnly) {
-      // «امبارح» هيدر لوحده → امبارح بتاريخ إرسال الرسالة مش امبارح النهارده
+      // «امبارح» alone as a header → yesterday by the message's send date, not yesterday today
       ctx = found.relative ? historyShiftIso(sendDate || DateUtils.today(), -1) : found.date;
       return;
     }
-    if (found) ctx = found.date;        // تاريخ صريح جوه السطر بيحدد اللي بعده كمان
+    if (found) ctx = found.date;        // an explicit date inside a line also dates what follows
     out.push({ line: line, date: found ? found.date : ctx });
   });
   return out;
 }
 
-// 🔎 تاريخ في نص السطر: هيدر نقي («٣٠/١١» / «الجمعة ٢٧/11» / «امبارح 3/12»)
-//    أو تاريخ صريح جوه جملة («عم حسن يوم الجمعة ٢٧/11») · يوم/شهر بالتقويم المصري
+// 🔎 a date inside a line's text: a pure header («٣٠/١١» / «Friday ٢٧/11» / «امبارح 3/12»)
+//    or an explicit date inside a sentence («uncle Hassan on Friday ٢٧/11») · day/month, Egyptian calendar
 function extractHistoryDate(line) {
   const s = arabicToLatinDigits(line).trim();
   const weekday = '(?:يوم\s*)?(?:السبت|الاحد|الاثنين|الاتنين|الثلاثاء|التلاتاء|التلات|الاربعاء|الاربع|الخميس|الجمعة|سبت|احد|اتنين|تلات|اربع|خميس|جمعة)';
   const rel = '(?:امبارح|امس|مبارح|النهارده|اليوم)';
-  // هيدر نقي؟ كله (كلمة نسبية و/أو يوم أسبوع و) تاريخ وبس
-  //    الفواصل / و - بس: النقطة مستثناة عشان مبلغ زي «2.5 دولار» ميتحسبش تاريخ
+  // a pure header? the whole line is (a relative word and/or a weekday and) a date, nothing else
+  //    separators / and - only: the dot is excluded so an amount like «2.5 dollars» is never a date
   const pure = s.replace(new RegExp('^' + weekday + '\\s+'), '')
                 .replace(new RegExp('^' + rel + '\\s+'), '')
                 .replace(new RegExp('\\s+' + weekday + '$'), '').trim();
@@ -740,10 +740,10 @@ function extractHistoryDate(line) {
     const iso = isoFromDayMonth(hm[1], hm[2], hm[3]);
     if (iso) return { date: iso, headerOnly: true };
   }
-  // «امبارح» لوحدها هيدر: التاريخ بيتحدد في resolveHistoryDates من تاريخ الإرسال
+  // «امبارح» alone as a header: the date is resolved in resolveHistoryDates from the send date
   if (new RegExp('^' + rel + '$').test(s)) return { date: '', headerOnly: true, relative: true };
-  // تاريخ صريح جوه جملة: «مواصلات 30/11» · «عم حسن يوم الجمعة ٢٧/11»
-  //    (كمان من غير نقطة: مبلغ عشري على سطر مايتلخبطش بتاريخ)
+  // an explicit date inside a sentence: «transport 30/11» · «uncle Hassan on Friday ٢٧/11»
+  //    (again without the dot: a decimal amount in a line is never confused with a date)
   const im = s.match(/(?:^|\s)(\d{1,2})\s*[\/\-]\s*(\d{1,2})(?:\s*[\/\-]\s*(\d{2,4}))?(?:\s|$)/);
   if (im) {
     const iso = isoFromDayMonth(im[1], im[2], im[3]);
@@ -752,7 +752,7 @@ function extractHistoryDate(line) {
   return null;
 }
 
-// 📅 يوم/شهر (تقويم مصر) → ISO · من غير سنة: السنة الحالية، ولو طلع مستقبلي → اللي فات
+// 📅 day/month (Egyptian calendar) → ISO · without a year: the current year, and a future result rolls back
 function isoFromDayMonth(dd, mm, yy) {
   const day = Number(dd), mon = Number(mm);
   if (mon < 1 || mon > 12 || day < 1 || day > 31) return null;
@@ -763,7 +763,7 @@ function isoFromDayMonth(dd, mm, yy) {
     year -= 1;
     iso = year + '-' + ('0' + mon).slice(-2) + '-' + ('0' + day).slice(-2);
   }
-  if (iso > DateUtils.today()) return null;   // مستقبلي صريح → مش تاريخ هيستوري
+  if (iso > DateUtils.today()) return null;   // explicitly future → not a history date
   return iso;
 }
 
@@ -805,21 +805,21 @@ function looksLikeHistoryPaste(text) {
   return false;
 }
 
-// ➕ إزاحة ISO بمقدار أيام (لسنة «امبارح» من تاريخ إرسال الرسالة)
+// ➕ shift an ISO date by days (for «امبارح» relative to a message's send date)
 function historyShiftIso(iso, days) {
   const d = new Date(iso + 'T00:00:00');
   d.setDate(d.getDate() + days);
   return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
 }
 
-// 🔢 أرقام عربية → لاتيني (للتفتيش في التواريخ والأرقام)
+// 🔢 Arabic-Indic digits → Latin (for inspecting dates and numbers)
 function arabicToLatinDigits(s) {
   return String(s || '').replace(/[٠-٩]/g, function (c) {
     return String('٠١٢٣٤٥٦٧٨٩'.indexOf(c));
   });
 }
 
-// 🧠 سطر هيستوري بصيغة بسيطة: «٥٠ج اكل» / «مواصلات ٤٠ج» → العقل المحلي بنفس التاريخ المحسوب
+// 🧠 a history line in a simple format: «٥٠ج food» / «transport ٤٠ج» → the local brain with the resolved date
 function parseHistoryLine(line, date, brain) {
   const intent = brain ? brain.quickEntry(brain.norm(line)) : null;
   if (!intent || intent.type !== 'tx' || intent.transactions.length !== 1) return null;
@@ -829,9 +829,9 @@ function parseHistoryLine(line, date, brain) {
   return tx;
 }
 
-// 💼 «نزلي باقي مرتبي 12750» / «تكملة مرتب 2000» → دخل مرتب بيتجمع على الدورة الحالية
-//    بيتسجل محلياً من غير AI، والتعليمات جوه القوس (زي «اجمعه على المرتب القديم»)
-//    بتتنفذ لوحدها: الدورة الشغالة بتفضل مفتوحة والعداد بيكبر بالمرتب الجديد
+// 💼 «my salary remainder landed 12750» / «salary top-up 2000» → a salary income added to the current cycle
+//    recorded locally without the AI, and the instruction in parentheses (like «add it to the old salary»)
+//    executes itself: the running cycle stays open and the counter grows by the new salary
 function matchSalaryTopup(line) {
   const s = String(line || '')
     .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');

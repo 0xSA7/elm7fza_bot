@@ -1,6 +1,6 @@
-// ═══════════════ العقل المحلي ═══════════════
-// الطبقة: Intelligence · الصيغ المؤكدة محلياً بلا AI: صفر توكنز وصفر لاتنسي
-// صفر توكنز، الحالات المؤكدة 100% بتعمل محلياً، وأي شك بيتسلم للـ AI
+// ═══════════════ The local brain ═══════════════
+// Layer: Intelligence · locally confirmed patterns with no AI: zero tokens, zero latency
+// zero tokens; 100% confirmed cases run locally, and any doubt is handed to the AI
 
 class IntentRouter {
     constructor(langService, finance) {
@@ -15,7 +15,7 @@ class IntentRouter {
     Object.keys(CONFIG.INTENTS.QUICK_MAP).forEach(k => {
       this.quickMap[this.norm(k)] = CONFIG.INTENTS.QUICK_MAP[k];
     });
-    // 🔧 نطبّع قوايم الأفعال والوحدات بنفس norm()، عشان ى/ي و أي فروق
+    // 🔧 normalize the verb and unit lists with the same norm(), so ى/ي and other differences match
     this.spendVerbs = (CONFIG.INTENTS.SPEND_VERBS || []).map(w => this.norm(w));
     this.incomeVerbs = (CONFIG.INTENTS.INCOME_VERBS || []).map(w => this.norm(w));
     this.skipTokens = {};
@@ -23,9 +23,9 @@ class IntentRouter {
       .forEach(w => { this.skipTokens[this.norm(w)] = true; });
     }
 
-  // 🧠 v51: القاموس الشخصي (CATEGORY_HINTS) · lookup حي مش مخزن في الـ constructor:
-  //    قاعدة بتتعلم من تصحيح في نفس التنفيذ لازم تشتغل في الرسالة اللي بعدها فوراً
-  //    (المصدر نفسه memo في كل تنفيذ، فالقراية رخيصة)
+  // 🧠 v51: the personal dictionary (CATEGORY_HINTS) · a live lookup, not stored in the constructor:
+  //    a rule learned from a correction in this execution must work on the next message immediately
+  //    (the source itself is memoized per execution, so reading it is cheap)
   personalHint(word) {
     try {
       const hints = (typeof getCategoryHints === 'function') ? getCategoryHints() : {};
@@ -37,7 +37,7 @@ class IntentRouter {
     return null;
   }
 
-  // توحيد النص: أرقام عربية→لاتيني، شيل تشكيل، وحد ألف، افصل "480ج"→"480 ج"
+  // text normalization: Arabic→Latin digits, strip diacritics, unify alef, split "480ج"→"480 ج"
   norm(s) {
     return String(s || '')
       .replace(/[٠-٩]/g, function (d) { return String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)); })
@@ -52,7 +52,7 @@ class IntentRouter {
       .trim();
   }
 
-  // مطابقة بالكلمات (كلمة أو كلمتين ورا بعض)، مش substring
+  // matching by words (one or two consecutive), not substring
   hasAny(tokens, list) {
     const set = {};
     list.forEach(w => { set[w] = true; });
@@ -63,7 +63,7 @@ class IntentRouter {
     return false;
   }
 
-  // المخرجات: null = سيبها للـ AI
+  // outputs: null = leave it to the AI
   // {type:'greeting'} | {type:'command',cmd} | {type:'tx',transactions}
   try(text) {
     if (!text) return null;
@@ -71,10 +71,10 @@ class IntentRouter {
     const t = this.norm(raw);
     if (!t) return null;
 
-    // 1️⃣ تحيات، تطابق كامل بس
+    // 1️⃣ greetings, exact match only
     if (this.greetings.indexOf(t) !== -1) return { type: 'greeting' };
 
-    // 2️⃣ أسئلة بيانات، من غير أرقام + كلمة استفهام + موضوع معروف
+    // 2️⃣ data questions: no digits + a question word + a known topic
     if (!/[0-9]/.test(t)) {
       const tokens = t.split(' ');
       const hasQ = raw.indexOf('?') !== -1 || raw.indexOf('؟') !== -1 ||
@@ -88,23 +88,23 @@ class IntentRouter {
       }
     }
 
-    // 3️⃣ الإدخال السريع
+    // 3️⃣ quick entry
     return this.quickEntry(t);
   }
 
   quickEntry(t) {
-    // 🔥 المفكك المرن، "صرفت 20 ج اكل" / "دفعت 60 على المواصلات"
+    // 🔥 the flexible parser: "spent 20 on food" / "paid 60 for transport"
     const flexible = this.parseFlexibleExpense(t);
     if (flexible) return flexible;
 
-    // دخل سريع: "كسبت 500" / "مرتب 8000"
+    // quick income: "earned 500" / "salary 8000"
     let m = t.match(/^(كسبت|حسنت|قبضت|مرتب|salary|earned)\s+(\d+(?:\.\d+)?)$/);
     if (m) return { type: 'tx', transactions: [new Transaction({
       date: DateUtils.today(), amount: Number(m[2]), kind: 'income',
       category: (m[1] === 'مرتب' || m[1] === 'salary') ? 'Salary' : 'Free Money'
     })] };
 
-    // الصيغ القصيرة: "50 مواصلات" / "مواصلات 50"
+    // short formats: "50 transport" / "transport 50"
     m = t.match(/^(\d+(?:\.\d+)?)\s+(\S+)$/);
     if (m) return this.expenseTx(Number(m[1]), m[2]);
     m = t.match(/^(\S+)\s+(\d+(?:\.\d+)?)$/);
@@ -113,14 +113,14 @@ class IntentRouter {
     return null;
   }
 
-  // شيل "ال" التعريف من أول الكلمة
+  // strip the definite article from the start of a word
   stripAl(w) {
     if (!w || w.length < 4) return w;
     if (w.indexOf('ال') === 0) return w.slice(2);
     return w;
   }
 
-  // 🔥 المفكك المرن، يفهم صيغ المصاريف المصرية المتنوعة
+  // 🔥 the flexible parser: understands the varied Egyptian expense formats
     parseFlexibleExpense(t) {
     const tokens = t.split(' ').filter(Boolean);
     if (tokens.length < 2 || tokens.length > 6) return null;
@@ -145,7 +145,7 @@ class IntentRouter {
       if (this.skipTokens[tk]) continue;
 
       const stripped = this.stripAl(tk);
-      // 🧠 v51: القاموس الشخصي الأول، وبعدين المدمج (تصحيحك بيتقدم على الافتراضي)
+      // 🧠 v51: the personal dictionary first, then the built-in (your correction beats the default)
       let cat = this.personalHint(tk) || this.personalHint(stripped) ||
                 this.quickMap[tk] || this.quickMap[stripped] || null;
 
@@ -178,7 +178,7 @@ class IntentRouter {
     })] };
   }
   expenseTx(amount, word) {
-    // 🧠 v51: القاموس الشخصي الأول (تعلم من تصحيحاتك) وبعدين المدمج
+    // 🧠 v51: the personal dictionary first (learned from your corrections), then the built-in
     const stripped = this.stripAl(word);
     const cat = this.personalHint(word) || this.personalHint(stripped) ||
       this.quickMap[word] || this.quickMap[stripped] ||

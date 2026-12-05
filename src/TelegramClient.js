@@ -1,5 +1,5 @@
-// ═══════════════ عميل Telegram ═══════════════
-// الطبقة: Client · غلاف Bot API
+// ═══════════════ Telegram client ═══════════════
+// Layer: Client · Bot API wrapper
 class TelegramClient {
   constructor(token, logRepo) {
     this.token = token;
