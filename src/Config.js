@@ -1,7 +1,7 @@
 // ═══════════════ الإعدادات ═══════════════
 // الطبقة: Config · ثوابت التشغيل: تابات، تصنيفات، عقل محلي، أنواع حركات، سحب ومحاولات
 const CONFIG = {
-  VERSION: 53.3,
+  VERSION: 53.4,
   BASE_CURRENCY: 'EGP',   // 💱 العملة الأساسية للعداد والخطة والتقارير · الباقي خانات مستقلة
   MODEL: 'gemini-3.8-flash',
   SHEETS: {
@@ -165,10 +165,11 @@ const CONFIG = {
   RETRY: { MAX_WAIT_MS: 43200000, INTERVAL_MS: 60000, MAX_PER_CYCLE: 5 },
 
   // 📋 أوامر منيو تليجرام، لازم تفضل جوه CONFIG عشان setupMenuCommands وdoctor يشوفوها
-  // 📋 v53.3: ordered by real usage (the Log tab, Oct 10 - Dec 5: typed commands + button
-  //    presses). Telegram shows the menu in this order. Count: debts 32, undo 29,
-  //    month 16, stats 15, dashboard 14, today 6, lent 6, doctor 5, then the rest.
-  //    syncMenu() re-registers the menu whenever this list's order or size changes.
+  // 📋 v53.4: ordered by real usage (the Log tab, Oct 10 - Dec 5) and trimmed by the
+  //    owner's decision: /week /budget /top /category /import /debug /lang /getprompt
+  //    /setprompt are OFF the menu (9 commands, 35 left). Their handlers stay registered:
+  //    they still work when typed, they just stop competing for attention. /budget comes
+  //    back when envelope caps land (v55). syncMenu() re-registers on any order change.
   COMMAND_MENU: [
     { command: 'debts',        description: '💳 دفتر الديون' },
     { command: 'undo',         description: 'امسح آخر حركة' },
@@ -201,19 +202,10 @@ const CONFIG = {
     { command: 'holds',        description: '🤝 الأمانات والمخصصات' },
     { command: 'envelopes',    description: '💰 المظاريف: رصيد كل مخصص وأمانة' },
     { command: 'plan',         description: '📋 الخطة: /plan auto تكيفية · /plan 55 5 10 15 15' },
-    { command: 'budget',       description: 'الميزانية' },
-    { command: 'top',          description: 'أعلى بنود الصرف' },
-    { command: 'week',         description: 'آخر ٧ أيام' },
-    { command: 'category',     description: 'حركات تصنيف معين' },
     { command: 'history',      description: '📜 لزّق هيستوري واتساب قديم بالتواريخ' },
-    { command: 'import',       description: '📥 استيراد دفعة قديمة: سطر لكل حركة' },
     { command: 'export',       description: 'تصدير كل الداتا CSV' },
     { command: 'hints',        description: '🧠 القاموس الشخصي المتعلم من تصحيحاتك' },
     { command: 'selftest',     description: '🧪 اختبار الانحدار: العينات الحقيقية dry-run' },
-    { command: 'debug',        description: 'تشخيص تفصيلي' },
-    { command: 'lang',         description: 'اللغة: /lang ar أو /lang en' },
-    { command: 'getprompt',    description: 'اعرض البرومبت' },
-    { command: 'setprompt',    description: 'عدّل البرومبت' }
   ],
 
   BACKUP: {

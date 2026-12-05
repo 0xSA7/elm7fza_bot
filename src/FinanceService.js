@@ -435,6 +435,7 @@ class FinanceService {
     let income = 0, expense = 0;
     let loanIn = 0, repayOut = 0, loanOut = 0, repayIn = 0;
     const byCat = {};
+    let debtCash = 0, loanFunded = 0;   // v53.4: net must match the cash-honest runway (income - expense alone lied: +21,810 while 9,760 was true). Loans taken stay OUT (v49, like the runway); loan-funded purchases are cash out against them, so both are excluded and the pair can never phantom.
     const others = {};   // العملات التانية: دخل/صرف/حركة ديون لوحدها
     rows.forEach(t => {
       const cur = t.currency || base;
@@ -450,25 +451,29 @@ class FinanceService {
       }
       if (t.kind === 'income') income += t.amount;
       else if (t.kind === 'expense') {
+        if (t.source === 'loan') { loanFunded += t.amount; return; }   // خارج الصافي والصرف
         expense += t.amount;
         byCat[t.category] = (byCat[t.category] || 0) + t.amount;
       }
-      else if (t.kind === 'loan_in')   loanIn += t.amount;
-      else if (t.kind === 'repay_out') repayOut += t.amount;
-      else if (t.kind === 'loan_out')  loanOut += t.amount;
-      else if (t.kind === 'repay_in')  repayIn += t.amount;
+      else if (t.kind === 'loan_in')   loanIn += t.amount;    // معروض في قسم الديون بس
+      else if (t.kind === 'repay_out') { repayOut += t.amount; debtCash -= t.amount; }
+      else if (t.kind === 'loan_out')  { loanOut += t.amount;  debtCash -= t.amount; }
+      else if (t.kind === 'repay_in')  { repayIn += t.amount;  debtCash += t.amount; }
     });
 
     let out = '📊 ' + label + '\n\n' +
       this.t('income') + ': ' + TextUtils.fmt(income) + ' ' + base + '\n' +
       this.t('expense') + ': ' + TextUtils.fmt(expense) + ' ' + base + '\n' +
-      (income - expense >= 0 ? '🟢 ' : '🔴 ') + this.t('net') + ': ' +
-      (income - expense >= 0 ? '+' : '') + TextUtils.fmt(income - expense) + ' ' + base + '\n';
+      // v53.4: الصافي كاش (نفس معادلة العداد): الدخل − الصرف + صافي الديون (الاستلالف وصرفه بره)
+      (income + debtCash - expense >= 0 ? '🟢 ' : '🔴 ') + this.t('net') + ': ' +
+      (income + debtCash - expense >= 0 ? '+' : '') + TextUtils.fmt(income + debtCash - expense) + ' ' + base + '\n';
     // v53.3: savings = income minus consumption minus debt service (loans are not savings,
     //    and a 86% "saving rate" in a cycle where 12,050 went to debts was a lie)
     if (income > 0) out += '🏦 ' + this.t('savingRate') + ': ' +
                            Math.round((income - expense - repayOut) / income * 100) + '%\n';
 
+    if (loanFunded >= 0.5)
+      out += '\n💰 ' + this.t('runwayLoan', { v: TextUtils.fmt(loanFunded) }) + '\n';
     if (loanIn + repayOut + loanOut + repayIn > 0) {
       out += '\n💳 ' + this.t('debtsPeriod') + '\n';
       if (loanIn)   out += '• ' + this.t('borrowed') + ': ' + TextUtils.fmt(loanIn) + '\n';

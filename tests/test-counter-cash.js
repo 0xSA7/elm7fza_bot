@@ -198,3 +198,34 @@ test('syncMenu v53.3: ترتيب المنيو اتغير → بيتسجل من �
   expect(sent[0].indexOf(names.length + ' أمر')).not.toBe(-1);
   expect(remote.join(',')).toBe(names.join(','));        // رجع كامل ومرتب
 });
+
+test('v53.4: «الصافي» في التقارير بنفس معادلة العداد (متطابق مع /runway)', function () {
+  const sb = cashSandbox();
+  sb.runway.set(DateUtils.today(-2), DateUtils.today(+25), 0);
+  cashTx(sb, 'income', 25500, -2);
+  cashTx(sb, 'expense', 3690, -1);
+  cashTx(sb, 'repay_out', 12050, -1);
+  cashTx(sb, 'loan_in', 2000, -1);        // استلاف: يدخل الكاش مش الدخل
+  const out = sb.fin.report('دورة', function () { return true; });
+  const st = sb.fin.runwayStatus();
+  const netLine = out.split('\n').filter(function (l) { return l.indexOf('صافي') !== -1; })[0];
+  expect(netLine.indexOf('+' + TextUtils.fmt(st.remaining))).not.toBe(-1);   // نفس رقم العداد بالظبط
+  expect(netLine.indexOf('+9,760')).not.toBe(-1);         // 25500 − 3690 − 12050 · الاستلاف بره الصافي
+  expect(out.indexOf('+11,760')).toBe(-1);                // الاستلاف مش دخل ولا صافي
+  expect(out.indexOf('استلفت: 2,000')).not.toBe(-1);     // بس ظاهر في قسم الديون
+  expect(out.indexOf('الدخل (مرتب + إضافي): 25,500')).not.toBe(-1);   // الاستلاف مش دخل
+  expect(out.indexOf('+21,810')).toBe(-1);                // الصيغة القديمة ماتت
+  expect(out.indexOf('الدخل (مرتب + إضافي): 25,500')).not.toBe(-1);   // الاستلاف مش دخل
+});
+
+test('v53.4: المنيو 35 أمر · التسعة المشيلين مش موجودين والديون أول واحد', function () {
+  const names = CONFIG.COMMAND_MENU.map(function (c) { return c.command; });
+  expect(names.length).toBe(35);
+  expect(names[0]).toBe('debts');
+  ['week','budget','top','category','import','debug','lang','getprompt','setprompt']
+    .forEach(function (c) { expect(names.indexOf(c)).toBe(-1); });
+  // الأوامر المشيلية لسه شغالة لو حد كتبها (الهاندلر موجود)
+  const map = AppContext.commands().map;
+  ['week','budget','top','category','import','debug','lang','getprompt','setprompt']
+    .forEach(function (c) { expect(typeof map[c]).toBe('function'); });
+});
