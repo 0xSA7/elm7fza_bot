@@ -1,4 +1,4 @@
-# TESTING · 301 tests against a fake Apps Script
+# TESTING · 302 tests against a fake Apps Script
 
 ## The problem
 
@@ -48,7 +48,7 @@ A tiny in-context framework (`test()`, `expect()` with `toBe/toEqual/toContain/
 toBeTruthy/not`) runs the suites and exits 1 on any failure. That exit code is
 the deploy gate, locally (`deploy.sh` Gate 1) and in CI (workflow stage 2).
 
-## What the 301 tests cover
+## What the 302 tests cover
 
 | Suite | Focus |
 | --- | --- |
@@ -78,7 +78,7 @@ the deploy gate, locally (`deploy.sh` Gate 1) and in CI (workflow stage 2).
 | `test-history-autoroute.js` | v52.1: `looksLikeHistoryPaste` both ways (real iOS paste without a year, header-only paste, «امبارح 3/12» + lines; quick multi-line entries, single lines and questions stay on the normal path), yearless iOS metadata stripped with «امبارح» from the send date, a new message resets the context, Android dated and time-only metadata, `isoFromMonthDay` (swap, short year, future rollback), `handleText` taking the history path end to end (local rows at their dates, salary top-up, one HISTORY-MODE call, metadata never reaches the AI), `needsSlowAi` reserving pastes and `/history` |
 | `test-tidy.js` | v52.1 `tidySheets`: runs on every tab twice, never touches a value |
 | `test-selftest.js` | v53 `/selftest`: all 19 samples green, a failing sample is reported by name and detail, the command sends the report and is in the menu, the run writes nothing |
-| `test-security.js` | v53 security audit: token shape detection in log rows (scrubbed text is clean, one hit per row), missing-secret names, sharing levels (ANYONE → PUBLIC, link → LINK, the rest RESTRICTED, unknown stays unknown), verdicts carry the problem and the fix, the collector survives missing services |
+| `test-security.js` | v53 security audit: token shape detection in log rows (scrubbed text is clean, one hit per row), `scrubLogTokens` rewrites old rows in place and is idempotent, missing-secret names, sharing levels (ANYONE → PUBLIC, link → LINK, the rest RESTRICTED, unknown stays unknown), verdicts carry the problem and the fix, the collector survives missing services |
 | `test-perf.js` | v53 performance meter: record/read round-trip, the digest footer stays quiet under 1.5s and speaks above it, `line()` with and without a measurement, `dailySummary` stores the timing |
 | `test-queue`/others | save guarantees, notification behavior |
 

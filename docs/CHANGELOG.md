@@ -45,8 +45,12 @@ commits (53.0 / 53.1 / 53.2), +9 tests.
 
 - `src/SecurityChecks.js`: four pure helpers plus a guarded collector.
   - Secrets: `BOT_TOKEN`, `GEMINI_API_KEY`, `MY_CHAT_ID` must exist in Script Properties.
-  - Logs: no bot-token shape (`<id>:<30-60 chars>`) anywhere in the Log tab; a hit
-    names `clearLog` as the fix.
+  - Logs: no bot-token shape (`<id>:<30-60 chars>`) anywhere in the Log tab. On the
+    owner's real sheet this check was **red on first run**: October POLL-error rows
+    predate `TOKEN_SCRUB` and carry the full getUpdates URL. `scrubLogTokens()`
+    (Migrations.js) rewrites those cells in place, keeps the rows, idempotent.
+    Rotating the token afterwards is the careful move (the Drive log archives of
+    that era still hold the old value).
   - Sharing: `DriveApp.getFileById(ss.getId()).getSharingAccess()` must not be
     `ANYONE` / `ANYONE_WITH_LINK`; the level is printed in the check name.
   - Web app: if `doPost` is deployed (the CI watcher needs it), `WEBHOOK_SECRET`

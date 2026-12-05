@@ -92,7 +92,7 @@ as unknown and never crashes the doctor.
 | Check | Green when | The fix it names |
 | --- | --- | --- |
 | Secrets | `BOT_TOKEN`, `GEMINI_API_KEY`, `MY_CHAT_ID` are present in Script Properties | add the missing name(s) |
-| Logs | no bot-token shape (`<id>:<30-60 chars>`) in any Log row (`TOKEN_SCRUB` already hides `bot…` URLs; this is the net under it) | run `clearLog` from the editor, then rotate the token |
+| Logs | no bot-token shape (`<id>:<30-60 chars>`) in any Log row (`TOKEN_SCRUB` already hides `bot…` URLs on new rows; this is the net under it, and on the owner's real sheet it caught October rows older than the scrub) | run `scrubLogTokens` from the editor (rewrites the cells in place, keeps the rows), then rotate the token |
 | Sharing | the spreadsheet's Drive access is not `ANYONE` / `ANYONE_WITH_LINK`; the level is printed in the check name | close it from the Share button |
 | Web app | `doPost` is not deployed, or `WEBHOOK_SECRET` is set (the CI watcher needs the endpoint) | set the secret or disable the deployment |
 

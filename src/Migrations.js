@@ -427,3 +427,31 @@ function tidySheets() {
   AppContext.logRepo().info('TIDY', 'headers, widths, number formats; empty right columns cleared');
   Logger.log('tidySheets done ✅');
 }
+
+// 🔐 v53.1: one-time scrub of bot tokens that already sit in the Log tab. The v53 audit
+//    found rows older than TOKEN_SCRUB (POLL errors carried the full getUpdates URL).
+//    Rewrites every matching cell in place with the same scrub the logger applies now,
+//    keeps the rows, idempotent. Run once from the editor while /doctor's log check is
+//    red; rotating the token afterwards is the careful move (the Drive log archives
+//    from that era still hold the old value).
+function scrubLogTokens() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEETS.LOG);
+  if (!sh) return 0;
+  const last = sh.getLastRow();
+  if (last < 2) return 0;
+  const range = sh.getRange(2, 1, last - 1, CONFIG.LOG_HEADERS.length);
+  const values = range.getValues();
+  let hits = 0;
+  for (let r = 0; r < values.length; r++) {
+    for (let c = 0; c < values[r].length; c++) {
+      const v = values[r][c];
+      if (typeof v === 'string' && BOT_TOKEN_PATTERN.test(v)) {
+        values[r][c] = v.replace(BOT_TOKEN_PATTERN, '[token]').replace(TOKEN_SCRUB, 'bot[token]');
+        hits++;
+      }
+    }
+  }
+  if (hits) range.setValues(values);
+  Logger.log('scrubLogTokens: ' + hits + ' cell(s) scrubbed');
+  return hits;
+}

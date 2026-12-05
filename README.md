@@ -5,7 +5,7 @@
 > chat, thinks with Gemini, keeps its books in Google Sheets, and runs for $0/month
 > on Google Apps Script.
 
-**Bot:** @elm7fza_bot · **Stack:** Google Apps Script + Google Sheets + Gemini + Telegram Bot API + GitHub Actions · **Tests:** 301, all green · **Released versions:** 53 · **License:** MIT
+**Bot:** @elm7fza_bot · **Stack:** Google Apps Script + Google Sheets + Gemini + Telegram Bot API + GitHub Actions · **Tests:** 302, all green · **Released versions:** 53 · **License:** MIT
 
 **بالمصري، لو مش حابب تقرا الإنجليزي:** ده بوت محاسبة شخصية بتكلمه بالعامية
 المصرية زي ما بتتكلم مع صاحبك: «صرفت ٣٥ مواصلات»، «استلفت ٥٠٠ من أمي»،
@@ -61,7 +61,7 @@ piece works, and how to build your own from zero.
 | [docs/USAGE.md](docs/USAGE.md) | The full user manual with Egyptian Arabic examples for every command, including the WhatsApp-history import |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Every file, the message lifecycle, idempotency design, data model, runway math, the history date resolver |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | deploy.sh gates, the GitHub Actions pipeline, secrets, rollback, the backup-and-restore runbook (two scenarios, the drill) |
-| [docs/TESTING.md](docs/TESTING.md) | The vm-based test harness, the 301 tests, how to add your own, how to add a /selftest sample |
+| [docs/TESTING.md](docs/TESTING.md) | The vm-based test harness, the 302 tests, how to add your own, how to add a /selftest sample |
 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | The full engineering record, version by version |
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model, what is secret and where it lives, going-public checklist |
 
@@ -98,7 +98,7 @@ elm7fza_bot/
 │   └── appsscript.json        the manifest (Africa/Cairo, V8, explicit oauth scopes)
 ├── deploy.sh                  TESTS → BUMP → COMMIT → PUSH gate script
 ├── docs/                      this documentation set
-├── tests/                     run.js harness + 27 suites (301 tests)
+├── tests/                     run.js harness + 27 suites (302 tests)
 ├── .ci/                       auth.sh, build-payload.py, push.sh, verify.sh
 └── .github/workflows/         deploy.yml: the pipeline (paths-filtered, least-privilege;
                               the Telegram report lives in the Watcher, src/GitHubWatcher.js)

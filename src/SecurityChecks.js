@@ -69,7 +69,7 @@ function securityVerdicts(audit) {
     { name: 'الأمان: التوكنات في Script Properties',
       problem: a.missing && a.missing.length ? 'ناقص: ' + a.missing.join('، ') : '' },
     { name: 'الأمان: مفيش توكن في سجل اللوق',
-      problem: a.tokenRows ? a.tokenRows + ' صف فيه شكل التوكن · شغّل clearLog من المحرر' : '' },
+      problem: a.tokenRows ? a.tokenRows + ' صف فيه شكل التوكن · شغّل scrubLogTokens من المحرر وبعدها لف التوكن' : '' },
     { name: 'الأمان: الشيت مش مشارك للعامة (' + a.sharing + ')',
       problem: (a.sharing === 'PUBLIC' || a.sharing === 'LINK') ? 'المشاركة ' + a.sharing + ' · اقفلها من زرار Share' : '' },
     { name: 'الأمان: الويب اب مقفول أو محمي بسر (' + a.webApp + ')',

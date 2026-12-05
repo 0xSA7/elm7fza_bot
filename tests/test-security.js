@@ -37,7 +37,7 @@ test('securityVerdicts: المشكلة بتتقال بالاسم، والسلي�
   expect(bad.length).toBe(4);
   bad.forEach(function (v) { expect(v.problem).toBeTruthy(); });
   expect(bad[0].problem).toContain('BOT_TOKEN');
-  expect(bad[1].problem).toContain('clearLog');
+  expect(bad[1].problem).toContain('scrubLogTokens');
   expect(bad[2].problem).toContain('LINK');
   expect(bad[3].problem).toContain('WEBHOOK_SECRET');
 
@@ -47,6 +47,19 @@ test('securityVerdicts: المشكلة بتتقال بالاسم، والسلي�
   // الويب اب مقفول خالص = سليم حتى من غير سر
   securityVerdicts({ missing: [], tokenRows: 0, sharing: 'UNKNOWN', webApp: 'disabled', webAppProtected: false })
     .forEach(function (v) { expect(v.problem).toBe(''); });
+});
+
+test('scrubLogTokens: التوكن القديم في صفوف اللوق بيتمسح في مكانه والصفوف بتفضل', function () {
+  const sh = AppContext.logRepo().open();
+  sh.appendRow(['2026-10-10 23:55:16', 'ERROR', 'ERROR', 'FAIL', '', '', '',
+    'POLL: Address unavailable: https://api.telegram.org/bot' + FAKE_TOKEN + '/getUpdates']);
+  const rowsBefore = sh.getLastRow();
+  const hits = scrubLogTokens();
+  expect(hits).toBeGreaterThanOrEqual(1);
+  expect(sh.getLastRow()).toBe(rowsBefore);                      // nothing deleted
+  expect(findBotTokenInRows(AppContext.logRepo().readAll())).toBe(0);   // and nothing left
+  expect(scrubLogTokens()).toBe(0);                               // idempotent
+  sh.deleteRow(rowsBefore);                                       // 🧹 cleanup
 });
 
 test('collectSecurityAudit: بيجمع من الخدمات الحية ومن غير ما يقع لو خدمة ناقصة', function () {
