@@ -674,21 +674,32 @@ function resolveHistoryDates(lines) {
     let line = String(raw || '').trim();
     if (!line) return;
 
-    // 🧹 ميتا واتساب (تصدير iOS): «[11:05 AM, 12/1/2026] SA7: كلام»
-    //    التاريخ جوه القوس = يوم إرسال الرسالة → «امبارح» بتتحسب منه مش من النهارده
-    const ios = line.match(/^\[[^\]]*?(\d{1,2})\/(\d{1,2})\/(\d{4})[^\]]*\]\s*[^\s:]{1,40}:\s*(.*)$/);
-    // 🧹 ميتا واتساب (تصدير أندرويد): «11:05 PM - SA7: كلام»
-    const droid = line.match(/^\d{1,2}:\d{2}\s*(?:AM|PM|ص|م)?\s*-\s*[^\s:]{1,40}:\s*(.*)$/);
-    if (ios) {
-      let mm = Number(ios[1]), dd = Number(ios[2]);
-      if (mm > 12 && dd <= 12) { const t = mm; mm = dd; dd = t; }   // التصدير يوم/شهر → اقلبها
-      if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31)
-        sendDate = Number(ios[3]) + '-' + ('0' + mm).slice(-2) + '-' + ('0' + dd).slice(-2);
-      line = (ios[4] || '').trim();
-      if (sendDate) ctx = sendDate;     // رسالة جديدة: سياقها يوم ما اتكتبت
-    } else if (droid) {
-      line = (droid[1] || '').trim();
-      if (sendDate) ctx = sendDate;
+    // 🧹 v52.1: WhatsApp metadata, year optional. The real 12/4 paste was
+    //    «[12/1, 11:05 AM] SA7: ...» with no year; the old pattern needed four digits,
+    //    so the meta stayed inside the line and «12/4» in it was read as the date.
+    //    iOS:     «[12/1/26, 11:05 AM] SA7: ...» or «[11:05 AM, 12/1/2026] SA7: ...»
+    //    Android: «12/1/26, 11:05 PM - SA7: ...» (dated) or «11:05 PM - SA7: ...» (time only)
+    //    The date inside the meta = the message's send day → «امبارح» resolves from it,
+    //    not from today. A new message resets the context to its own send date.
+    const ios = line.match(/^\[([^\]]*)\]\s*[^\s:]{1,40}:\s*(.*)$/);
+    const droidDated = line.match(/^(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)\s*,?\s+\d{1,2}:\d{2}[^-]*-\s*[^\s:]{1,40}:\s*(.*)$/);
+    const droidTime = line.match(/^\d{1,2}:\d{2}\s*(?:AM|PM|ص|م)?\s*-\s*[^\s:]{1,40}:\s*(.*)$/);
+    let metaDate = null, metaTime = false, body = null;
+    if (ios && /\d{1,2}:\d{2}/.test(ios[1])) {
+      const dm = ios[1].match(/(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?/);
+      metaDate = dm ? isoFromMonthDay(dm[1], dm[2], dm[3]) : null;
+      metaTime = true; body = ios[2];
+    } else if (droidDated) {
+      const dm = droidDated[1].split('/');
+      metaDate = isoFromMonthDay(dm[0], dm[1], dm[2]);
+      metaTime = true; body = droidDated[2];
+    } else if (droidTime) {
+      metaTime = true; body = droidTime[1];
+    }
+    if (metaTime) {
+      line = String(body || '').trim();
+      if (metaDate) { sendDate = metaDate; ctx = metaDate; }   // new message: context = its send day
+      else if (sendDate) ctx = sendDate;
     }
     if (!line) return;
 
@@ -745,6 +756,44 @@ function isoFromDayMonth(dd, mm, yy) {
   }
   if (iso > DateUtils.today()) return null;   // مستقبلي صريح → مش تاريخ هيستوري
   return iso;
+}
+
+// 📅 v52.1: month/day from WhatsApp metadata (exports are month/day) → ISO.
+//    Swaps when the first number is clearly a day (>12); year defaults to the
+//    current one and a yearless future date falls back to the previous year.
+function isoFromMonthDay(mm0, dd0, yy) {
+  let mm = Number(mm0), dd = Number(dd0);
+  if (mm > 12 && dd <= 12) { const t = mm; mm = dd; dd = t; }
+  return isoFromDayMonth(dd, mm, yy);
+}
+
+// 🔍 v52.1: does a plain-text message look like a pasted chat log rather than a
+//    quick expense? The 12/4 incident: the whole log was sent as a normal message,
+//    went to the free-text AI call and came back «مش متأكد قصدك» four times.
+//    Signals: WhatsApp metadata lines, pure date headers, explicit dates inside
+//    lines, and several lines carrying numbers. Quick multi-line entries
+//    («٥٠ج اكل» + «٣٠ج مواصلات») carry no dates and keep their normal path.
+function looksLikeHistoryPaste(text) {
+  const lines = String(text || '').split('\n').map(function (l) { return l.trim(); })
+    .filter(Boolean);
+  if (lines.length < 2) return false;
+  let meta = 0, headers = 0, dated = 0, withNumbers = 0;
+  lines.forEach(function (line) {
+    const s = arabicToLatinDigits(line);
+    // iOS «[12/1, 11:05 AM] SA7: ...» · Android dated «12/1/26, 11:05 PM - SA7: ...»
+    // · Android time-only «11:05 PM - SA7: ...»
+    if (/^\[[^\]]*\d{1,2}:\d{2}[^\]]*\]\s*[^\s:]{1,40}:\s*\S/.test(s) ||
+        /^\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\s*,?\s+\d{1,2}:\d{2}[^-]*-\s*[^\s:]{1,40}:\s*\S/.test(s) ||
+        /^\d{1,2}:\d{2}\s*(?:AM|PM|ص|م)?\s*-\s*[^\s:]{1,40}:\s*\S/.test(s)) meta++;
+    const found = extractHistoryDate(line);
+    if (found && found.headerOnly) headers++;
+    else if (found) dated++;
+    if (/\d/.test(s)) withNumbers++;
+  });
+  if (meta >= 1 && withNumbers >= 2) return true;                         // an export with content
+  if (headers + dated >= 2 && withNumbers >= 2) return true;              // several date contexts
+  if (headers >= 1 && lines.length >= 3 && withNumbers >= 3) return true; // one header + a few lines
+  return false;
 }
 
 // ➕ إزاحة ISO بمقدار أيام (لسنة «امبارح» من تاريخ إرسال الرسالة)

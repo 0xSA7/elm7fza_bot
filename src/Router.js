@@ -315,11 +315,14 @@ class UpdateDispatcher {
     if (!msg.text) return false;
     if (msg.text[0] === '/') {
       // 📥 v48: الاستيراد فيه نداء AI · لازم يحجز في الطابور قبل ما يبدأ
-      return /^\/import(\s|@|$)/i.test(msg.text.trim());
+      // 📜 v52.1: /history كمان (كان مستثنى بالغلط: لو النداء وقع، اللزقة كلها كانت بتضيع)
+      return /^\/(import|history)(\s|@|$)/i.test(msg.text.trim());
     }
     if (this.deps.buttons.match(msg.text)) return false;
     // 📨 v48: الفوروارد عمره ما يمشي محلي · التواريخ النسبية بتتقاس على تاريخ الأصل
     if (msg.forward_date) return true;
+    // 📜 v52.1: لزقة هيستوري من غير أمر → السطور الحرة رايحة لنداء AI واحد
+    if (looksLikeHistoryPaste(msg.text)) return true;
     const intent = this.deps.brain ? this.deps.brain.try(msg.text) : null;
     return !intent;                                        // مش محلولة محلياً → AI
   }
@@ -361,6 +364,16 @@ class UpdateDispatcher {
   }
 
   handleText(msg) {
+    // 📜 v52.1: a pasted chat log sent as plain text takes the /history path.
+    //    The 12/4 incident: the whole log went to the free-text AI call and came back
+    //    «مش متأكد قصدك» four times. The history engine keeps the real dates,
+    //    the sheet-wide dedup and the salary top-up; the user just pastes.
+    if (looksLikeHistoryPaste(msg.text)) {
+      this.deps.log.info('HISTORY_AUTOROUTED',
+        String(msg.text).split('\n').filter(Boolean).length + ' lines', { updateId: msg.message_id });
+      return this.deps.commands.run('history', this.deps, msg, msg.text);
+    }
+
     // 🧠 الطبقة المحلية: صفر توكنز (بحماية: لو التوصيلة ناقصة البوت شغال عادي)
     //    📨 v48: الفوروارد مستثنى من الطبقة المحلية · «امبارح» في رسالة معادة إرسالها
     //    لازم تتقاس على تاريخ الأصل مش النهارده، وده قرار الـ AI هو اللي بياخده
