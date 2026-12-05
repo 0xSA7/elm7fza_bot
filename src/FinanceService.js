@@ -197,7 +197,7 @@ class FinanceService {
     const label = this.t('cycleTitle', { start: DateUtils.shortDate(rw.start),
                                          end: DateUtils.shortDate(rw.end) });
     let out = this.report(label, d => d >= rw.start && d <= rw.end);
-    // ✈️ خطة الصرف + صحة العداد تحت التقرير (v53.3: the «الباقي» figure rides in the health line)
+    // ✈️ the spending plan + runway health under the report (v53.3: the «الباقي» figure rides in the health line)
     const plan = this.runwayPlanStatus();
     if (plan) {
       out += '\n📋 ' + this.planShortLine(plan.buckets);

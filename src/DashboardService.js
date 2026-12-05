@@ -113,14 +113,14 @@ class DashboardService {
     // ── Block 4: ✈️ the current cycle (v48) · the cycle is the unit of measure, not the calendar month ──
     //    (below the debt block in the same column, so it never clashes with the categories block)
     //    🩺 v52: + runway health: days left, allowance, burn and projected end (§8.3)
-    //    💵 v53.3: الكاش الصادق (نفس حسابات البوت بالظبط): الباقي = الدخل + صافي الديون
-    //    (سداد/سلف خارجة −، رجعت لي +) − الصرف − المحجوز. السلف الداخلة وصرفها بره العداد (v49)
+    //    💵 v53.3: cash-honest (exactly the bot's math): Left = income + debt net
+    //    (repayments/lending out −, collected back +) − spend − reserved. Loans taken and their spending stay outside the counter (v49)
     const rw = this.runway ? this.runway.getActive() : null;
     if (rw) {
       sh.getRange(nextRow, 11).setValue('✈️ Current Cycle (live)');
       const cStart = rw.start, cEnd = rw.end;
       const dateCond = TX + '!$A:$A,">=" + cStart + ",' + TX + '!$A:$A,"<=' + cEnd + '"';
-      const r = nextRow + 2;   // صف الأرقام تحت الهيدر
+      const r = nextRow + 2;   // the numbers row under the header
       const sumKind = function (kind, extra) {
         return 'SUMIFS(' + TX + '!$B:$B,' + TX + '!$D:$D,"' + kind + '",' + TX + '!$C:$C,"' + base + '",' +
           dateCond + (extra ? ',' + extra : '') + ')';

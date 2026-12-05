@@ -1,5 +1,5 @@
-// ═══════════════ سجل النسخ ═══════════════
-// الطبقة: Presentation · رسالة الترحيب اللي بتوصلك مع كل نسخة جديدة
+// ═══════════════ Version log ═══════════════
+// Layer: Presentation · the welcome message you receive with every new version
 const CHANGELOG = {
   34: '✈️ <b>Version 34 · العداد + صيانة الشبكة</b>\n\n' +
       '• ✈️ /runway: فلوسك لحد تاريخ محدد + سماح يومي بعد كل معاملة.\n' +

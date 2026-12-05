@@ -1,5 +1,5 @@
-// ═══════════════ الأساس المشترك ═══════════════
-// الطبقة: Kernel · أخطاء + أدوات تاريخ/نص + لغة + منع التكرار + إشعار النسخ
+// ═══════════════ Shared kernel ═══════════════
+// Layer: Kernel · errors + date/text utils + language + dedup + the version notice
 class BotError extends Error {
   constructor(message, userMsg) {
     super(message);
@@ -35,12 +35,12 @@ class FileDownloadError extends BotError {
   }
 }
 function isTransient(err) {
-  if (err instanceof HighDemandError) return true;   // 429/503 ضغط على جيميناي
-  if (err instanceof GeminiError) return true;       // أخطاء HTTP من جيميناي
-  if (err instanceof BotError) return false;         // أخطاء منطقية عندنا
-  return true;                                       // أخطاء شبكة خام (Address unavailable...)
+  if (err instanceof HighDemandError) return true;   // 429/503 Gemini under load
+  if (err instanceof GeminiError) return true;       // HTTP errors from Gemini
+  if (err instanceof BotError) return false;         // our own logic errors
+  return true;                                       // raw network errors (address unavailable...)
 }
-// ── خدمة اللغة: كشف فوري + حفظ آخر لغة للمحادثة ──
+// ── the language service: instant detection + remembering the chat's last language ──
 class LanguageService {
   constructor(props) { this.props = props; }
   detect(text) { return /[\u0600-\u06FF]/.test(String(text || '')) ? 'ar' : 'en'; }
@@ -71,12 +71,12 @@ const DateUtils = {
     const m = String(s).match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
     return m ? m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2) : this.today();
   },
-  // 📅 تاريخ قصير من غير سنة للعرض بس (الشيت بيخزن yyyy-MM-dd كامل زي ما هو)
+  // 📅 a short yearless date for display only (the sheet stores full yyyy-MM-dd as-is)
   shortDate(s) {
     const m = String(s || '').match(/\d{4}-(\d{1,2})-(\d{1,2})/);
     return m ? ('0' + m[1]).slice(-2) + '-' + ('0' + m[2]).slice(-2) : String(s || '');
   },
-  // 🛫 v47: نفس اليوم بعد n شهر (مع تثبيت آخر يوم لو الشهر أقصر: 01-31 + شهر = 02-28)
+  // 🛫 v47: the same day N months later (with month-end clamping: 01-31 + 1 month = 02-28)
   addMonthsIso(s, n) {
     const m = String(s || '').match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
     if (!m) return this.today();
@@ -89,7 +89,7 @@ const DateUtils = {
 
 const TextUtils = {
   
-  // 💱 v47: الكسور بتظهر فعلًا (28.66 USD)، والأعداد تفضل زي ما هي (1,500)
+  // 💱 v47: fractions really show (28.66 USD), and whole numbers stay formatted (1,500)
   fmt(n) {
     const v = Number(n) || 0;
     return Math.round(v) === v
@@ -112,13 +112,13 @@ const TextUtils = {
   }
 };/**
  * Canonical person name:
- *   1. Arabic family variants -> canonical (امي -> Mother) [كلمات عامة من CONFIG.PERSON_MAP]
- *   2. أسماء الأصحاب -> canonical من Script Properties (PERSON_ALIASES بصيغة JSON)
+ *   1. Arabic family variants -> canonical (mom -> Mother) [generic words from CONFIG.PERSON_MAP]
+ *   2. friend names -> canonical from Script Properties (PERSON_ALIASES as JSON)
  *   3. Any casing of a canonical name -> canonical (mother -> Mother)
- * أي اسم جديد بيعدي زي ما هو. الأسماء الحقيقية عمرها ما تتكتب في الكود.
+ * any new name passes through as-is. Real names are never written in the code.
  */
-// القراءة مرة واحدة لكل تنفيذ (الأسماء نادراً ما تتغير)؛
-// التيستز بتنده __resetPersonCaches() بعد ما تغيّر PERSON_ALIASES.
+// read once per execution (names rarely change);
+// the tests call __resetPersonCaches() after changing PERSON_ALIASES.
 let _personCache = { raw: null, map: null, ci: null, ciRaw: null };
 function __resetPersonCaches() { _personCache = { raw: null, map: null, ci: null, ciRaw: null }; }
 
@@ -151,7 +151,7 @@ function _personMap() {
 }
 
 function _personCiIndex() {
-  _personAliases();                       // يخلي _personCache.raw جاهز للتحقق
+  _personAliases();                       // makes _personCache.raw ready for the check
   if (_personCache.ci && _personCache.ciRaw === _personCache.raw) return _personCache.ci;
   const map = _personMap();
   const idx = {};
@@ -175,10 +175,10 @@ function canonicalPerson(raw) {
   return _personCiIndex()[name.toLowerCase()] || name;
 }
 
-// ═══ 🧠 v51: القاموس الشخصي للتصنيفات (خطة التصميم §5.4) ═══
-// كل تصحيح بالريبلاي فرصة تعلم: صحّح تصنيف كلمة مرة، والقاعدة تتحفظ
-// في Script Properties (CATEGORY_HINTS) وتشتغل محلياً فوراً من غير AI.
-// قاموس صغير قابل للتفتيش: /hints للعرض و /hints reset للمسح.
+// ═══ 🧠 v51: the personal category dictionary (design plan §5.4) ═══
+// every reply correction is a learning chance: fix a word's category once and the rule is saved
+// in Script Properties (CATEGORY_HINTS) and applied locally immediately, without the AI.
+// a small inspectable dictionary: /hints to view, /hints reset to clear.
 let _hintsCache = { raw: null, map: null };
 function __resetHintsCache() { _hintsCache = { raw: null, map: null }; }
 
@@ -199,7 +199,7 @@ function getCategoryHints() {
   return map;
 }
 
-// 🧠 حد أقصى للقاموس عشان ميكبرش بلا حدود: أقدم قاعدة بتتشال
+// 🧠 a cap so the dictionary cannot grow forever: the oldest rule is dropped
 const CATEGORY_HINTS_MAX = 60;
 function saveCategoryHint(word, category) {
   const w = String(word || '').trim(), c = String(category || '').trim();
@@ -222,8 +222,8 @@ function clearCategoryHints() {
   __resetHintsCache();
 }
 
-// 👤 v51: إضافة تهجئة جديدة لاسم شخص معروف (alias) في PERSON_ALIASES
-//    (نفس التخزين اللي بيقرأه canonicalPerson، فالتوحيد بيشتغل من التنفيذ اللي بعده)
+// 👤 v51: add a new spelling for a known person (alias) into PERSON_ALIASES
+//    (the same storage canonicalPerson reads, so unification works from the next execution)
 function savePersonAlias(alias, canonical) {
   const a = String(alias || '').trim(), c = String(canonical || '').trim();
   if (!a || !c || a === c) return false;
@@ -232,7 +232,7 @@ function savePersonAlias(alias, canonical) {
     map = TextUtils.safeJson(String(
       PropertiesService.getScriptProperties().getProperty('PERSON_ALIASES') || '')) || {};
   } catch (e) { map = {}; }
-  if (map[a]) return false;                      // التهجئة دي ليها قاعدة خلاص
+  if (map[a]) return false;                      // this spelling already has a rule
   map[a] = c;
   try {
     PropertiesService.getScriptProperties().setProperty('PERSON_ALIASES', JSON.stringify(map));
@@ -241,9 +241,9 @@ function savePersonAlias(alias, canonical) {
   return true;
 }
 
-// 🗂️ v51: القايمة المقفولة للتصنيفات (خطة التصميم §5.3) · الافتراضية + تاب Categories،
-//    مفيش تصنيف جديد يطلع من الـ AI: الغريب بيتسجل «غيره» بعلامة مراجعة.
-//    memo مرة واحدة لكل تنفيذ + reset hook للتيستز.
+// 🗂️ v51: the closed category list (design plan §5.3) · the defaults + the Categories tab;
+//    no new category ever comes out of the AI: an unknown one is recorded as «Other» with a review flag.
+//    memoized once per execution + a reset hook for the tests.
 let _catCache = null;
 function __resetCategoryCache() { _catCache = null; }
 function knownCategories() {
@@ -294,7 +294,7 @@ class VersionNotifier {
       const cache = CacheService.getScriptCache();
       const key = 'VER_OK_' + CONFIG.VERSION;
       if (cache.get(key)) return;
-      this.syncMenu();          // 📋 اتأكد إن المنيو كامل، مرة واحدة مع كل نسخة جديدة
+      this.syncMenu();          // 📋 make sure the menu is complete, once per new version
       const saved = Number(this.props.getProperty('STORED_VERSION') || 0);
       if (CONFIG.VERSION > saved) {
         const text = CHANGELOG[CONFIG.VERSION] || ('🚀 <b>Version ' + CONFIG.VERSION + '</b>');
@@ -305,8 +305,8 @@ class VersionNotifier {
     } catch (e) {}
   }
 
-  // 📋 إصلاح ذاتي للمنيو: لو تليجرام شايل أوامر أقل من اللي في CONFIG → نسجلهم تاني
-  //    (ده اللي بيمنع المنيو يفضل فاضي مهما حصل)
+  // 📋 menu self-heal: if Telegram carries fewer commands than CONFIG → re-register them
+  //    (this is what keeps the menu from staying empty, whatever happens)
   syncMenu() {
     try {
       const list = CONFIG.COMMAND_MENU || [];
@@ -319,7 +319,7 @@ class VersionNotifier {
       const sig = list.map(function (c) { return c.command; }).join(',');
       const remoteSig = (cur && cur.result)
         ? cur.result.map(function (c) { return c.command; }).join(',') : '';
-      if (remoteSig === sig) return;                       // المنيو كامل ومرتب
+      if (remoteSig === sig) return;                       // the menu is complete and ordered
       const missing = n < list.length;
       this.telegram.api('setMyCommands', { commands: list });
       if (missing) this.telegram.send(this.chatId,

@@ -1,5 +1,5 @@
-// ═══════════════ نصوص البوت ═══════════════
-// الطبقة: Presentation · STR + MESSAGES + KEYBOARD + BUTTONS + I18n: كل ما البوت بيقوله
+// ═══════════════ Bot strings ═══════════════
+// Layer: Presentation · STR + MESSAGES + KEYBOARD + BUTTONS + I18n: everything the bot says
 const STR = {
   income:       { ar: 'الدخل (مرتب + إضافي)', en: 'Income (salary + extra)' },
   expense:      { ar: 'صرف', en: 'Expenses' },
@@ -7,16 +7,16 @@ const STR = {
   savingRate:   { ar: 'نسبة التوفير', en: 'Saving rate' },
   distribution: { ar: 'التوزيع', en: 'Breakdown' },
   otherCurLine: { ar: '💵 {cur} · دخل: {in} · صرف: {out} · صافي: {net}', en: '💵 {cur} · income: {in} · spent: {out} · net: {net}' },
-  // 💼 v48: المرتب ودورة المرتب
+  // 💼 v48: salary and the salary cycle
   salaryUsage:  { ar: '⚠️ الصيغة: <code>/salary المبلغ [التاريخ]</code>\nمثال: <code>/salary 8400</code> أو <code>/salary 8400 2026-11-28</code>\nالتسجيل بيقفل الدورة القديمة ويفتح واحدة جديدة من تاريخ القبض.', en: '⚠️ Usage: <code>/salary amount [date]</code>\nRecoding closes the old cycle and opens a new one from the pay date.' },
   cycleTitle:   { ar: '🔁 دورة المرتب · من {start} لحد {end}', en: '🔁 Salary cycle · {start} to {end}' },
   cycleNone:    { ar: 'مفيش دورة شغالة. سجّل المرتب: <code>/salary 8400</code>', en: 'No active cycle. Record your salary: <code>/salary 8400</code>' },
-  // 📥 v48: الاستيراد الجماعي
+  // 📥 v48: bulk import
   importUsage:  { ar: '📥 <b>الاستيراد الجماعي</b>\nابعت الأمر وبعديه سطر لكل حركة بالتاريخ:\n<code>/import\n20/11 موبايل 3000\n25/11 استلفت من امي 500</code>\nكل سطر بيتسجل بتاريخه الحقيقي، والباقي بيفهمه الـ AI.', en: '📥 <b>Bulk import</b>\nOne movement per line with its date, right after the command.' },
   importTooMany:{ ar: '⚠️ الدفعة كبيرة ({n} سطر). قسّمها {max} سطر أو أقل لكل مرة.', en: '⚠️ Too many lines ({n}). Split into batches of {max} or fewer.' },
   importNothing:{ ar: 'مفهمتش أي حركة واضحة من الدفعة دي 🤔 جرّب صيغة أوضح (التاريخ الأول والباقي وصف الحركة).', en: 'Could not read any movement from this batch 🤔' },
   importHint:   { ar: '♻️ فيه غلط؟ Reply على الرسالة دي واكتب التصحيح، أو «امسح» لو عايز تلغي الدفعة كلها (الفلوس بترجع والأصل بيفضل في السجل)', en: '♻️ Wrong? Reply to this message with the fix, or "delete" to cancel the whole batch (money returns; the original stays in the log)' },
-  // 📜 v52: هيستوري الواتساب
+  // 📜 v52: WhatsApp history
   historyUsage: { ar: '📜 <b>هيستوري واتساب</b>\nلزّق المحادثة القديمة زي ما هي بعد الأمر، والبوت يفكها لوحده:\nميتا الواتساب بتتشال (مع أو من غير سنة)، هيدرات التاريخ «٣٠/١١» بتحدد اللي بعدها، و«امبارح» بيتحسب من تاريخ الرسالة:\n<code>/history\n[11:05 AM, 12/1/2026] SA7: ٣٠/١١\nمواصلات ٤٠ج\n٥٠ج اكل</code>\nأو ابعت اللزقة عادي من غير أي أمر: البوت يعرف إنها هستوري ويسجلها بنفس الطريقة.\nالحركات بتدخل الميزانية الحالية بتواريخها الحقيقية حتى لو الدورة شغالة، وأي حركة متسجلة قبل كده بتتتجاهل من غير تكرار.', en: '📜 <b>Chat history import</b>\nPaste the old conversation as-is after the command; WhatsApp metadata and date headers are understood automatically (year optional).\nOr just send the paste with no command: the bot recognises a chat log and imports it the same way.' },
   historyNothing: { ar: 'مفهمتش أي حركة من الهستوري ده 🤔 جرّب تخلي كل حركة في سطر وامامها تاريخ أو هيدر تاريخ.', en: 'Could not read any movement from this history 🤔' },
   historySaved:   { ar: 'الهستوري اتسجل: {n} حركة من {from} لحد {to}', en: 'History saved: {n} movements from {from} to {to}' },
@@ -56,7 +56,7 @@ const STR = {
   aiBusyQueued: { ar: '⏳ سيرفرات الذكاء الاصطناعي عليها ضغط دلوقتي، مش محتاج تعمل أي حاجة، هحاول تلقائياً وأبلغك أول ما تنجح (لحد ١٢ ساعة).', en: '⏳ AI servers are busy right now; no action needed, I\'ll keep retrying and will confirm once it goes through (up to 12 hours).' },
   retryTimeout: { ar: '⏱️ سبت المحاولة بعد ١٢ ساعة والسيرفرات لسه مشغولة، ابعت الرسالة تاني في وقت تاني.', en: '⏱️ Gave up after 12 hours; servers still busy. Please resend later.' },
   dupSkipped:   { ar: 'الرسالة دي كانت اتسجلت خلاص، مش هتتكرر في الشيت 👌', en: 'Already saved before; it will never be saved twice 👌' },
-  // 💳 الديون
+  // 💳 debts
   kIncome:      { ar: 'دخل', en: 'income' },
   kExpense:     { ar: 'صرف', en: 'expense' },
   kLoanIn:      { ar: 'استلاف (لازم يُرَد)', en: 'borrowed (must repay)' },
@@ -78,16 +78,16 @@ const STR = {
   collected:    { ar: 'استردت', en: 'Collected' },
   greetingReply: { ar: 'العفو 🙌 ابعت أي مصروف أو سؤال وأنا معاك', en: 'Anytime 🙌 Send me any expense or question' },
   fallbackReply:  { ar: 'مش متأكد قصدك 🤔 ابعت المصروف مباشرة أو جرب /help', en: 'Not sure I got that 🤔 send the expense directly or try /help' },
-  // 🧪 v53: تقرير الانحدار
+  // 🧪 v53: the self-test report
   selftestTitle: { ar: '🧪 <b>Self-Test</b> · عينات الانحدار (dry-run: مفيش كتابة ولا AI)', en: '🧪 <b>Self-Test</b> · regression samples (dry-run: no writes, no AI)' },
   selftestOk:    { ar: '✅ كل العينات خضرا ({n}) · فك التواريخ والعقل المحلي والقواعد زي ما المفروض', en: '✅ All samples green ({n}) · date resolving, local brain and rules behave as specified' },
   selftestFail:  { ar: '❌ {failed} عينة وقعت من {total} · اللي فوق بيقول مين وليه · صلّح قبل أي deploy', en: '❌ {failed} of {total} samples failed · the lines above say which and why · fix before deploying' },
   debtCmdUsage: { ar: '⚠️ الصيغة: {cmd} <الاسم> <المبلغ> [التاريخ YYYY-MM-DD]\nمثال: <code>{cmd} صاحبي 200 2026-08-28</code>', en: '⚠️ Usage: {cmd} <name> <amount> [date YYYY-MM-DD]\nExample: <code>{cmd} John 200 2026-08-28</code>' },
   kLoanOutOff: { ar: 'سلفة قديمة (فلوس خارج التتبع)', en: 'off-book loan (old untracked cash)' },
   kLoanInOff:  { ar: 'دين قديم (من قبل التتبع)', en: 'off-book debt (pre-tracking)' },
-  // ❌ v51: الإلغاء بدل المسح · الحركتين (الفعل وإلغاؤه) بتتفضل في الشيت
+  // ❌ v51: cancellation instead of deletion · both rows (the act and its cancellation) stay in the sheet
   kVoid:       { ar: 'إلغاء', en: 'cancellation' },
-  // 🤝✋ الأمانات والمخصصات (v47)
+  // 🤝✋ holds and earmarks (v47)
   kHoldIn:      { ar: 'أمانة معايا (مش بتاعتي)', en: 'holding (not his money)' },
   kHoldOut:     { ar: 'سلمت أمانة', en: 'handed back' },
   kEarmark:     { ar: 'مخصص لغرض', en: 'earmarked' },
@@ -96,7 +96,7 @@ const STR = {
   marksTitle:   { ar: '✋ مخصصات (فلوسي محجوزة لغرض):', en: '✋ Earmarked (mine, reserved):' },
   holdsNone:    { ar: 'مفيش أمانات ولا مخصصات مسجلة 🎉', en: 'No holds or earmarks 🎉' },
   asideCmdUsage:{ ar: '⚠️ الصيغة: {cmd} <الغرض> <المبلغ>\nمثال: <code>{cmd} موبايل 1000</code>', en: '⚠️ Usage: {cmd} <purpose> <amount>\nExample: <code>{cmd} phone 1000</code>' },
-  // 💰 v49: التمويل · مصدر كل مصروف
+  // 💰 v49: funding · the source of every expense
   spendUsage:   { ar: '⚠️ الصيغة: <code>/spend <الغرض> <المبلغ> [التاريخ]</code>\nمثال: <code>/spend موبايل 3000</code>\nالمبلغ بيطلع من مظروف المخصص مش من عداد المرتب، والغرض لازم يكون ليه مخصص (/aside).', en: '⚠️ Usage: <code>/spend <purpose> <amount> [date]</code>\nThe amount leaves the earmark envelope, not the salary counter.' },
   spendNoEnvelope: { ar: '🤔 مفيش مخصص اسمه «{purpose}».\nالمخصصات اللي عندك:\n{list}\n\nاعمل واحد: <code>/aside {purpose} المبلغ</code>\nولا عايز مخصص؟ ابعت المصروف عادي وهيتسجل على العداد', en: '🤔 No earmark named "{purpose}".\n{list}\nCreate one: <code>/aside {purpose} amount</code>' },
   spendOverEnvelope: { ar: '⚠️ المظروف فيه {bal} بس · الفرق {diff} هيتحسب على العداد', en: '⚠️ Envelope has only {bal}; the remaining {diff} goes on the counter' },
@@ -104,7 +104,7 @@ const STR = {
   outOfCycle:   { ar: 'حركة بتاريخ قبل بداية الدورة ({start}) · عداد الدورة مش هيتأثر بيها', en: 'Dated before the current cycle ({start}); the counter is unaffected' },
   srcLoan:      { ar: 'من سلفة (بره العداد)', en: 'from a loan (off the counter)' },
   srcEarmark:   { ar: 'من مخصص', en: 'from an earmark' },
-  // 🗂️ v51: القايمة المقفولة + التعلم من التصحيح
+  // 🗂️ v51: the closed list + learning from corrections
   reviewMark:   { ar: 'مراجعة', en: 'needs review' },
   needsReviewNote: { ar: 'فيه حركة تصنيفها مش من القايمة فاتسجلت «غيره» · لو غلط اعمل Reply عليها واكتب التصحيح والبوت يتعلم', en: 'A category outside the closed list was recorded as "Other": reply with the fix and the bot learns it' },
   learnedCat:   { ar: 'اتعلمت: «{word}» من دلوقتي بتتصنف {cat} لوحدها', en: 'Learned: "{word}" now maps to {cat} by itself' },
@@ -118,11 +118,11 @@ const STR = {
   envTitle:     { ar: 'المظاريف · أمانات ومخصصات', en: 'Envelopes · holds and earmarks' },
   envEmpty:     { ar: 'خلص', en: 'empty' },
   envDetail:    { ar: 'اتحجز {set} · اتصرف {spent}', en: 'set aside {set} · spent {spent}' },
-  // 🛫 العداد من المرتب (v47)
+  // 🛫 the salary-anchored runway (v47)
   runwayAuto:   { ar: '🛫 <b>العداد فتح لوحده من الدخل</b> · من {start} لحد {end}', en: '🛫 <b>Runway opened from income</b> · {start} to {end}' },
   runwayHold:   { ar: '✋ محجوز (أمانات ومخصصات): {v}ج', en: '✋ Reserved (holds/earmarks): {v}' },
   dRunwayWait:  { ar: '⏳ العداد القديم خلص؛ أول ما ينزل دخل أو مرتب هيتفتح لوحده', en: '⏳ Runway over; it reopens by itself when income lands' },
-  // 📋 خطة الصرف (v47)
+  // 📋 the spending plan (v47)
   planTitle:    { ar: '📋 خطة الصرف من قبض {in}ج:', en: '📋 Spending plan from {in}:' },
   planBucket:   { ar: '• {label} {pct}%: {budget}ج → صرفت {spent}ج', en: '• {label} {pct}%: {budget} → spent {spent}' },
   planOver:     { ar: '🚨 عدّيت الخطة', en: '🚨 over plan' },
@@ -131,7 +131,7 @@ const STR = {
   planReset:    { ar: '↩️ رجعت الخطة الافتراضية', en: '↩️ Plan reset to default' },
   planNoRunway: { ar: 'مفيش عداد شغال، مفيش خطة. أول دخل بيفتح عداد لوحده ومعاه الخطة.', en: 'No active runway, no plan yet. First income opens one automatically.' },
   planHint:     { ar: 'للتعديل: /plan 55 5 10 15 15 · للافتراضي: /plan reset · التكيفية: /plan auto', en: 'Edit: /plan 55 5 10 15 15 · Default: /plan reset · Adaptive: /plan auto' },
-  // 🧮 v50: الخطة التكيفية (خطة التصميم §7)
+  // 🧮 v50: the adaptive plan (design plan §7)
   planAutoTitle:    { ar: '🧮 الخطة التكيفية من مرتب {salary}ج:', en: 'Adaptive plan from salary {salary}:' },
   planAutoLine:     { ar: '• {label} {pct}%: {amount}ج', en: '• {label} {pct}%: {amount}' },
   planAutoNoSalary: { ar: 'محتاجين المرتب المتوقع الأول: سجّله بـ /salary 8400 أو اكتبه صريح: /plan auto 8400', en: 'Need an expected salary first: /salary 8400 or explicit: /plan auto 8400' },
@@ -159,7 +159,7 @@ const STR = {
   runwayLoan:   { ar: '💰 صرف من فلوس سلفة: {v}ج (داخل الكاش، بره الحرق والخطة)', en: '💰 Spent from borrowed money: {v} (cash, but outside burn and plan)' },
   runwayLeft:   { ar: '💰 الباقي: {left}ج\n🎯 سماح يومي: {daily}ج (لسه {n} يوم) {icon}', en: '💰 Left: {left}\n🎯 Daily allowance: {daily} ({n} days left) {icon}' },
   editDone:     { ar: 'اتعدلت بدل القديم: {n} حركة دلوقتي الصح', en: 'Edited in place: {n} now correct' },
-  // ❌ v51: المسح بقى إلغاء · الأصل بيفضل في الشيت وصف إلغاء بيتسجل جنبه
+  // ❌ v51: deletion became cancellation · the original stays in the sheet and a cancellation row is recorded beside it
   editDeleted:  { ar: 'اتلغت كلها والفلوس رجعت في حساباتك', en: 'Cancelled: money is back in your totals' },
   voidTitle:    { ar: '❌ <b>تم الإلغاء · الفلوس رجعت في كل الحسابات</b>', en: '❌ <b>Cancelled · money is back in every account</b>' },
   voidNote:     { ar: '📝 الحركة الأصلية بتفضل في الشيت وصف «إلغاء» اتسجل جانبها · الفعل وإلغاؤه الاتنين محفوظين للمراجعة', en: '📝 The original stays in the sheet with a cancellation row next to it: both the action and its cancellation are kept for audit' },
@@ -246,7 +246,7 @@ const BUTTONS = {
   'ℹ️ الحالة': 'status',    '↩️ Undo': 'undo', '❓ Help': 'help'
 };
 
-// ── الترجمة: مفتاح → نص حسب اللغة ──
+// ── translation: key → text by language ──
 const I18n = {
   t(key, lang, params) {
     const entry = STR[key];

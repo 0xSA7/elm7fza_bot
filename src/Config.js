@@ -1,8 +1,8 @@
-// ═══════════════ الإعدادات ═══════════════
-// الطبقة: Config · ثوابت التشغيل: تابات، تصنيفات، عقل محلي، أنواع حركات، سحب ومحاولات
+// ═══════════════ Configuration ═══════════════
+// Layer: Config · runtime constants: tabs, categories, the local brain, transaction kinds, polling and retries
 const CONFIG = {
   VERSION: 53.4,
-  BASE_CURRENCY: 'EGP',   // 💱 العملة الأساسية للعداد والخطة والتقارير · الباقي خانات مستقلة
+  BASE_CURRENCY: 'EGP',   // 💱 the base currency of the runway, the plan and the reports · the rest are separate ledgers
   MODEL: 'gemini-3.8-flash',
   SHEETS: {
     TX: 'Transactions', CATEGORIES: 'Categories', BUDGETS: 'Budgets',
@@ -10,25 +10,25 @@ const CONFIG = {
     RETRY: 'RetryQueue', RUNWAY: 'Runway',
   },
   RUNWAY_HEADERS: ['Status', 'Start', 'End', 'Amount', 'Updated At'],
-  // 💰 v49: عمود مصدر التمويل · '' = من فلوسك (العداد) · 'earmark:<الغرض>' = من مخصص · 'loan' = من فلوس سلفة
-  //    الصرف من سلفة عمره ما يدخل عداد المرتب: الفلوس أصلاً ماهيتها دخل
-  // ❌ v51: عمود مرجع الإلغاء · صف «void» بيحمل هنا رقم رسالة المجموعة الملغاة،
-  //    فالأصل بيفضل في الشيت والإلغاء بيتسجل جنبه (الفعل + إلغاؤه للمراجعة)
+  // 💰 v49: the funding-source column · '' = your own money (the counter) · 'earmark:<purpose>' = from an earmark · 'loan' = borrowed money
+  //    spending borrowed money never enters the salary counter: that money was never income
+  // ❌ v51: the cancellation-reference column · a «void» row carries the cancelled group's message id here,
+  //    so the original stays in the sheet and the cancellation is recorded beside it (the act + its cancellation, for review)
   TX_HEADERS: ['Date', 'Amount', 'Currency', 'Type', 'Category', 'Note',
                'Original Message', 'Message ID', 'Created At', 'Source', 'Void Ref'],
-  // ⏰ v49: حركة بتاريخ أقدم من كده يوم (وجوه الدورة) = تسجيل متأخر → تحذير فوري وإعادة حساب
+  // ⏰ v49: a movement dated older than this many days (inside the cycle) = late logging → an immediate warning and a recompute
   LATE_LOG_DAYS: 2,
   LOG_HEADERS: ['Timestamp', 'Level', 'Event', 'Status', 'Update ID', 'Lang', 'Details', 'Raw'],
   LOG_MAX_ROWS: 2000,
   LOG_TRIM_TO: 1500,
   RETRY_HEADERS: ['Update ID', 'Message JSON', 'Attempts', 'First Try At', 'Next Try At'],
 
-  // تصنيفات مفصلة أكتر
+  // more detailed categories
   DEFAULT_CATEGORIES: [
-    // مصاريف
+    // expenses
     'Food', 'Groceries', 'Transport', 'Utilities', 'Home', 'Health',
     'Education', 'Outings', 'Entertainment', 'Clothes', 'Gifts', 'Personal', 'Other',
-    // دخل
+    // income
     'Salary', 'Free Money', 'Own Money'
   ],
   CATEGORY_AR_EN: {
@@ -37,17 +37,17 @@ const CONFIG = {
     'ملابس': 'Clothes', 'هدايا': 'Gifts', 'شخصي': 'Personal', 'مرتب': 'Salary',
     'دخل إضافي': 'Free Money', 'غيره': 'Other'
   },
-  // 🧑‍🤝‍🧑 كلمات العيلة: عامة ومش بيانات شخصية.
-  // أسماء الأصحاب (بيانات خاصة) عمرها ما تتكتب هنا: بتتقرا وقت التشغيل من
-  // Script Properties (PERSON_ALIASES بصيغة {"الاسم":"Canonical"})
-  // وشوف setPersonAliases() في Migrations.js و docs/USAGE.md.
+  // 🧑‍🤝‍🧑 family words: generic, not personal data.
+  // friend names (private data) are never written here: they are read at runtime from
+  // Script Properties (PERSON_ALIASES as {"name":"Canonical"})
+  // see setPersonAliases() in Migrations.js and docs/USAGE.md.
   PERSON_MAP: {
     'امي': 'Mother', 'والدتي': 'Mother', 'ماما': 'Mother', 'اميا': 'Mother',
     'ابويا': 'Father', 'والدي': 'Father', 'بابا': 'Father', 'ابي': 'Father',
     'اخويا': 'Brother', 'اختي': 'Sister'
   },
 
-  // 🧠 العقل المحلي: الحالات المؤكدة اللي مش محتاجة AI
+  // 🧠 the local brain: confirmed cases that need no AI
   INTENTS: {
     GREETINGS: ['شكرا','شكرا ليكم','تسلم','متشكر','جزاك الله خيرا','تمام','اوكي','اوك','ماشي',
                 'اهلا','اهلا وسهلا','ازيك','ازيكم','صباح الخير','مساء الخير','السلام عليكم','سلام',
@@ -66,7 +66,7 @@ const CONFIG = {
     ],
     QUICK_MAP: {
       'اكل':'Food','غدا':'Food','عشا':'Food','فطار':'Food','سناكس':'Food','لنش':'Food','فود':'Food',
-      // 🎁 v48: العزومات والضيافة اتجمعت مع الهدايا في تصنيف واحد (قرار صاحب الحساب)
+      // 🎁 v48: treats and hospitality merged with gifts into one category (owner decision)
       'عزومة':'Gifts','عزمت':'Gifts','عزومات':'Gifts','عزومه':'Gifts','ضيافة':'Gifts','ضيافه':'Gifts','وليمة':'Gifts','وليمه':'Gifts',
       'قهوة':'Outings','شيشة':'Outings','خروجة':'Outings','خروجات':'Outings',
       'سوق':'Groceries','سوبرماركت':'Groceries','بقالة':'Groceries',
@@ -78,15 +78,15 @@ const CONFIG = {
       'دوا':'Health','دكتور':'Health','عيادة':'Health',
       'دراسة':'Education','كتب':'Education','مدرسة':'Education','جامعة':'Education',
       'شخصي':'Personal','ايجار':'Home','اثاث':'Home',
-      // 💰 v49: من قاموس الخطة (جدول 15): غرض مخصص شائع → تصنيفه الصح
+      // 💰 v49: from the plan dictionary (table 15): a common earmark purpose → its correct category
       'موبايل':'Personal','موبايلي':'Personal','تليفون':'Personal','شنطة':'Personal','نظارة':'Personal',
-      // 🗂️ v51: تكملة قاموس الملحق أ (خطة التصميم): كلمات مصرية شائعة كانت بتروح للـ AI
-      //    من غير داعي · دلوقتي محلية فورية وبصفر توكنز
+      // 🗂️ v51: more of appendix A (design plan): common Egyptian words that used to go to the AI
+      //    for no reason · now local, instant, zero tokens
       'هدية':'Gifts','هدايا':'Gifts','عيد':'Gifts','مولد':'Gifts',
       'فرابية':'Outings','قعدة':'Outings',
       'جزمة':'Clothes','مية':'Food','ميه':'Food','ماية':'Food',
       'تحاليل':'Health','استشارة':'Health','امتحان':'Education','حلاقة':'Personal',
-      // 📜 v52: كلمات هيستوري الواتساب الشائعة (خطة التصميم §5.1 + جدول 15)
+      // 📜 v52: common WhatsApp-history words (design plan §5.1 + table 15)
       'صدقة':'Gifts','زكاة':'Gifts','خيرية':'Gifts','قسط':'Home','اشتراك':'Utilities',
       'food':'Food','coffee':'Outings','transport':'Transport','lunch':'Food'
     },
@@ -107,23 +107,23 @@ const CONFIG = {
     repay_out:    { sign: '−', icon: '🟠', strKey: 'kRepayOut',   cash: -1 },
     loan_out:     { sign: '−', icon: '🔵', strKey: 'kLoanOut',    cash: -1 },
     loan_out_off: { sign: '',  icon: '🔷', strKey: 'kLoanOutOff', cash: 0 },
-    // 🤝✋ v47: فلوس في الجيب مش بتتحسب دخل ولا دين ولا بتتصرف من العداد
+    // 🤝✋ v47: pocket money that is neither income, nor debt, nor spent from the counter
     hold_in:      { sign: '',  icon: '🤝', strKey: 'kHoldIn',     cash: 0 },
     hold_out:     { sign: '',  icon: '🤝', strKey: 'kHoldOut',    cash: 0 },
     earmark:      { sign: '',  icon: '✋', strKey: 'kEarmark',    cash: 0 },
     earmark_out:  { sign: '',  icon: '✋', strKey: 'kEarmarkOut', cash: 0 },
-    // ❌ v51: صف الإلغاء · مرآة للحركة الأصلية بمرجعها في عمود Void Ref.
-    //    مش بيتحسب في أي تقرير ولا عداد، بس بيخلي «امسح» قابل للمراجعة:
-    //    الفلوس بترجع (خصم أو إيداع) من غير مسح أي صف من الشيت
+    // ❌ v51: the cancellation row · a mirror of the original movement with its reference in the Void Ref column.
+    //    never counted in any report or counter, but it keeps «امسح» reviewable:
+    //    the money returns (deduction or deposit) without deleting any row from the sheet
     void:         { sign: '',  icon: '❌', strKey: 'kVoid',       cash: 0 }
   },
-  DEBT_KINDS: ['loan_in', 'repay_out'],   // حركات الدين اللي عليا
-  LOAN_KINDS: ['loan_out', 'repay_in'],   // حركات السلف اللي ليا
-  HOLD_KINDS: ['hold_in', 'hold_out'],       // 🤝 أمانات: فلوس معايا مش بتاعتي
-  EARMARK_KINDS: ['earmark', 'earmark_out'], // ✋ مخصصات: فلوسي المحجوزة لغرض
+  DEBT_KINDS: ['loan_in', 'repay_out'],   // debt movements on me
+  LOAN_KINDS: ['loan_out', 'repay_in'],   // lending movements for me
+  HOLD_KINDS: ['hold_in', 'hold_out'],       // 🤝 holds: money with me that is not mine
+  EARMARK_KINDS: ['earmark', 'earmark_out'], // ✋ earmarks: my money reserved for a purpose
 
-  // 📋 v47 خطة الصرف: كل ما عداد جديد يفتح من دخل، القبض بيتقسم على المجموعات دي
-  //    النسب تتعدل بـ /plan 55 5 10 15 15 (بنفس الترتيب) وبتتحفظ في RUNWAY_PLAN property
+  // 📋 v47 the spending plan: whenever a new runway opens from income, the receipt is split over these buckets
+  //    the percentages change with /plan 55 5 10 15 15 (same order) and are saved in the RUNWAY_PLAN property
   RUNWAY_PLAN: [
     { key: 'basics',    label: 'أساسيات', pct: 55, cats: ['Food', 'Groceries', 'Utilities', 'Home', 'Other'] },
     { key: 'health',    label: 'صحة',     pct: 5,  cats: ['Health'] },
@@ -132,20 +132,20 @@ const CONFIG = {
     { key: 'outings',   label: 'خروجات',  pct: 15, cats: ['Outings', 'Entertainment'] }
   ],
 
-  // 🧮 v50: الخطة التكيفية · كل رقم هنا قابل للتعديل من Script Properties
-  //    بـ ADAPTIVE_<KEY> (مثلاً ADAPTIVE_DEBT_PCT) من غير أي تعديل كود
-  //    (قرارات جدول 14 في خطة التصميم: السداد 25% مع حد أدنى، والادخار 5%)
+  // 🧮 v50: the adaptive plan · every number here is editable from Script Properties
+  //    via ADAPTIVE_<KEY> (ADAPTIVE_DEBT_PCT for example) with zero code changes
+  //    (table 14 decisions of the design plan: payoff 25% with a floor, savings 5%)
   ADAPTIVE: {
-    DEBT_PCT: 25,            // سداد الديون: نسبة المرتب (التوصية: 25%)
-    DEBT_MIN_EGP: 500,       // الحد الأدنى للسداد كل دورة
-    SAVINGS_PCT: 5,          // هدف الادخار (افتراضي 5%)
-    RESERVE_PCT: 15,         // احتياطي فوق المتوسطات التاريخية
-    BASICS_FLOOR_PCT: 30,    // أرضية الأساسيات: مهما كان العجز ما تنزلش عن كده
-    HISTORY_CYCLES: 3,       // المتوسطات من آخر كام دورة مقفولة
-    NO_HIST_BASICS_PCT: 45,  // من غير تاريخ: أساسيات 45%
-    NO_HIST_HEALTH_PCT: 10,  // صحة 10%
-    NO_HIST_TREATS_PCT: 7,   // عزومات وهدايا 7%
-    NO_HIST_OUTINGS_PCT: 8   // خروجات وشخصي 8%
+    DEBT_PCT: 25,            // debt payoff: share of the salary (recommendation: 25%)
+    DEBT_MIN_EGP: 500,       // the payoff floor per cycle
+    SAVINGS_PCT: 5,          // the savings goal (default 5%)
+    RESERVE_PCT: 15,         // reserve above the historical averages
+    BASICS_FLOOR_PCT: 30,    // the basics floor: whatever the deficit, never below this
+    HISTORY_CYCLES: 3,       // averages over the last N closed cycles
+    NO_HIST_BASICS_PCT: 45,  // no history: basics 45%
+    NO_HIST_HEALTH_PCT: 10,  // health 10%
+    NO_HIST_TREATS_PCT: 7,   // treats and gifts 7%
+    NO_HIST_OUTINGS_PCT: 8   // outings and personal 8%
   },
 
   // ⏱ v52.1: output budget raised from 1500. Flash models spend part of maxOutputTokens on
@@ -155,16 +155,16 @@ const CONFIG = {
   //    budget → only then fall back to the next model. See GeminiClient.extract.
   GEMINI: { TEMPERATURE: 0.2, RETRIES: 1, RETRY_DELAY_MS: 3000, MAX_OUTPUT_TOKENS: 8192,
     MAX_OUTPUT_TOKENS_RETRY: 16384, FALLBACK_MODELS: [ 'gemini-flash-latest', 'gemini-3.5-flash' ] },
-  // 📥 v48: الاستيراد الجماعي · أقصى عدد سطور للدفعة الواحدة (نداء AI واحد لكل دفعة)
+  // 📥 v48: bulk import · the maximum lines per batch (one AI call per batch)
   IMPORT_MAX_LINES: 40,
   IMPORT_CSV_MAX_ROWS: 500,
-  // 📜 v52: هيستوري الواتساب · نفس سقف الاستيراد (هيدرات التواريخ بتتشال قبل العد)
+  // 📜 v52: WhatsApp history · the same cap as the import (date headers are removed before counting)
   HISTORY_MAX_LINES: 40,
   POLLING: { LIMIT: 50, LONG_POLL_SEC: 20, MAX_SESSION_MS: 50000 },
   PROMPT_KEY: 'EXTRACT_PROMPT',
   RETRY: { MAX_WAIT_MS: 43200000, INTERVAL_MS: 60000, MAX_PER_CYCLE: 5 },
 
-  // 📋 أوامر منيو تليجرام، لازم تفضل جوه CONFIG عشان setupMenuCommands وdoctor يشوفوها
+  // 📋 Telegram menu commands; must stay inside CONFIG so setupMenuCommands and the doctor can see them
   // 📋 v53.4: ordered by real usage (the Log tab, Oct 10 - Dec 5) and trimmed by the
   //    owner's decision: /week /budget /top /category /import /debug /lang /getprompt
   //    /setprompt are OFF the menu (9 commands, 35 left). Their handlers stay registered:
@@ -215,10 +215,10 @@ const CONFIG = {
     LOG_PREFIX: 'log_',
     LOG_ARCHIVE_MONTHS: 12,
     ARCHIVE_LEVELS: ['ERROR', 'WARN'],
-    // 📸 v48: نسخة Drive كاملة لملف الشيت كله (كل التبويبات) · نسخة يومية، والاحتفاظ بآخر 30
+    // 📸 v48: a full Drive copy of the whole spreadsheet file (every tab) · daily, last 30 kept
     SNAPSHOT_PREFIX: 'wallet-snapshot-',
     SNAPSHOT_KEEP: 30,
-    // 🗓️ v52: نسخة أسبوعية عميقة (تريجر weeklyBackup) · احتياطي بعيد المدى، آخر 12 أسبوع
+    // 🗓️ v52: the weekly deep copy (the weeklyBackup trigger) · long-range reserve, last 12 weeks
     WEEKLY_PREFIX: 'wallet-weekly-',
     WEEKLY_KEEP: 12
   }

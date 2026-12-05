@@ -836,7 +836,7 @@ function matchSalaryTopup(line) {
   const s = String(line || '')
     .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
   if (!/(باقي|تكمله)\s*(ال)?مرتب/.test(s) && !/مرتب.{0,25}(باقي|تكمله)/.test(s)) return null;
-  if (/سددت|سداد|رد\s*دين|رديت/.test(s)) return null;   // سداد حاجة تانية خالص → للـ AI
+  if (/سددت|سداد|رد\s*دين|رديت/.test(s)) return null;   // repaying something else entirely → the AI
   const nums = arabicToLatinDigits(s).match(/\d+(?:[.,]\d+)?/g);
   if (!nums) return null;
   const amount = Math.max.apply(null, nums.map(Number));

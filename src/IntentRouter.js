@@ -15,7 +15,7 @@ class IntentRouter {
     Object.keys(CONFIG.INTENTS.QUICK_MAP).forEach(k => {
       this.quickMap[this.norm(k)] = CONFIG.INTENTS.QUICK_MAP[k];
     });
-    // 🔧 normalize the verb and unit lists with the same norm(), so ى/ي and other differences match
+    // 🔧 normalize the verb and unit lists with the same norm(), so alef-maqsura/yaa and other variants match
     this.spendVerbs = (CONFIG.INTENTS.SPEND_VERBS || []).map(w => this.norm(w));
     this.incomeVerbs = (CONFIG.INTENTS.INCOME_VERBS || []).map(w => this.norm(w));
     this.skipTokens = {};
