@@ -1,0 +1,199 @@
+// ═══════════════ Self-test ═══════════════
+// Layer: Diagnostics · regression samples for the deterministic brain (zero tokens).
+//
+// /doctor checks the WIRING (sheet, Telegram, triggers, menu). /selftest checks the
+// LOGIC: every sample is a real message shape that once failed or must keep working,
+// together with the result it must produce. Dry-run: nothing is written to the sheet
+// and no AI call is made. Every new real-world parsing bug becomes a new sample here,
+// so the list is a growing spec and the living record of what the local layers know.
+//
+// Sample kinds:
+//   dates  -> resolveHistoryDates / extractHistoryDate / isoFromMonthDay
+//   local  -> the local brain on a single history line (parseHistoryLine)
+//   topup  -> matchSalaryTopup (salary remainder tops up the running cycle)
+//   route  -> looksLikeHistoryPaste (a paste takes the /history path on its own)
+//   model  -> Transaction rules: closed category list, exact amounts, person names
+//   guard  -> the truncation salvage (a cut AI reply never dies as «مش متأكد»)
+//   prompt -> the history prompt carries [date] tags and no chat metadata
+const SELFTEST_SAMPLES = [
+  // ── dates ──
+  { kind: 'dates', name: 'ميتا iOS من غير سنة والهيدر بيمشي على اللي بعده',
+    check: function () {
+      const d = DateUtils.today(-4), send = DateUtils.today(-3);
+      const items = resolveHistoryDates([
+        '[' + Number(send.slice(5, 7)) + '/' + Number(send.slice(8, 10)) + ', 11:05 AM] SA7: ' +
+          arabicDigits(Number(d.slice(8, 10)) + '/' + Number(d.slice(5, 7))),
+        '١٣٠ج فطار وغدا', 'مواصلات ٤٠ج'
+      ]);
+      want(items.length === 2, 'items=' + items.length);
+      want(items[0].date === d && items[1].date === d, 'dates=' + items.map(function (i) { return i.date; }).join(','));
+      want(items[0].line === '١٣٠ج فطار وغدا', 'meta not stripped: ' + items[0].line);
+    } },
+  { kind: 'dates', name: '«امبارح» بتتحسب من تاريخ إرسال الرسالة مش من النهارده',
+    check: function () {
+      const send = DateUtils.today(-2), yest = DateUtils.today(-3);
+      const items = resolveHistoryDates([
+        '[' + Number(send.slice(5, 7)) + '/' + Number(send.slice(8, 10)) + ', 1:31 AM] SA7: امبارح',
+        'اكل ب ٣٠٠ج'
+      ]);
+      want(items.length === 1 && items[0].date === yest, 'got ' + JSON.stringify(items));
+    } },
+  { kind: 'dates', name: 'تاريخ صريح جوه جملة بيحدد السطر واللي بعده',
+    check: function () {
+      const d = DateUtils.today(-5);
+      const items = resolveHistoryDates([
+        'عم حسن يوم الجمعة ' + arabicDigits(Number(d.slice(8, 10)) + '/' + Number(d.slice(5, 7))),
+        'ادتني ٣٠٠٠ج لابن خالتي'
+      ]);
+      want(items.length === 2 && items[0].date === d && items[1].date === d,
+        'got ' + JSON.stringify(items));
+    } },
+  { kind: 'dates', name: 'ميتا أندرويد بالتاريخ «12/1/26, 9:33 PM - SA7:»',
+    check: function () {
+      const d = DateUtils.today(-3);
+      const items = resolveHistoryDates([Number(d.slice(5, 7)) + '/' + Number(d.slice(8, 10)) + '/' +
+        d.slice(2, 4) + ', 9:33 PM - SA7: ١٤٥ج اكل']);
+      want(items.length === 1 && items[0].line === '١٤٥ج اكل' && items[0].date === d,
+        'got ' + JSON.stringify(items));
+    } },
+  { kind: 'dates', name: 'تاريخ من غير سنة طلع مستقبلي → السنة اللي فات',
+    check: function () {
+      let fd = DateUtils.today(+280);
+      if (fd.slice(5) === '02-29') fd = DateUtils.today(+281);
+      want(isoFromMonthDay(fd.slice(5, 7), fd.slice(8, 10)) === (Number(fd.slice(0, 4)) - 1) + fd.slice(4),
+        'got ' + isoFromMonthDay(fd.slice(5, 7), fd.slice(8, 10)));
+    } },
+  { kind: 'dates', name: 'المبلغ العشري عمره ما بيتلخبط بتاريخ',
+    check: function () {
+      want(extractHistoryDate('استلفت 2.5 دولار') === null, '2.5 read as a date');
+      want(extractHistoryDate('سددت فلان ٣٠٥٠ ج') === null, '3050 read as a date');
+    } },
+
+  // ── local ──
+  { kind: 'local', name: '«٥٠ج اكل» → Food 50 محلياً بالتاريخ المحسوب',
+    check: function () {
+      const t = parseHistoryLine('٥٠ج اكل', DateUtils.today(-1), AppContext.brain());
+      want(t && t.kind === 'expense' && t.category === 'Food' && t.amount === 50 &&
+        t.date === DateUtils.today(-1), 'got ' + JSON.stringify(t && [t.kind, t.category, t.amount, t.date]));
+    } },
+  { kind: 'local', name: '«مواصلات ٤٠ج» → Transport 40 (أرقام عربية)',
+    check: function () {
+      const t = parseHistoryLine('مواصلات ٤٠ج', DateUtils.today(-1), AppContext.brain());
+      want(t && t.category === 'Transport' && t.amount === 40, 'got ' + JSON.stringify(t && [t.category, t.amount]));
+    } },
+  { kind: 'local', name: '«قهوة 20ج» → Outings 20',
+    check: function () {
+      const t = parseHistoryLine('قهوة 20ج', DateUtils.today(-1), AppContext.brain());
+      want(t && t.category === 'Outings' && t.amount === 20, 'got ' + JSON.stringify(t && [t.category, t.amount]));
+    } },
+  { kind: 'local', name: '«اكل ب ٣٠٠ج» → Food 300',
+    check: function () {
+      const t = parseHistoryLine('اكل ب ٣٠٠ج', DateUtils.today(-1), AppContext.brain());
+      want(t && t.category === 'Food' && t.amount === 300, 'got ' + JSON.stringify(t && [t.category, t.amount]));
+    } },
+
+  // ── topup ──
+  { kind: 'topup', name: '«نزلي باقي مرتبي (اجمعه على المرتب القديم ف نفس ال runway) 12750» → 12750',
+    check: function () {
+      want(matchSalaryTopup('نزلي باقي مرتبي (اجمعه على المرتب القديم ف نفس ال runway) 12750') === 12750,
+        'got ' + matchSalaryTopup('نزلي باقي مرتبي (اجمعه على المرتب القديم ف نفس ال runway) 12750'));
+    } },
+  { kind: 'topup', name: 'سداد مش باقي مرتب: «سددت باقي المرتب لصاحبي 3000» → null',
+    check: function () {
+      want(matchSalaryTopup('سددت باقي المرتب لصاحبي 3000') === null, 'repayment read as a top-up');
+    } },
+
+  // ── route ──
+  { kind: 'route', name: 'لزقة محادثة قديمة من غير أمر بياخد مسار /history',
+    check: function () {
+      const d = DateUtils.today(-4);
+      const paste = [arabicDigits(Number(d.slice(8, 10)) + '/' + Number(d.slice(5, 7))),
+        'قبضت ١٢٧٥٠ج', '١٣٠ج فطار', '', 'سددت فلان ٣٠٥٠ ج'].join('\n');
+      want(looksLikeHistoryPaste(paste) === true, 'paste not recognised');
+    } },
+  { kind: 'route', name: 'إدخال سريع متعدد الأسطر مش هستوري (مساره العادي)',
+    check: function () {
+      want(looksLikeHistoryPaste('٥٠ج اكل\n٣٠ج مواصلات') === false, 'quick entry hijacked');
+      want(looksLikeHistoryPaste('امبارح 3/12 صرفت 50') === false, 'single line hijacked');
+    } },
+
+  // ── model ──
+  { kind: 'model', name: 'تصنيف مش في القايمة المقفولة → «غيره» + علامة مراجعة',
+    check: function () {
+      const t = Transaction.fromGemini({ amount: 50, kind: 'expense', category: 'Qahwa', date: DateUtils.today() }, 'x', 1);
+      want(t.category === 'Other' && t.needsReview === true, 'got ' + t.category + '/' + t.needsReview);
+    } },
+  { kind: 'model', name: 'المبلغ بيتسجل زي ما هو: 28.66 مش 29',
+    check: function () {
+      const t = new Transaction({ amount: '28.66', kind: 'expense', category: 'Food', date: DateUtils.today() });
+      want(t.amount === 28.66, 'got ' + t.amount);
+    } },
+  { kind: 'model', name: 'أمانة باسم من العيلة بتتواكد لللاسم القياسي (امي → Mother)',
+    check: function () {
+      const t = new Transaction({ amount: 500, kind: 'hold_in', category: 'امي', date: DateUtils.today() });
+      want(t.category === 'Mother' && CONFIG.KINDS.hold_in.cash === 0,
+        'got ' + t.category + ' cash=' + CONFIG.KINDS.hold_in.cash);
+    } },
+
+  // ── guard ──
+  { kind: 'guard', name: 'رد AI مقطوع بينقذ الحركات الكاملة ويرمي النص المقطوع',
+    check: function () {
+      const r = salvageTruncatedJson('{"transactions":[{"amount":130,"category":"Food","note":"فطار"},' +
+        '{"amount":6500,"category":"Vendor","note":"سدا');
+      want(r && r.transactions.length === 1 && r.transactions[0].amount === 130,
+        'got ' + JSON.stringify(r));
+    } },
+
+  // ── prompt ──
+  { kind: 'prompt', name: 'برومبت الهستوري: كل سطر بتابعه ولا ميتا واتساب بيزيد',
+    check: function () {
+      const d = DateUtils.today(-4);
+      const p = AppContext.ai().buildHistoryPrompt([{ line: 'سددت فلان ٥٠ج', date: d }]);
+      want(p.indexOf('HISTORY MODE') !== -1, 'HISTORY MODE rule missing');
+      want(p.indexOf('1. [' + d + '] سددت فلان ٥٠ج') !== -1, 'dated line missing');
+      want(p.indexOf('SA7:') === -1, 'metadata leaked into the prompt');
+    } }
+];
+
+// tiny assertion helper: throws with the detail, so the runner prints what went wrong
+function want(cond, detail) {
+  if (!cond) throw new Error(detail || 'expectation failed');
+}
+function arabicDigits(s) {
+  return String(s).replace(/[0-9]/g, function (c) { return '٠١٢٣٤٥٦٧٨٩'[Number(c)]; });
+}
+
+// Runs every sample in dry-run and returns the tallies (used by /selftest and /doctor)
+function runSelfTest() {
+  const results = SELFTEST_SAMPLES.map(function (s) {
+    try {
+      s.check();
+      return { name: s.name, ok: true, detail: '' };
+    } catch (e) {
+      return { name: s.name, ok: false, detail: String((e && e.message) || e).slice(0, 160) };
+    }
+  });
+  const failed = results.filter(function (r) { return !r.ok; }).length;
+  return { results: results, passed: results.length - failed, failed: failed, total: results.length };
+}
+
+function selfTestReport(r, lang) {
+  let out = I18n.t('selftestTitle', lang) + '\n\n';
+  r.results.forEach(function (x) {
+    out += (x.ok ? '✅ ' : '❌ ') + TextUtils.esc(x.name) + '\n';
+    if (!x.ok) out += '   ↳ ' + TextUtils.esc(x.detail) + '\n';
+  });
+  out += '\n' + (r.failed
+    ? I18n.t('selftestFail', lang, { failed: r.failed, total: r.total })
+    : I18n.t('selftestOk', lang, { n: r.total }));
+  return out;
+}
+
+// /selftest · the report goes to the chat; the log keeps the names of the failures
+function selfTestCommand(d, m) {
+  const r = runSelfTest();
+  d.telegram.send(m.chat.id, selfTestReport(r, d.lang.get()), { parse_mode: 'HTML' });
+  const bad = r.results.filter(function (x) { return !x.ok; }).map(function (x) { return x.name; });
+  d.log.info('SELFTEST', r.passed + '/' + r.total + ' green' + (bad.length ? ' | FAILED: ' + bad.join(' · ') : ''),
+    { updateId: m.message_id, lang: d.lang.get() });
+}

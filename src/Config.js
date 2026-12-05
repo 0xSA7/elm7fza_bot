@@ -190,6 +190,7 @@ const CONFIG = {
     { command: 'status',       description: 'حالة النظام' },
     { command: 'debug',        description: 'تشخيص تفصيلي' },
     { command: 'doctor',       description: '🩺 فحص شامل، بيتصلح لوحده' },
+    { command: 'selftest',     description: '🧪 اختبار الانحدار: العينات الحقيقية dry-run' },
     { command: 'ping',         description: 'البوت عايش؟' },
     { command: 'lang',         description: 'اللغة: /lang ar أو /lang en' },
     { command: 'lent',         description: 'سلفت فلوس: /lent اسم 200' },

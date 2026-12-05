@@ -78,6 +78,10 @@ const STR = {
   collected:    { ar: 'استردت', en: 'Collected' },
   greetingReply: { ar: 'العفو 🙌 ابعت أي مصروف أو سؤال وأنا معاك', en: 'Anytime 🙌 Send me any expense or question' },
   fallbackReply:  { ar: 'مش متأكد قصدك 🤔 ابعت المصروف مباشرة أو جرب /help', en: 'Not sure I got that 🤔 send the expense directly or try /help' },
+  // 🧪 v53: تقرير الانحدار
+  selftestTitle: { ar: '🧪 <b>Self-Test</b> · عينات الانحدار (dry-run: مفيش كتابة ولا AI)', en: '🧪 <b>Self-Test</b> · regression samples (dry-run: no writes, no AI)' },
+  selftestOk:    { ar: '✅ كل العينات خضرا ({n}) · فك التواريخ والعقل المحلي والقواعد زي ما المفروض', en: '✅ All samples green ({n}) · date resolving, local brain and rules behave as specified' },
+  selftestFail:  { ar: '❌ {failed} عينة وقعت من {total} · اللي فوق بيقول مين وليه · صلّح قبل أي deploy', en: '❌ {failed} of {total} samples failed · the lines above say which and why · fix before deploying' },
   debtCmdUsage: { ar: '⚠️ الصيغة: {cmd} <الاسم> <المبلغ> [التاريخ YYYY-MM-DD]\nمثال: <code>{cmd} صاحبي 200 2026-08-28</code>', en: '⚠️ Usage: {cmd} <name> <amount> [date YYYY-MM-DD]\nExample: <code>{cmd} John 200 2026-08-28</code>' },
   kLoanOutOff: { ar: 'سلفة قديمة (فلوس خارج التتبع)', en: 'off-book loan (old untracked cash)' },
   kLoanInOff:  { ar: 'دين قديم (من قبل التتبع)', en: 'off-book debt (pre-tracking)' },

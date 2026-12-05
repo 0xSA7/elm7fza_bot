@@ -114,6 +114,7 @@ function registerCommands(registry) {
     .register('status', (d, m) => send(d, m, statusReport(d), HTML))
     .register('debug',  (d, m) => send(d, m, debugReport(d), HTML))
     .register('doctor', (d, m) => doctor())   // 🩺 الفحص الشامل بقى أمر تليجرام
+    .register('selftest', (d, m) => selfTestCommand(d, m))   // 🧪 v53: عينات الانحدار dry-run
     .register('export', (d, m) => d.telegram.sendDocument(
         m.chat.id, Utilities.newBlob('\uFEFF' + d.finance.toCsv(), 'text/csv', 'expenses.csv'), '📤 All transactions'))
     .register('getprompt', (d, m, a) => {

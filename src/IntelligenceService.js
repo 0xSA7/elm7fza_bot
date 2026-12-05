@@ -118,10 +118,16 @@ class IntelligenceService {
   //    resolveHistoryDates شالت ميتا واتساب والهيدرات، وحددت تاريخ كل سطر
   //    واحنا بنبعت التاريخ جوه السطر: «1. [2026-11-30] 130ج فطار»
   processHistory(items, messageId) {
+    const parsed = this.gemini.generate([{ text: this.buildHistoryPrompt(items) }], { context: '[History]' });
+    return new ExtractionResult(parsed, items.map(function (it) { return it.line; }).join('\n'), messageId);
+  }
+
+  // v53: the history prompt on its own, so /selftest can assert it without an AI call
+  buildHistoryPrompt(items) {
     const text = items.map(function (it, i) {
       return (i + 1) + '. [' + (it.date || DateUtils.today()) + '] ' + it.line;
     }).join('\n');
-    const prompt = this.buildPrompt(text) +
+    return this.buildPrompt(text) +
       '\n\nHISTORY MODE: the "User message" above is a BATCH of numbered lines pasted from an OLD chat ' +
       'history (the user\'s own log, e.g. a WhatsApp export). WhatsApp metadata ([time, date] Name:) and ' +
       'date headers (30/11) were already removed. Each line starts with [YYYY-MM-DD]: that is the date ' +
@@ -132,8 +138,6 @@ class IntelligenceService {
       'Salary remainder lines (باقي/تكملة المرتب) → income, category Salary, keep the given date. ' +
       'The context sentence in parentheses (like "اجمعه على المرتب القديم") is an instruction to the ' +
       'system, not a transaction: ignore it and just record the income.';
-    const parsed = this.gemini.generate([{ text: prompt }], { context: '[History]' });
-    return new ExtractionResult(parsed, items.map(function (it) { return it.line; }).join('\n'), messageId);
   }
 
   // ♻️ تصحيح بالريبلاي: نص التصحيح + نص الرسالة الأصلية + الصفوف المسجلة منها

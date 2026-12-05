@@ -283,6 +283,16 @@ function doctor() {
     if (!CONFIG.HISTORY_MAX_LINES || !CONFIG.BACKUP.WEEKLY_PREFIX)
       throw new Error('إعدادات v52 ناقصة');
   });
+  check('🧪 الانحدار: /selftest مسجل وكل العينات خضرا (dry-run)', function () {
+    // v53: the doctor checks the wiring, the self-test checks the logic. Run it here
+    // so a red sample blocks the "all green" verdict the owner relies on.
+    if (typeof runSelfTest !== 'function' || typeof AppContext.commands().map.selftest !== 'function')
+      throw new Error('أمر /selftest ناقص، شغّل آخر نسخة من الكود');
+    const r = runSelfTest();
+    if (r.failed)
+      throw new Error(r.failed + ' عينة وقعت: ' +
+        r.results.filter(function (x) { return !x.ok; }).map(function (x) { return x.name; }).join(' · '));
+  });
   check('تليجرام: إرسال رسالة', function () {
     AppContext.telegram().api('sendMessage', { chat_id: AppContext.secrets().chatId, text: '🔧 Doctor: send test' });
   });
