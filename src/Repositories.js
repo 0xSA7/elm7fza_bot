@@ -258,6 +258,34 @@ class RunwayRepository extends SheetRepository {
   }
 }
 
+// 🕯️ v61: the monthly seals · /close appends a row per seal; nothing is ever edited or
+//    deleted, so every re-close keeps the full audit trail of what the official numbers said
+class SnapshotRepository extends SheetRepository {
+  constructor() { super(CONFIG.SHEETS.SNAPSHOTS, CONFIG.SNAPSHOT_HEADERS); }
+
+  _parse(r) {
+    return { month: String(r[0] || ''), seal: Number(r[1]) || 0, closedAt: r[2],
+             income: Number(r[3]) || 0, spending: Number(r[4]) || 0,
+             debtCash: Number(r[5]) || 0, net: Number(r[6]) || 0,
+             savingPct: (r[7] === '' || r[7] === null) ? null : Number(r[7]),
+             rows: Number(r[8]) || 0, top: String(r[9] || '') };
+  }
+  all() { return this.readAll().map(r => this._parse(r)); }
+  forMonth(ym) { return this.all().filter(s => s.month === ym); }
+  latest(ym) { const l = this.forMonth(ym); return l.length ? l[l.length - 1] : null; }
+  months() {                       // distinct months, oldest first
+    const seen = {}, out = [];
+    this.all().forEach(s => { if (s.month && !seen[s.month]) { seen[s.month] = true; out.push(s.month); } });
+    return out.sort();
+  }
+  seal(ym, fig) {
+    const n = this.forMonth(ym).length + 1;
+    this.append([ym, n, new Date(), fig.income, fig.expense, fig.debtCash, fig.net,
+                 fig.savingPct === null ? '' : fig.savingPct, fig.rows, fig.top || '']);
+    return { month: ym, seal: n };
+  }
+}
+
 // 📝 the new log: structured + records everything + rotation with a Drive archive
 class LogRepository extends SheetRepository {
   constructor() {

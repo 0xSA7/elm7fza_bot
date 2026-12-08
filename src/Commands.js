@@ -87,6 +87,7 @@ function registerCommands(registry) {
     .register('report', (d, m) => send(d, m,             // 📊 v54 (flag: month_report)
       FeatureFlags.isEnabled('month_report')
         ? d.finance.monthlyReport() : I18n.t('featureOff', d.lang.get()), HTML))
+    .register('close',  (d, m, a) => closeCommand(d, m, a))   // 🕯️ v61 (flag: monthly_close)
     .register('features', (d, m, a) => featuresCommand(d, m, a))   // 🎛️ v54
     .register('category', (d, m, a) => {
       const cat = (a || '').trim();
@@ -638,6 +639,75 @@ function parseImportLine(line, brain) {
   tx.date = date;
   if (!tx.rawText) tx.rawText = String(line).slice(0, 200);
   return tx;
+}
+
+// 🕯️ v61: /close [YYYY-MM|list] · seal the month's official numbers (flag: monthly_close).
+// First close: the numbers are written to the Snapshots tab and echoed back. Re-close:
+// never blocked (late logging is life) · a new seal row is appended and the reply shows the
+// old→new diff of every changed figure, so a month edited after closing can never lie quietly.
+function closeCommand(d, m, args) {
+  const lang = d.lang.get();
+  const a = String(args || '').trim();
+  const fmt = function (v) { return TextUtils.fmt(v); };
+  if (!FeatureFlags.isEnabled('monthly_close'))
+    return d.telegram.send(m.chat.id, I18n.t('featureOff', lang), { parse_mode: 'HTML' });
+
+  if (a.toLowerCase() === 'list' || a === 'قائمة' || a === 'القايمة') {
+    const months = d.snapshots.months();
+    if (!months.length)
+      return d.telegram.send(m.chat.id, I18n.t('closeNone', lang), { parse_mode: 'HTML' });
+    let out = I18n.t('closeListTitle', lang) + '\n';
+    months.forEach(function (ym) {
+      const s = d.snapshots.latest(ym);
+      out += I18n.t('closeListLine', lang, {
+        m: ym, icon: s.net >= 0 ? '🟢' : '🔴', sign: s.net >= 0 ? '+' : '',
+        net: fmt(s.net), save: s.savingPct === null ? '·' : s.savingPct + '%', n: s.seal }) + '\n';
+    });
+    return d.telegram.send(m.chat.id, out, { parse_mode: 'HTML' });
+  }
+
+  const ym = /^\d{4}-\d{2}$/.test(a) ? a : DateUtils.month();
+  const fig = d.finance.monthFigures(ym);
+  if (!fig.rows)
+    return d.telegram.send(m.chat.id, I18n.t('closeEmpty', lang, { m: ym }), { parse_mode: 'HTML' });
+
+  const prev = d.snapshots.latest(ym);
+  const seal = d.snapshots.seal(ym, fig);
+  d.log.info('CLOSE', ym + ' seal #' + seal.seal, { updateId: m.message_id, lang: lang });
+
+  if (!prev)
+    return d.telegram.send(m.chat.id, I18n.t('closeDone', lang, {
+      m: ym, income: fmt(fig.income), spend: fmt(fig.expense), debt: fmt(fig.debtCash),
+      netIcon: fig.net >= 0 ? '🟢' : '🔴', sign: fig.net >= 0 ? '+' : '', net: fmt(fig.net),
+      save: fig.savingPct === null ? '·' : fig.savingPct + '%', rows: fig.rows,
+      top: fig.top || '·' }), { parse_mode: 'HTML' });
+
+  // 📝 the re-close: warn, never block · every changed figure old → new
+  const cur = { income: fig.income, spending: fig.expense, debtCash: fig.debtCash,
+                net: fig.net, savingPct: fig.savingPct, rows: fig.rows };
+  const FIELDS = [
+    { k: 'income',    s: 'closeFIncome' },
+    { k: 'spending',  s: 'closeFSpend' },
+    { k: 'debtCash',  s: 'closeFDebt' },
+    { k: 'net',       s: 'closeFNet' },
+    { k: 'savingPct', s: 'closeFSave' },
+    { k: 'rows',      s: 'closeFRows' }
+  ];
+  const diff = [];
+  FIELDS.forEach(function (f) {
+    const o = prev[f.k], n = cur[f.k];
+    if (o === n) return;
+    const show = function (v) { return f.k === 'savingPct' ? (v === null ? '·' : v + '%')
+                                    : f.k === 'rows' ? String(v) : fmt(v); };
+    const delta = (o !== null && n !== null && isFinite(o) && isFinite(n))
+      ? ' (' + (n > o ? '+' : '') + (f.k === 'savingPct' ? (n - o) + '%' : fmt(n - o)) + ')' : '';
+    diff.push(I18n.t('closeDiffLine', lang, {
+      icon: f.k === 'net' ? (n > o ? '📈' : '📉') : '✏️', label: I18n.t(f.s, lang),
+      old: show(o), new: show(n), delta: delta }));
+  });
+  d.telegram.send(m.chat.id, I18n.t('closeAgain', lang, {
+    m: ym, n: seal.seal,
+    diff: diff.length ? diff.join('\n') : I18n.t('closeNoChange', lang) }), { parse_mode: 'HTML' });
 }
 
 // ═══ 🎛️ v54: feature flags · the owner's remote control ═══

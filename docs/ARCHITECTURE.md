@@ -58,12 +58,12 @@ declaring its layer and its one responsibility:
 | IntelligenceService.js | Intelligence | extraction prompt + CORRECTION MODE for reply edits |
 | GeminiClient.js | Client | Gemini API wrapper: fallback models + the truncation guard (`salvageTruncatedJson`) |
 | TelegramClient.js | Client | Bot API wrapper |
-| FinanceService.js | Domain | reports, runway math, debt book, budget warnings |
+| FinanceService.js | Domain | reports, runway math, debt book, budget warnings, the v61 month figures (the /close seal numbers) |
 | PlanService.js | Domain | v50 adaptive plan engine: cycle history, 8-step algorithm, health metrics |
 | BudgetService.js | Domain | v60 hybrid budget engine: the owner's ratio table (BUDGET_RATIOS property), the cycle/month window, zero-based allocation, per-envelope actuals (categories / repay_out / net earmarks), the debt avalanche (DEBT_RATES property) and the digest line |
 | Models.js | Domain | Transaction, ExtractionResult; AI category gate (closed list) |
 | DashboardService.js | Reports | builds the Dashboard tab with charts |
-| Repositories.js | Data | sheet access layer for all 8 tabs; live/raw reads; the void engine |
+| Repositories.js | Data | sheet access layer for all 9 tabs; live/raw reads; the void engine; the v61 SnapshotRepository (append-only monthly seals) |
 | BackupService.js | Data | Drive folder backup: jsonl (full audit incl. voids), meta, log archives |
 | GitHubWatcher.js | Ops | deploy safety net: GitHub webhook (`?token=`), one-shot check after 20 min, fallback deploy with Drive snapshot, daily heartbeat |
 | PollingEngine.js | Engine | locked poll loop, offset ack, error triage |

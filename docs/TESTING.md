@@ -1,4 +1,4 @@
-# TESTING · 341 tests against a fake Apps Script
+# TESTING · 350 tests against a fake Apps Script
 
 ## The problem
 
@@ -48,7 +48,7 @@ A tiny in-context framework (`test()`, `expect()` with `toBe/toEqual/toContain/
 toBeTruthy/not`) runs the suites and exits 1 on any failure. That exit code is
 the deploy gate, locally (`deploy.sh` Gate 1) and in CI (workflow stage 2).
 
-## What the 341 tests cover
+## What the 350 tests cover
 
 | Suite | Focus |
 | --- | --- |
@@ -82,6 +82,7 @@ the deploy gate, locally (`deploy.sh` Gate 1) and in CI (workflow stage 2).
 | `test-perf.js` | v53 performance meter: record/read round-trip, the digest footer stays quiet under 1.5s and speaks above it, `line()` with and without a measurement, `dailySummary` stores the timing |
 | `test-reports.js` | v59: `/statement` (balances per currency, family-name unification, the aging of the oldest unreturned portion on both sides, empty and unknown names), `/report` (month-over-month with pct change, top items, burn), `/search` amount and date modes, the Live column (formulas added, extended on rebuild, present in every dashboard SUMIFS, survived by tidySheets, migrateToV54 idempotent), FeatureFlags (defaults, persistence, core refused, soon refused, unknown refused, `/features` listing and toggling, gated commands, the anomaly line firing at 3x with 3+ history days) |
 | `test-budget.js` | v60 the hybrid budget: the owner's partition covers every expense category exactly once, the real 5/12 example (25,500 income · 3,690 spent · 12,050 repaid → 8,925/1,275/5,100/5,100/2,550/2,550 and 9,760 actually left), net earmarks as the savings actual (a release walks it back), USD and loan purchases outside the envelopes, the month fallback with no cycle, ratio editing (zeros allowed, sum 100, junk property ignored), the avalanche order (rate desc, balance desc, zero-rate last, USD excluded, off clears), the full `/budget` render, `/budget rate` parsing, the Budgets-tab section, the digest line and the flag gate |
+| `test-close.js` | v61 the monthly close: wiring (repo, AppContext, registry, menu, flag), the month figures match the cash-honest counter (the 25,500/3,690/12,050 → 9,760 + 38% example), loans and loan-funded purchases outside the seal numbers, void rows excluded, the first seal (#1, full official numbers in the reply), the re-close after late logging (seal #2, old→new diff with deltas, the old seal untouched), a no-change re-close says so, a named month works and an empty month refuses without writing, `/close list`, and the flag gate refuses politely |
 | `test-counter-cash.js` | v53.3 the cash-honest counter: the owner's exact 11-30 cycle (25,500 in, 3,690 spent, 12,050 repaid → 9,760 left and an honest 🔴), loans and loan-funded purchases stay outside while lending/collecting move it, USD never touches the EGP counter, EGP holds stay reserved, `/runway` lists the debt line before «الباقي», no «✈️ باقي» on save/edit/cancel/`/cycle`, the saving rate excludes debt service, the Dashboard cycle formulas match the bot, and the menu re-registers when Telegram's order drifts |
 | `test-queue`/others | save guarantees, notification behavior |
 

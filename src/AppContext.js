@@ -19,6 +19,8 @@ const AppContext = {
   categoryRepo() { return this._cache.cats     || (this._cache.cats     = new CategoryRepository()); },
   budgetRepo()   { return this._cache.budgets  || (this._cache.budgets  = new BudgetRepository()); },
   runwayRepo()  { return this._cache.runway || (this._cache.runway = new RunwayRepository()); },
+  // 🕯️ v61: the monthly seals (/close) · the audit trail of the official numbers
+  snapshotRepo() { return this._cache.snaps || (this._cache.snaps = new SnapshotRepository()); },
   promptRepo()   { return this._cache.prompts  || (this._cache.prompts  = new PromptRepository()); },
 
   telegram() { return this._cache.tg || (this._cache.tg = new TelegramClient(this.secrets().token, this.logRepo())); },
@@ -81,6 +83,7 @@ const AppContext = {
       deduper: this.deduper(), notifier: this.notifier(),
       chatId: this.secrets().chatId,
       runway: this.runwayRepo(),
+      snapshots: this.snapshotRepo(),
       plan: this.plan(),
       budget: this.budgetService(),
       budgets: this.budgetRepo(),

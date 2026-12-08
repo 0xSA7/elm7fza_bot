@@ -52,7 +52,7 @@ test('v60: التوصيل · BudgetService + AppContext.budgetService + /budget 
   expect(typeof AppContext.commands().map.budget).toBe('function');
   expect(FeatureFlags.isEnabled('hybrid_budget')).toBe(true);
   expect(CONFIG.FEATURES.OPTIONAL.hybrid_budget.def).toBe(true);
-  expect(CONFIG.VERSION).toBe(60);
+  expect(CONFIG.VERSION).toBeGreaterThanOrEqual(60);   // v61: the version moved on, v60 stays wired
   expect(typeof CHANGELOG[60]).toBe('string');
 });
 

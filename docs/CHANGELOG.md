@@ -13,6 +13,37 @@ The same announcements users receive on Telegram live in `src/Changelog.js`
 
 ---
 
+## v61 · قفل الشهر — 2026-12-09
+
+The roadmap's "monthly snapshot" request: seal each month's official numbers
+so they stop drifting, and make late edits visible instead of silent. +9 tests
+(350 total), menu 40.
+
+### 🕯️ What shipped (`/close`, flag: `monthly_close`)
+
+- **The seal**: `/close` writes one row into a new **Snapshots** tab — month,
+  seal number, closed-at, income, spending, debt cash, net, saving %, live-row
+  count, top categories. The numbers come from `FinanceService.monthFigures()`,
+  which is the exact cash-honest math of `/runway` and the period reports
+  (loans taken and loan-funded purchases stay outside, void rows excluded).
+- **Re-close never blocks**: late logging is life. A re-close appends a new
+  seal and the reply diffs every changed figure (old → new with the delta);
+  a no-change re-close says exactly that. Old seals are never edited — the
+  audit trail is append-only, the same philosophy as the void ledger (v51).
+- **`/close list`**: every sealed month with its latest seal at a glance.
+- A month with no recorded movement refuses to close; a named month
+  (`/close 2026-11`) works at any time; the feature is flag-gated.
+
+### Files
+
+`Config.js` (tab + headers + flag + menu), `Repositories.js`
+(SnapshotRepository), `FinanceService.js` (monthFigures), `Commands.js`
+(closeCommand + registration), `Strings.js`, `AppContext.js`, `Changelog.js`,
+`tests/test-close.js`, docs. Nothing to run after updating — the tab is
+created on the first `/close`.
+
+---
+
 ## v60 · الميزانية الهجينة — 2026-12-05
 
 The owner's own budgeting system, requested with his 5/12 table: four classic

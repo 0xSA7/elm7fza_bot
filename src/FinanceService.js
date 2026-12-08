@@ -509,6 +509,35 @@ class FinanceService {
     return out;
   }
 
+  // 🕯️ v61: the month's official figures (the /close seal) · the exact math of report()
+  //    (v53.4): income, spending, net debt cash · loans taken and loan-funded purchases stay
+  //    outside the net by design (v49), void rows are already excluded by getAll()
+  monthFigures(ym) {
+    const base = CONFIG.BASE_CURRENCY || 'EGP';
+    let income = 0, expense = 0, repayOut = 0, debtCash = 0, loanFunded = 0, rows = 0;
+    const byCat = {};
+    this.tx.getAll().forEach(t => {
+      if (String(t.date).slice(0, 7) !== ym) return;
+      rows++;                                            // every live row dated inside the month
+      if ((t.currency || base) !== base) return;         // EGP only, like the runway
+      if (t.kind === 'income') income += t.amount;
+      else if (t.kind === 'expense') {
+        if (t.source === 'loan') { loanFunded += t.amount; return; }
+        expense += t.amount;
+        byCat[t.category] = (byCat[t.category] || 0) + t.amount;
+      }
+      else if (t.kind === 'repay_out') { repayOut += t.amount; debtCash -= t.amount; }
+      else if (t.kind === 'loan_out')  debtCash -= t.amount;
+      else if (t.kind === 'repay_in')  debtCash += t.amount;
+    });
+    const net = income + debtCash - expense;
+    const top = Object.keys(byCat).sort((a, b) => byCat[b] - byCat[a]).slice(0, 3)
+      .map(c => this.catLabel(c) + ' ' + TextUtils.fmt(byCat[c])).join(' · ');
+    return { income: income, expense: expense, debtCash: debtCash, loanFunded: loanFunded,
+             net: net, rows: rows, byCat: byCat, top: top,
+             savingPct: income > 0 ? Math.round((income - expense - repayOut) / income * 100) : null };
+  }
+
 // 🌙 the daily message: runway + tomorrow's budget (all texts live in STR)
   today() {
       const t0 = DateUtils.today();

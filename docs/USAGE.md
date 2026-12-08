@@ -564,6 +564,23 @@ The whole feature sits behind the `hybrid_budget` flag (`/features`), and the
 nightly digest gains one compact state line. Per-category caps in the Budgets
 tab keep working on every save and still appear under the hybrid report.
 
+## The monthly close (v61)
+
+`/close` seals the month's official numbers into a new **Snapshots** tab:
+income, spending, debt cash, the net (the cash-honest formula, the same one
+`/runway` uses), the saving rate, the live-row count and the top categories.
+
+- `/close` — seals the current month. `/close 2026-11` seals a named month.
+- `/close list` — every sealed month with its latest seal.
+
+The close is **append-only**: re-closing a month is never blocked (late
+logging is life) — a new seal row is written and the reply diffs every figure
+that moved since the previous seal (old → new with the delta), so a month
+edited after closing can never lie quietly. Old seals stay in the tab exactly
+as they were, like the void ledger. A month with no recorded movement refuses
+to close (there is nothing to seal), and the whole feature sits behind the
+`monthly_close` flag (`/features`).
+
 ## Commands reference
 
 **Money views**
@@ -580,6 +597,7 @@ tab keep working on every save and still appear under the hybrid report.
 | `/search كلمة\|300\|30/11` | search by word, exact amount, or day |
 | `/statement اسم` | 📄 one person's full account with the oldest unreturned portion's age |
 | `/report` | 📊 this month vs last month, top 5 items, burn rate |
+| `/close` | 🕯️ seal the month's official numbers into Snapshots; re-close diffs old → new, never blocks (v61) |
 | `/category مواصلات` | all transactions of one category |
 | `/dashboard` | rebuilds and links the charts sheet |
 | `/export` | CSV of every live movement (cancelled ones stay in the sheet and the Drive backup) |

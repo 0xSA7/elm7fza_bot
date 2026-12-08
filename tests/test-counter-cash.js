@@ -220,7 +220,7 @@ test('v53.4: «الصافي» في التقارير بنفس معادلة الع
 
 test('v53.4: المنيو · التسعة المشيلين مش موجودين والديون أول واحد', function () {
   const names = CONFIG.COMMAND_MENU.map(function (c) { return c.command; });
-  expect(names.length).toBe(39);   // v54: +statement +report +features · v60: +budget (الhybrid رجع)
+  expect(names.length).toBe(40);   // v54: +statement +report +features · v60: +budget (الhybrid رجع) · v61: +close
   expect(names[0]).toBe('debts');
   expect(names.indexOf('budget')).not.toBe(-1);   // 🧮 v60: back on the menu with the hybrid engine
   ['week','top','category','import','debug','lang','getprompt','setprompt']

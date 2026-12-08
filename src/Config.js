@@ -1,15 +1,19 @@
 // ═══════════════ Configuration ═══════════════
 // Layer: Config · runtime constants: tabs, categories, the local brain, transaction kinds, polling and retries
 const CONFIG = {
-  VERSION: 60,
+  VERSION: 61,
   BASE_CURRENCY: 'EGP',   // 💱 the base currency of the runway, the plan and the reports · the rest are separate ledgers
   MODEL: 'gemini-3.8-flash',
   SHEETS: {
     TX: 'Transactions', CATEGORIES: 'Categories', BUDGETS: 'Budgets',
     LOG: 'Log', PROMPTS: 'Prompts', DASHBOARD: 'Dashboard',
-    RETRY: 'RetryQueue', RUNWAY: 'Runway',
+    RETRY: 'RetryQueue', RUNWAY: 'Runway', SNAPSHOTS: 'Snapshots',
   },
   RUNWAY_HEADERS: ['Status', 'Start', 'End', 'Amount', 'Updated At'],
+  // 🕯️ v61: the monthly seals · every /close appends a row, the audit trail stays forever
+  //    (the same philosophy as the void ledger: history is written, never edited)
+  SNAPSHOT_HEADERS: ['Month', 'Seal #', 'Closed At', 'Income', 'Spending',
+                     'Debt Cash', 'Net', 'Saving %', 'Live Rows', 'Top Categories'],
   // 💰 v49: the funding-source column · '' = your own money (the counter) · 'earmark:<purpose>' = from an earmark · 'loan' = borrowed money
   //    spending borrowed money never enters the salary counter: that money was never income
   // ❌ v51: the cancellation-reference column · a «void» row carries the cancelled group's message id here,
@@ -206,6 +210,7 @@ const CONFIG = {
     { command: 'search',       description: 'بحث: /search كلمة أو مبلغ أو تاريخ' },
     { command: 'statement',    description: '📄 كشف حساب: /statement اسم' },
     { command: 'report',       description: '📊 الشهر ده مقابل اللي فات' },
+    { command: 'close',        description: '🕯️ اقفل الشهر: /close أو /close 2026-11' },
     { command: 'status',       description: 'حالة النظام' },
     { command: 'repaid',       description: 'سددت دين: /repaid اسم 200' },
     { command: 'spend',        description: '💰 صرف من مخصص: /spend موبايل 3000' },
@@ -241,6 +246,7 @@ const CONFIG = {
       hybrid_budget: { label: '🧮 الميزانية الهجينة (/budget)', def: true },
       statements:    { label: '📄 كشوف الحساب (/statement)', def: true },
       month_report:  { label: '📊 مرور الشهر (/report)', def: true },
+      monthly_close: { label: '🕯️ قفل الشهر (/close)', def: true },
       search_modes:  { label: '🔢 البحث بالمبلغ والتاريخ', def: true },
       anomaly_alert: { label: '🚨 تنبيه الشذوذ في الملخص الليلي', def: true },
       investments:   { label: '💰 الاستثمار (لسه ما اتبنى)', def: false, soon: true },
