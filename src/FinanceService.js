@@ -49,12 +49,17 @@ class FinanceService {
   //    happens once: once as reserved and once as spent, never both.
   //    the source is 'earmark:<purpose>' or the purpose name alone · if the envelope does not exist
   //    or its balance is zero → the source becomes '' (on the counter) with no surprises.
+  //    🛡️ v63: 'loan' and 'preauth:<purpose>' are foreign to the earmark engine: borrowed money
+  //    must stay off the counter (its badge was silently stripped here before, so a loan-funded
+  //    purchase wrongly entered the salary counter) and a captured preauth is already fully
+  //    explained by its preauth_out release row. Neither source is ever rewritten here.
   linkEarmarks(transactions) {
     const marks = this.holdsBook().marks;   // {purpose: {EGP: balance}}
     const extra = [];
     let warning = '';
     (transactions || []).forEach(t => {
       if (t.kind !== 'expense') return;
+      if (t.source === 'loan' || String(t.source).indexOf('preauth:') === 0) return;
       let purpose = '';
       if (String(t.source).indexOf('earmark:') === 0) purpose = t.source.slice(8).trim();
       else if (t.source) purpose = this.findEnvelope(marks, t.source) || '';
@@ -148,7 +153,7 @@ class FinanceService {
     const rw = this.runway ? this.runway.getActive() : null;
     if (!rw) return null;
     const base = CONFIG.BASE_CURRENCY || 'EGP';
-    let inSince = 0, spentSince = 0, loanFunded = 0, debtNet = 0, holdNet = 0, markNet = 0;
+    let inSince = 0, spentSince = 0, loanFunded = 0, debtNet = 0, holdNet = 0, markNet = 0, preauthNet = 0;
     this.tx.getAll().forEach(t => {
       if (t.date < rw.start || t.date > rw.end) return;
       if ((t.currency || base) !== base) return;          // the runway is EGP · other currencies are separate ledgers
@@ -166,8 +171,12 @@ class FinanceService {
       else if (t.kind === 'hold_out') holdNet -= t.amount;
       else if (t.kind === 'earmark') markNet += t.amount;
       else if (t.kind === 'earmark_out') markNet -= t.amount;
+      // 🅿️ v63: a merchant's hold reserves my money (available drops now), capture/release
+      //    gives it back; the captured expense itself lands in spentSince like any real spend
+      else if (t.kind === 'preauth') preauthNet += t.amount;
+      else if (t.kind === 'preauth_out') preauthNet -= t.amount;
     });
-    const reserved = Math.max(0, holdNet) + Math.max(0, markNet);
+    const reserved = Math.max(0, holdNet) + Math.max(0, markNet) + Math.max(0, preauthNet);
     const remaining = inSince + debtNet - spentSince - reserved;
     const today = DateUtils.today();
     const daysLeft = Math.max(0, Math.round((new Date(rw.end) - new Date(today)) / 86400000) + 1);
@@ -178,7 +187,7 @@ class FinanceService {
              icon: burn <= allowed ? '🟢' : '🔴', end: rw.end, start: rw.start,
              inSince: inSince, spentSince: spentSince, reserved: reserved,
              debtNet: debtNet, loanFunded: loanFunded,
-             holdNet: holdNet, markNet: markNet };   // v62: the raw reservation parts (zakat cash math)
+             holdNet: holdNet, markNet: markNet, preauthNet: preauthNet };   // v62: raw parts (zakat cash math · v63: preauth too)
   }
 
   runwayLine() {
@@ -218,14 +227,17 @@ class FinanceService {
   // 🕌 v62: the zakat position from the sheet · cash on hand is the cash-honest counter
   //    with the earmarks back in (they are your money, only reserved); what people owe
   //    you counts, what you owe people is deducted; holds (others' money) never count
+  //    🅿️ v63: an open preauth is your money too (the merchant owes you the service or the
+  //    cash back), so it returns inside the zakat cash like an earmark
   zakatPosition() {
     const base = CONFIG.BASE_CURRENCY || 'EGP';
-    const out = { cash: 0, earmarked: 0, dueEgp: 0, owedEgp: 0, hasCycle: false };
+    const out = { cash: 0, earmarked: 0, preauth: 0, dueEgp: 0, owedEgp: 0, hasCycle: false };
     const st = this.runwayStatus();
     if (st) {
       out.hasCycle = true;
       out.earmarked = Math.max(0, st.markNet || 0);
-      out.cash = st.remaining + out.earmarked;   // reserved earmarks are yours too
+      out.preauth = Math.max(0, st.preauthNet || 0);
+      out.cash = st.remaining + out.earmarked + out.preauth;   // reserved earmarks and holds on merchants are yours too
     }
     try {
       const book = this.debtBook();
@@ -433,6 +445,38 @@ class FinanceService {
     if (holdsLines) text += this.t('holdsTitle') + '\n' + holdsLines + '\n\n';
     if (markLines) text += this.t('marksTitle') + '\n' + markLines;
     return text;
+  }
+
+  // 🅿️ v63: the pre-authorization book · a merchant's hold on my money, per purpose and currency:
+  //    { purpose: { since: 'YYYY-MM-DD', bal: { EGP: net } } } · since = the day the hold relationship
+  //    started (the oldest preauth row), so the list can say «محجوز من 12-01»
+  preauthBook() {
+    const book = {};
+    this.tx.getAll().forEach(t => {
+      if (CONFIG.PREAUTH_KINDS.indexOf(t.kind) === -1) return;
+      const cur = t.currency || 'EGP';
+      const b = book[t.category] = book[t.category] || { since: t.date, bal: {} };
+      b.bal[cur] = (b.bal[cur] || 0) + (t.kind === 'preauth' ? t.amount : -t.amount);
+      if (t.kind === 'preauth' && t.date < b.since) b.since = t.date;
+    });
+    return book;
+  }
+
+  // 🅿️ v63: the preauth board (/preauth with no args) · every open hold with its balance and
+  //    its age, and the total reserved on the counter · an empty board says so with the usage
+  preauthReport() {
+    const book = this.preauthBook();
+    const lines = Object.keys(book)
+      .filter(function (p) { return Object.keys(book[p].bal).some(function (c) { return book[p].bal[c] >= 0.5; }); })
+      .map(p => '• ' + TextUtils.esc(p) + ': ' + this.curLine(book[p].bal) +
+        '\n    ' + this.t('preauthSince', { d: DateUtils.shortDate(book[p].since) }))
+      .join('\n');
+    if (!lines) return this.t('preauthNone');
+    let total = 0;
+    Object.keys(book).forEach(p => { total += Math.max(0, book[p].bal[CONFIG.BASE_CURRENCY || 'EGP'] || 0); });
+    return '🅿️ <b>' + this.t('preauthTitle') + '</b>\n\n' + lines +
+      (total >= 0.5 ? '\n\n' + this.t('preauthTotal', { v: TextUtils.fmt(total) }) : '') +
+      '\n\n' + this.t('preauthHint');
   }
 
   // 📋 v47: plan percentages from the RUNWAY_PLAN property when saved correctly, otherwise the CONFIG defaults

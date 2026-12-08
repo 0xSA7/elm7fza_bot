@@ -191,6 +191,21 @@ const STR = {
   outOfCycle:   { ar: 'حركة بتاريخ قبل بداية الدورة ({start}) · عداد الدورة مش هيتأثر بيها', en: 'Dated before the current cycle ({start}); the counter is unaffected' },
   srcLoan:      { ar: 'من سلفة (بره العداد)', en: 'from a loan (off the counter)' },
   srcEarmark:   { ar: 'من مخصص', en: 'from an earmark' },
+  srcPreauth:   { ar: 'من حجز مسبق', en: 'from a pre-authorization' },
+  // 🅿️ v63: the pre-authorization family (/preauth /capture /release)
+  kPreauth:     { ar: 'حجز مسبق (تاجر حاجز عليا)', en: 'pre-authorized (a merchant hold)' },
+  kPreauthOut:  { ar: 'فك حجز مسبق', en: 'preauth released' },
+  preauthUsage: { ar: '🅿️ <b>الحجز المسبق</b> · فلوس تاجر حاجزها على كارتك: بتنزل من المتاح فوراً ومبيتصرفش غير لما الحجز يتقبض\n\n<code>/preauth فندق 5000</code> · حجز جديد\n<code>/preauth</code> · الحجوزات المفتوحة\n<code>/capture فندق 4320</code> · الحساب طلع: المصروف الحقيقي بيتسجل والفرق يرجع\n<code>/release فندق</code> · الحجز اتلغى: كل حاجة ترجع', en: '🅿️ <b>PreAuth</b> · a merchant\'s hold: it leaves your available cash immediately, and is only spent at capture\n\n<code>/preauth hotel 5000</code> · a new hold\n<code>/preauth</code> · the open holds\n<code>/capture hotel 4320</code> · the real bill: the expense is recorded, the difference returns\n<code>/release hotel</code> · the hold is cancelled: everything returns' },
+  preauthSetNote: { ar: '🅿️ الحجز نزل من المتاح دلوقتي · القبط لما الحساب ييجي: <code>/capture {purpose} المبلغ</code> · اللغاء: <code>/release {purpose}</code>', en: '🅿️ The hold left your available cash · capture when the bill lands: <code>/capture {purpose} amount</code> · cancel: <code>/release {purpose}</code>' },
+  preauthTitle:  { ar: 'الحجوزات المفتوحة · فلوسك المحجوزة عند التجار', en: 'Open holds · your money held by merchants' },
+  preauthSince:  { ar: 'محجوز من {d}', en: 'held since {d}' },
+  preauthTotal:  { ar: '🅿️ إجمالي المحجوز على العداد: {v}ج', en: '🅿️ Total held on the counter: {v}' },
+  preauthNone:   { ar: 'مفيش حجوزات مفتوحة 🎉\n\nحجز جديد: <code>/preauth فندق 5000</code>', en: 'No open holds 🎉\n\nA new one: <code>/preauth hotel 5000</code>' },
+  preauthHint:   { ar: '💳 القبط: /capture فندق 4320 (الفاتورة الحقيقية) · الفك: /release فندق (الحجز اتلغى)', en: '💳 Capture: /capture hotel 4320 (the real bill) · Release: /release hotel (the hold is cancelled)' },
+  preauthNoHold: { ar: '🤔 مفيش حجز مفتوح باسم «{purpose}».\nالحجوزات المفتوحة:\n{list}\n\nحجز جديد: <code>/preauth {purpose} المبلغ</code>', en: '🤔 No open hold named "{purpose}".\n{list}\nCreate one: <code>/preauth {purpose} amount</code>' },
+  preauthOver:   { ar: '⚠️ الحجز كان {bal} بس · الفرق {diff} هيتحسب على العداد على طول', en: '⚠️ The hold was only {bal}; the extra {diff} goes on the counter directly' },
+  preauthReleased: { ar: '↩️ حجز {purpose} اتفك كله · {v}ج رجعوا على المتاح', en: '↩️ The hold on {purpose} is fully released · {v} back on the available cash' },
+  preauthReleasedPart: { ar: '↩️ اتفك {v}ج من حجز {purpose} · لسه محجوز {rest}ج', en: '↩️ {v} released from the {purpose} hold · {rest} still held' },
   // 🗂️ v51: the closed list + learning from corrections
   reviewMark:   { ar: 'مراجعة', en: 'needs review' },
   needsReviewNote: { ar: 'فيه حركة تصنيفها مش من القايمة فاتسجلت «غيره» · لو غلط اعمل Reply عليها واكتب التصحيح والبوت يتعلم', en: 'A category outside the closed list was recorded as "Other": reply with the fix and the bot learns it' },
@@ -207,7 +222,7 @@ const STR = {
   envDetail:    { ar: 'اتحجز {set} · اتصرف {spent}', en: 'set aside {set} · spent {spent}' },
   // 🛫 the salary-anchored runway (v47)
   runwayAuto:   { ar: '🛫 <b>العداد فتح لوحده من الدخل</b> · من {start} لحد {end}', en: '🛫 <b>Runway opened from income</b> · {start} to {end}' },
-  runwayHold:   { ar: '✋ محجوز (أمانات ومخصصات): {v}ج', en: '✋ Reserved (holds/earmarks): {v}' },
+  runwayHold:   { ar: '✋ محجوز (أمانات ومخصصات وحجوزات): {v}ج', en: '✋ Reserved (holds/earmarks/preauths): {v}' },
   dRunwayWait:  { ar: '⏳ العداد القديم خلص؛ أول ما ينزل دخل أو مرتب هيتفتح لوحده', en: '⏳ Runway over; it reopens by itself when income lands' },
   // 📋 the spending plan (v47)
   planTitle:    { ar: '📋 خطة الصرف من قبض {in}ج:', en: '📋 Spending plan from {in}:' },
@@ -338,7 +353,9 @@ const I18n = {
   t(key, lang, params) {
     const entry = STR[key];
     let s = (entry && (entry[lang] || entry.ar)) || key;
-    if (params) Object.keys(params).forEach(k => { s = s.replace('{' + k + '}', params[k]); });
+    // 🅿️ v63: every occurrence of a placeholder is replaced, not just the first
+    //    (a string may mention the same purpose twice: /capture {purpose} … /release {purpose})
+    if (params) Object.keys(params).forEach(k => { s = s.split('{' + k + '}').join(params[k]); });
     return s;
   }
 };

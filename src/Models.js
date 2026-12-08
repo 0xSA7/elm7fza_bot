@@ -76,6 +76,9 @@ class Transaction {
       line += ' · ' + I18n.t('srcLoan', lang);
     else if (this.kind === 'expense' && String(this.source).indexOf('earmark') === 0)
       line += ' · ' + I18n.t('srcEarmark', lang);
+    // 🅿️ v63: a captured preauth carries its badge · the real spend of a hold that was already reserved
+    else if (this.kind === 'expense' && String(this.source).indexOf('preauth:') === 0)
+      line += ' · ' + I18n.t('srcPreauth', lang);
     // 🗂️ v51: an «Other» category from the AI carries a review flag until you fix it by reply
     if (this.needsReview) line += ' · ⚠️ ' + I18n.t('reviewMark', lang);
     if (this.date !== DateUtils.today()) line += ' 📅 ' + this.date;

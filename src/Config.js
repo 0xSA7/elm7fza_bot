@@ -1,7 +1,7 @@
 // ═══════════════ Configuration ═══════════════
 // Layer: Config · runtime constants: tabs, categories, the local brain, transaction kinds, polling and retries
 const CONFIG = {
-  VERSION: 62,
+  VERSION: 63,
   BASE_CURRENCY: 'EGP',   // 💱 the base currency of the runway, the plan and the reports · the rest are separate ledgers
   MODEL: 'gemini-3.8-flash',
   SHEETS: {
@@ -84,6 +84,8 @@ const CONFIG = {
       'شخصي':'Personal','ايجار':'Home','اثاث':'Home',
       // 💰 v49: from the plan dictionary (table 15): a common earmark purpose → its correct category
       'موبايل':'Personal','موبايلي':'Personal','تليفون':'Personal','شنطة':'Personal','نظارة':'Personal',
+      // 🅿️ v63: common pre-authorization purposes → their categories (a hotel hold captures into Home)
+      'فندق':'Home','اوتيل':'Home','شقه':'Home',
       // 🗂️ v51: more of appendix A (design plan): common Egyptian words that used to go to the AI
       //    for no reason · now local, instant, zero tokens
       'هدية':'Gifts','هدايا':'Gifts','عيد':'Gifts','مولد':'Gifts',
@@ -116,6 +118,10 @@ const CONFIG = {
     hold_out:     { sign: '',  icon: '🤝', strKey: 'kHoldOut',    cash: 0 },
     earmark:      { sign: '',  icon: '✋', strKey: 'kEarmark',    cash: 0 },
     earmark_out:  { sign: '',  icon: '✋', strKey: 'kEarmarkOut', cash: 0 },
+    // 🅿️ v63: the pre-authorization · a merchant's hold on my money (card deposit, hotel, gas
+    //    station): available cash drops the moment the hold lands, spending happens only at capture
+    preauth:      { sign: '',  icon: '🅿️', strKey: 'kPreauth',    cash: 0 },
+    preauth_out:  { sign: '',  icon: '🅿️', strKey: 'kPreauthOut', cash: 0 },
     // ❌ v51: the cancellation row · a mirror of the original movement with its reference in the Void Ref column.
     //    never counted in any report or counter, but it keeps «امسح» reviewable:
     //    the money returns (deduction or deposit) without deleting any row from the sheet
@@ -125,6 +131,7 @@ const CONFIG = {
   LOAN_KINDS: ['loan_out', 'repay_in'],   // lending movements for me
   HOLD_KINDS: ['hold_in', 'hold_out'],       // 🤝 holds: money with me that is not mine
   EARMARK_KINDS: ['earmark', 'earmark_out'], // ✋ earmarks: my money reserved for a purpose
+  PREAUTH_KINDS: ['preauth', 'preauth_out'], // 🅿️ v63: a merchant's hold on my money
 
   // 📋 v47 the spending plan: whenever a new runway opens from income, the receipt is split over these buckets
   //    the percentages change with /plan 55 5 10 15 15 (same order) and are saved in the RUNWAY_PLAN property
@@ -210,6 +217,9 @@ const CONFIG = {
     { command: 'budget',       description: '🧮 الميزانية الهجينة: كل جنيه له وظيفة' },
     { command: 'whatif',       description: '🧪 محاكاة: /whatif +2000 أو salary 30000' },
     { command: 'zakat',        description: '🕌 حاسبة الزكاة: /zakat سعر 4200' },
+    { command: 'preauth',      description: '🅿️ حجز مسبق: /preauth فندق 5000' },
+    { command: 'capture',      description: '💳 القبط: /capture فندق 4320' },
+    { command: 'release',      description: '↩️ فك الحجز: /release فندق' },
     { command: 'runway',       description: '✈️ العداد: /runway 2026-10-28 2026-11-30' },
     { command: 'salary',       description: '💼 سجّل المرتب وافتح الدورة: /salary 8400' },
     { command: 'last',         description: 'آخر ٥ حركات' },
@@ -258,7 +268,7 @@ const CONFIG = {
       whatif:        { label: '🧪 المحاكاة (/whatif)', def: true },
       zakat:         { label: '🕌 حاسبة الزكاة (/zakat)', def: true },
       investments:   { label: '💰 الاستثمار (لسه ما اتبنى)', def: false, soon: true },
-      preauth:       { label: '🅿️ الحجز المسبق PreAuth (لسه ما اتبنى)', def: false, soon: true },
+      preauth:       { label: '🅿️ الحجز المسبق (/preauth)', def: true },
       installments:  { label: '📅 الأقساط والالتزامات الشهرية (لسه ما اتبنى)', def: false, soon: true },
       credit_card:   { label: '💳 الكريديت والكاش باك (لسه ما اتبنى)', def: false, soon: true }
     }

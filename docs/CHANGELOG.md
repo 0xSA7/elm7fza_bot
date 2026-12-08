@@ -13,6 +13,67 @@ The same announcements users receive on Telegram live in `src/Changelog.js`
 
 ---
 
+## v63 · الحجز المسبق PreAuth — 2026-12-09
+
+The owner's next request on the switchboard, plus a funding-badge fix found on
+the way. +14 tests (378 total), menu 45.
+
+### 🅿️ The pre-authorization family (flag: `preauth`)
+
+A merchant's hold on your money — the card deposit at a hotel, the gas-station
+pre-charge, the online order waiting to ship. The cash-honest philosophy says
+the available cash drops the moment the hold lands, but nothing is *spent*
+until settlement. Two new kinds: `preauth` (the hold) and `preauth_out` (the
+release), both cash-neutral rows that move the runway's `reserved` line like
+holds and earmarks do.
+
+- `/preauth فندق 5000` — the hold: `reserved` grows by 5,000, the remainder
+  and the daily allowance drop today. The reply carries the capture/release
+  hint so the follow-up command is one tap away.
+- `/preauth` — the board: every open hold with its age (`محجوز من …`) and the
+  total held on the counter.
+- `/capture فندق 4320` — the real bill: the hold is released **in full**
+  (`preauth_out` of the whole balance) and a real expense of 4,320 lands in
+  its category (the purpose → category dictionary: فندق → Home) with
+  `source=preauth:فندق`. The difference returns to the available cash by
+  itself (hold 5,000, bill 4,320 → +680 back). No amount = the whole hold
+  becomes the bill. A bill above the hold warns that the extra went on the
+  counter directly.
+- `/release فندق` — the hold is cancelled: everything returns, nothing was
+  spent. `/release فندق 1000` releases part of it (1,000 back, 4,000 held).
+- The zakat base puts an open hold back inside the cash (the merchant owes
+  you the service or the money back — like earmarks, it is still yours).
+- `/undo`, «امسح» and the reply-edit engine work on hold groups like any
+  other group; a reply with `/preauth` onto an old hold replaces it, and the
+  whole family refuses politely when the flag is off (the edit path included).
+
+### 🛡️ The loan-badge fix
+
+`linkEarmarks` was silently rewriting `source='loan'` to `''` on the normal
+save path (it treated any non-earmark source as a purpose name to look up).
+A loan-funded expense therefore entered `spentSince` and the salary counter —
+the exact opposite of the v49 design. Foreign sources (`loan`, `preauth:*`)
+are now left untouched, and the regression test locks it.
+
+### 🧩 Also
+
+- `I18n.t` now replaces **every** occurrence of a placeholder, not just the
+  first (strings that mention the same purpose twice, like the preauth hint).
+- The purpose dictionary (QUICK_MAP) learned فندق/اوتيل/شقه → Home, so a
+  captured hotel hold files itself under Home.
+- The doctor gained a preauth wiring check (kinds, book, commands, edit list).
+
+### Files
+
+`Config.js` (VERSION, kinds, PREAUTH_KINDS, flag on, menu +3, dictionary),
+`FinanceService.js` (preauthNet in runwayStatus, preauthBook, preauthReport,
+the linkEarmarks guard, zakatPosition), `Commands.js` (preauthCommand,
+captureCommand, releaseCommand, parsePreauthEntry, the edit-path gate),
+`Models.js` (the preauth badge), `Router.js` (TX_EDIT_CMDS), `Strings.js`,
+`Changelog.js`, `App.js` (doctor), `tests/test-preauth.js`, docs.
+
+---
+
 ## v62 · المحاكاة وحاسبة الزكاة — 2026-12-09
 
 The roadmap's second stage (simulation + zakat), plus the owner's 9/12 request

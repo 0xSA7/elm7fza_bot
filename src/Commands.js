@@ -90,6 +90,9 @@ function registerCommands(registry) {
     .register('close',  (d, m, a) => closeCommand(d, m, a))   // 🕯️ v61 (flag: monthly_close)
     .register('whatif', (d, m, a) => whatifCommand(d, m, a))  // 🧪 v62 (flag: whatif)
     .register('zakat',  (d, m, a) => zakatCommand(d, m, a))   // 🕌 v62 (flag: zakat)
+    .register('preauth',  (d, m, a) => preauthCommand(d, m, a))   // 🅿️ v63 (flag: preauth)
+    .register('capture',  (d, m, a) => captureCommand(d, m, a))   // 💳 v63 (flag: preauth)
+    .register('release',  (d, m, a) => releaseCommand(d, m, a))   // ↩️ v63 (flag: preauth)
     .register('features', (d, m, a) => featuresCommand(d, m, a))   // 🎛️ v54
     .register('category', (d, m, a) => {
       const cat = (a || '').trim();
@@ -165,8 +168,9 @@ function registerCommands(registry) {
     .register('envelopes',   (d, m) => send(d, m, d.finance.envelopesReport(), HTML))
     .register('spend',       (d, m, a) => spendCommand(d, m, a))
     .register('plan',        (d, m, a) => planCommand(d, m, a))
+    .register('hints',       (d, m, a) => hintsCommand(d, m, a))
     // 🧠 v51: the personal dictionary learned from your corrections · inspectable and clearable
-    .register('hints',       (d, m, a) => hintsCommand(d, m, a));
+    ;
 }
 
 function statusReport(d) {
@@ -215,7 +219,8 @@ function debugReport(d) {
 const DEBT_CMDS = {
   loan_out: 'lent', loan_in: 'borrowed', repay_out: 'repaid', repay_in: 'collected',
   loan_out_off: 'lentold', loan_in_off: 'borrowedold',
-  hold_in: 'hold', hold_out: 'unhold', earmark: 'aside', earmark_out: 'unaside'
+  hold_in: 'hold', hold_out: 'unhold', earmark: 'aside', earmark_out: 'unaside',
+  preauth: 'preauth'   // 🅿️ v63: the hold itself · capture/release are settlement commands, not group recorders
 };
 
 // 🔄 v49.1: command ↔ kind · the unified builder follows each command's exact logic
@@ -256,9 +261,15 @@ function buildTxCommand(d, m, args, cmd) {
   // 💳 debt, hold and earmark commands
   const kind = KIND_OF_CMD[cmd];
   if (!kind) return null;
+  // 🅿️ v63: the preauth family is flag-gated everywhere, the edit-reply path included
+  //    (a turned-off feature must not record through a side door)
+  if (kind === 'preauth' && !FeatureFlags.isEnabled('preauth'))
+    return { error: I18n.t('featureOff', lang) };
   const entry = parseDebtEntry(args);
   if (!entry) {
-    const usageKey = (kind === 'earmark' || kind === 'earmark_out') ? 'asideCmdUsage' : 'debtCmdUsage';
+    // 🅿️ v63: the preauth family has its own usage text (capture/release live there too)
+    const usageKey = (kind === 'preauth') ? 'preauthUsage'
+      : (kind === 'earmark' || kind === 'earmark_out') ? 'asideCmdUsage' : 'debtCmdUsage';
     return { usage: I18n.t(usageKey, lang, { cmd: '/' + cmd }) };
   }
   return { transactions: [new Transaction({
@@ -307,6 +318,151 @@ function spendCommand(d, m, args) {
   d.backup.markDirty();
   d.log.info('SPEND_CMD', tx.note + '=' + tx.amount + ' | ' + tx.date,
              { updateId: m.message_id, lang: d.lang.get() });
+}
+
+// ═══ 🅿️ v63: the pre-authorization family (flag: preauth) ═══
+// A merchant's hold on your money (a card deposit, a hotel, a gas station): the available cash
+// drops the moment the hold lands, the real spending is recorded only at settlement.
+//   /preauth hotel 5000      the hold · available drops by 5,000 today
+//   /preauth                  the board: every open hold, its age and the reserved total
+//   /capture hotel 4320      settlement: the hold is released in full and a real expense of
+//                            4,320 lands in its category (source=preauth:hotel) · the
+//                            difference returns to the available cash on its own
+//   /capture hotel            no amount = the whole hold becomes the expense
+//   /release hotel            the hold is cancelled: everything returns, nothing was spent
+//   /release hotel 1000       a partial release: 1,000 back, 4,000 still held
+function preauthCommand(d, m, args) {
+  const lang = d.lang.get();
+  if (!FeatureFlags.isEnabled('preauth'))
+    return d.telegram.send(m.chat.id, I18n.t('featureOff', lang), { parse_mode: 'HTML' });
+
+  // the board: /preauth with no args
+  if (!String(args || '').trim())
+    return d.telegram.send(m.chat.id, d.finance.preauthReport(), { parse_mode: 'HTML' });
+
+  const built = buildTxCommand(d, m, args, 'preauth');
+  if (built.usage) return d.telegram.send(m.chat.id, built.usage, { parse_mode: 'HTML' });
+  if (built.error) return d.telegram.send(m.chat.id, built.error, { parse_mode: 'HTML' });
+
+  // 🔒 the same hold command never records twice (a queue retry for example)
+  if (d.txRepo.existsByMessageId(m.message_id)) {
+    d.log.info('TX_DUP_SKIP', 'preauth cmd message ' + m.message_id + ' متسجلة قبل كده', { updateId: m.message_id });
+    return;
+  }
+
+  const tx = built.transactions[0];
+  d.telegram.send(m.chat.id, d.finance.save([tx]) + '\n' +
+    I18n.t('preauthSetNote', lang, { purpose: TextUtils.esc(tx.category) }), { parse_mode: 'HTML' });
+  d.backup.markDirty();
+  d.log.info('PREAUTH_CMD', 'hold ' + tx.category + '=' + tx.amount + ' | ' + tx.date,
+             { updateId: m.message_id, lang: lang });
+}
+
+// name [amount] → the purpose is every word except a trailing number (the amount is optional here,
+// unlike parseDebtEntry) · returns { name, amount|null, date }
+function parsePreauthEntry(args) {
+  const latin = String(args || '').replace(/[٠-٩]/g, function (c) {
+    return String('٠١٢٣٤٥٦٧٨٩'.indexOf(c));
+  });
+  const tokens = latin.trim().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return null;
+  let amount = null;
+  if (tokens.length > 1 && /^\d+([.,]\d+)?$/.test(tokens[tokens.length - 1]))
+    amount = Number(tokens.pop().replace(',', '.'));
+  const name = tokens.join(' ').trim();
+  if (!name) return null;
+  return { name: name, amount: amount, date: DateUtils.today() };
+}
+
+// the open-hold lookup + the polite refusal when there is nothing to settle
+function preauthHoldOrRefuse(d, m, name, lang) {
+  const book = d.finance.preauthBook();
+  const marks = {};
+  Object.keys(book).forEach(function (p) { marks[p] = book[p].bal; });
+  const purpose = d.finance.findEnvelope(marks, name);
+  if (!purpose) {
+    const list = Object.keys(marks)
+      .filter(function (p) { return Object.keys(marks[p]).some(function (c) { return marks[p][c] >= 0.5; }); })
+      .map(function (p) { return '• ' + p + ': ' + d.finance.curLine(marks[p]); }).join('\n');
+    return { refuse: I18n.t('preauthNoHold', lang,
+      { purpose: TextUtils.esc(String(name || '').trim()), list: list || '• (مفيش حجوزات مفتوحة)' }) };
+  }
+  const bal = (marks[purpose][CONFIG.BASE_CURRENCY || 'EGP'] || 0);
+  return { purpose: purpose, bal: bal };
+}
+
+// 💳 v63: capture · the settlement: the hold is released in full (preauth_out) and the real
+//    expense lands in its category (source=preauth:<purpose>) · the difference between the
+//    held and the captured amounts returns to the available cash by itself
+function captureCommand(d, m, args) {
+  const lang = d.lang.get();
+  if (!FeatureFlags.isEnabled('preauth'))
+    return d.telegram.send(m.chat.id, I18n.t('featureOff', lang), { parse_mode: 'HTML' });
+
+  const entry = parsePreauthEntry(args);
+  if (!entry || !String(args || '').trim())
+    return d.telegram.send(m.chat.id, I18n.t('preauthUsage', lang), { parse_mode: 'HTML' });
+  const hit = preauthHoldOrRefuse(d, m, entry.name, lang);
+  if (hit.refuse) return d.telegram.send(m.chat.id, hit.refuse, { parse_mode: 'HTML' });
+
+  // 🔒 the same capture command never records twice (a queue retry for example)
+  if (d.txRepo.existsByMessageId(m.message_id)) {
+    d.log.info('TX_DUP_SKIP', 'capture cmd message ' + m.message_id + ' متسجلة قبل كده', { updateId: m.message_id });
+    return;
+  }
+
+  const amount = entry.amount !== null ? entry.amount : hit.bal;   // no amount = the whole hold
+  const release = new Transaction({
+    date: entry.date, amount: hit.bal, kind: 'preauth_out',
+    category: hit.purpose, rawText: m.text, messageId: m.message_id
+  });
+  const expense = new Transaction({
+    date: entry.date, amount: amount, kind: 'expense',
+    category: purposeCategory(hit.purpose), note: hit.purpose,
+    source: 'preauth:' + hit.purpose, rawText: m.text, messageId: m.message_id
+  });
+  let text = d.finance.save([expense, release]);
+  if (amount > hit.bal + 0.5)
+    text += '\n' + I18n.t('preauthOver', lang, { bal: TextUtils.fmt(hit.bal), diff: TextUtils.fmt(amount - hit.bal) });
+  d.telegram.send(m.chat.id, text, { parse_mode: 'HTML' });
+  d.backup.markDirty();
+  d.log.info('PREAUTH_CAPTURE', hit.purpose + ' held=' + hit.bal + ' captured=' + amount,
+             { updateId: m.message_id, lang: lang });
+}
+
+// ↩️ v63: release · the hold is cancelled (expired, refused, mistaken): the held money
+//    returns to the available cash and nothing was spent · an amount releases part of it
+function releaseCommand(d, m, args) {
+  const lang = d.lang.get();
+  if (!FeatureFlags.isEnabled('preauth'))
+    return d.telegram.send(m.chat.id, I18n.t('featureOff', lang), { parse_mode: 'HTML' });
+
+  const entry = parsePreauthEntry(args);
+  if (!entry || !String(args || '').trim())
+    return d.telegram.send(m.chat.id, I18n.t('preauthUsage', lang), { parse_mode: 'HTML' });
+  const hit = preauthHoldOrRefuse(d, m, entry.name, lang);
+  if (hit.refuse) return d.telegram.send(m.chat.id, hit.refuse, { parse_mode: 'HTML' });
+
+  // 🔒 the same release command never records twice (a queue retry for example)
+  if (d.txRepo.existsByMessageId(m.message_id)) {
+    d.log.info('TX_DUP_SKIP', 'release cmd message ' + m.message_id + ' متسجلة قبل كده', { updateId: m.message_id });
+    return;
+  }
+
+  const rel = Math.min(entry.amount !== null ? entry.amount : hit.bal, hit.bal);   // never above the hold
+  const tx = new Transaction({
+    date: entry.date, amount: rel, kind: 'preauth_out',
+    category: hit.purpose, rawText: m.text, messageId: m.message_id
+  });
+  d.telegram.send(m.chat.id, d.finance.save([tx]) + '\n' +
+    (rel >= hit.bal - 0.5
+      ? I18n.t('preauthReleased', lang, { purpose: TextUtils.esc(hit.purpose), v: TextUtils.fmt(rel) })
+      : I18n.t('preauthReleasedPart', lang,
+          { purpose: TextUtils.esc(hit.purpose), v: TextUtils.fmt(rel), rest: TextUtils.fmt(hit.bal - rel) })),
+    { parse_mode: 'HTML' });
+  d.backup.markDirty();
+  d.log.info('PREAUTH_RELEASE', hit.purpose + ' released=' + rel + ' of ' + hit.bal,
+             { updateId: m.message_id, lang: lang });
 }
 
 // 🗂️ earmark purpose → expense category: your personal dictionary first (v51), then the

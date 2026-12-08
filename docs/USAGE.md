@@ -518,10 +518,10 @@ still search notes, categories and original messages.
 **Feature flags (`/features`)** — the owner's remote control. The list shows every
 optional feature with its state; `/features anomaly_alert off` toggles. Core features
 (parsing, saving, dedup, edit/cancel, undo, polling, backups, doctor, selftest) are
-welded on and cannot be turned off. Upcoming features (investments, preauth,
-installments, credit card) sit on the switchboard marked «لسه ما اتبنى» and
-refuse toggling until they exist. `/whatif` (v62) and `/zakat` (v62) are on
-the switchboard and on by default.
+welded on and cannot be turned off. Upcoming features (investments, installments,
+credit card) sit on the switchboard marked «لسه ما اتبنى» and refuse toggling until
+they exist. `/whatif` (v62), `/zakat` (v62) and `/preauth` (v63) are on the
+switchboard and on by default.
 The nightly digest carries an anomaly line (today's spending at 3× or more of your
 two-week average) when `anomaly_alert` is on.
 
@@ -609,6 +609,30 @@ with the current reality line (remainder, allowance, burn, days left).
   hawl condition.
 - `/zakat reset` clears the inputs. Everything sits behind the `zakat` flag.
 
+## The pre-authorization family (v63)
+
+**`/preauth فندق 5000`** — a merchant's hold on your card (the hotel
+deposit, the gas-station pre-charge, the online order waiting to ship).
+The hold reserves your money: the available cash and the daily allowance
+drop the moment you record it, but nothing is *spent* yet — the cash-honest
+philosophy extended to holds. `/preauth` alone is the board: every open hold,
+its age (`محجوز من …`) and the total held on the counter.
+
+- `/capture فندق 4320` — the real bill arrived: the hold is released in full
+  and a real expense of 4,320 is recorded in its category (فندق → سكن/Home,
+  from the purpose dictionary) with the «من حجز مسبق» badge. The difference
+  returns to your available cash by itself — hold 5,000, bill 4,320, and
+  680 comes back. No amount (`/capture فندق`) = the whole hold is the bill.
+  A bill above the hold warns you the extra went on the counter directly.
+- `/release فندق` — the hold is cancelled (expired, refused, mistaken):
+  everything returns, nothing was spent. `/release فندق 1000` releases part
+  of it: 1,000 back, 4,000 still held.
+
+The zakat calculator counts an open hold back inside your cash (the merchant
+owes you the service or the money — like earmarks, it is still yours).
+`/undo`, «امسح» and the reply-edit engine work on hold groups like any other
+group, and everything sits behind the `preauth` flag on `/features`.
+
 ## Commands reference
 
 **Money views**
@@ -628,6 +652,9 @@ with the current reality line (remainder, allowance, burn, days left).
 | `/close` | 🕯️ seal the month's official numbers into Snapshots; re-close diffs old → new, never blocks (v61) |
 | `/whatif +2000\|salary 30000\|day 300` | 🧪 the simulation: a cash shock, a hypothetical salary, or a chosen daily allowance (v62) |
 | `/zakat سعر 4200` | 🕌 the zakat calculator: cash + gold + assets + receivables − payables, nisab 85 g, 2.5% (v62) |
+| `/preauth فندق 5000` | 🅿️ a merchant's hold: the amount leaves the available cash now, spent only at capture; `/preauth` alone = the board (v63) |
+| `/capture فندق 4320` | 💳 settle the real bill: the hold is released, the expense is recorded, the difference returns (v63) |
+| `/release فندق` | ↩️ cancel the hold: everything returns, nothing was spent; with an amount = a partial release (v63) |
 | `/category مواصلات` | all transactions of one category |
 | `/dashboard` | rebuilds and links the charts sheet |
 | `/export` | CSV of every live movement (cancelled ones stay in the sheet and the Drive backup) |

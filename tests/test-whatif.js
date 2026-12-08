@@ -46,15 +46,18 @@ test('v62: التوصيل · /whatif و/zakat في الريجستري والمن
   expect(FeatureFlags.isEnabled('zakat')).toBe(true);
   expect(CONFIG.FEATURES.OPTIONAL.whatif.soon === undefined).toBe(true);
   expect(CONFIG.FEATURES.OPTIONAL.zakat.soon === undefined).toBe(true);
-  // الجاي على اللوحة قبل ما يتبنى (طلب المالك 9/12)
-  expect(FeatureFlags.set('preauth', true)).toBe('soon');
+  // 🅿️ v63: الحجز المسبق اتبنى وبقى فيتشر حقيقي
+  expect(FeatureFlags.isEnabled('preauth')).toBe(true);
+  expect(CONFIG.FEATURES.OPTIONAL.preauth.soon === undefined).toBe(true);
+  // والجاي على اللوحة قبل ما يتبنى (طلب المالك 9/12)
   expect(FeatureFlags.set('installments', true)).toBe('soon');
   expect(FeatureFlags.set('credit_card', true)).toBe('soon');
   const menu = CONFIG.COMMAND_MENU.map(function (c) { return c.command; });
   expect(menu.indexOf('whatif')).not.toBe(-1);
   expect(menu.indexOf('zakat')).not.toBe(-1);
-  expect(CONFIG.VERSION).toBe(62);
+  expect(CONFIG.VERSION).toBe(63);
   expect(typeof CHANGELOG[62]).toBe('string');
+  expect(typeof CHANGELOG[63]).toBe('string');
 });
 
 test('v62: صدمة الفلوس · /whatif -2000 على مثال صاحب الشيت (باقي 9,760)', function () {

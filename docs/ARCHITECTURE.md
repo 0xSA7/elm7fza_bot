@@ -53,12 +53,12 @@ declaring its layer and its one responsibility:
 | Migrations.js | Entry · one-time | old-data migrations, run manually from the editor |
 | AppContext.js | Composition | composition root: lazy singletons, `secrets()` |
 | Router.js | Routing | message gateway + reply-to-edit engine + cancellation (void) replies |
-| Commands.js | Routing | the 44 commands + status/debug + manual debt entry + /hints + the /import and /history parsers + `looksLikeHistoryPaste` |
+| Commands.js | Routing | the 53 registered handlers (45 on the menu) + status/debug + manual debt entry + /hints + the /import and /history parsers + `looksLikeHistoryPaste` + the v63 preauth/capture/release family |
 | IntentRouter.js | Intelligence | the local brain: quick parse, zero AI calls |
 | IntelligenceService.js | Intelligence | extraction prompt + CORRECTION MODE for reply edits |
 | GeminiClient.js | Client | Gemini API wrapper: fallback models + the truncation guard (`salvageTruncatedJson`) |
 | TelegramClient.js | Client | Bot API wrapper |
-| FinanceService.js | Domain | reports, runway math, debt book, budget warnings, the v61 month figures (the /close seal numbers), the v62 simulations and zakat position |
+| FinanceService.js | Domain | reports, runway math, debt book, budget warnings, the v61 month figures (the /close seal numbers), the v62 simulations and zakat position, the v63 preauth book and report |
 | PlanService.js | Domain | v50 adaptive plan engine: cycle history, 8-step algorithm, health metrics |
 | BudgetService.js | Domain | v60 hybrid budget engine: the owner's ratio table (BUDGET_RATIOS property), the cycle/month window, zero-based allocation, per-envelope actuals (categories / repay_out / net earmarks), the debt avalanche (DEBT_RATES property) and the digest line |
 | Models.js | Domain | Transaction, ExtractionResult; AI category gate (closed list) |

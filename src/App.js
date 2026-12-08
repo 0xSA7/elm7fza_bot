@@ -279,6 +279,20 @@ function doctor() {
     if (AppContext.ai().buildPrompt('test').indexOf('closedlist') === -1)
       throw new Error('قاعدة القايمة المقفولة مش في البرومبت، شغّل migrateToV51');
   });
+  check('الحجز المسبق: KINDS + العداد + أوامر v63', function () {
+    // 🅿️ v63: a merchant's hold reserves my money now, capture/release settles it later
+    if (!CONFIG.KINDS.preauth || !CONFIG.KINDS.preauth_out || !CONFIG.PREAUTH_KINDS)
+      throw new Error('أنواع الحجز المسبق ناقصة، شغّل آخر نسخة من الكود');
+    const map = AppContext.commands().map;
+    if (typeof map.preauth !== 'function' || typeof map.capture !== 'function' ||
+        typeof map.release !== 'function' || typeof preauthCommand !== 'function')
+      throw new Error('أوامر الحجز المسبق ناقصة، شغّل آخر نسخة من الكود');
+    const f = AppContext.finance();
+    if (typeof f.preauthBook !== 'function' || typeof f.preauthReport !== 'function')
+      throw new Error('محرك الحجز المسبق ناقص، شغّل آخر نسخة من الكود');
+    if (TX_EDIT_CMDS.indexOf('preauth') === -1)
+      throw new Error('تعديل الحجز بالريبلاي ناقص');
+  });
   check('الهستوري والباكاب الأسبوعي: أوامر v52', function () {
     // 📜🗓️ v52: design plan §8 (reports) + §6 (historical logging)
     if (typeof resolveHistoryDates !== 'function' ||

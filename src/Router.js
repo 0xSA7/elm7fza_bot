@@ -467,8 +467,10 @@ const DELETE_WORDS = ['امسح', 'امسحي', 'امسحها', 'احذف', 'ا�
 
 // ♻️ v49.1: recording commands · a reply with one onto an old group = replace it, not add.
 //    any other command (reports, reads, /import and /salary) works normally even as a reply
+//    🅿️ v63: /preauth joined · editing an old hold by reply replaces it (capture/release stay
+//    settlement commands and always work normally)
 const TX_EDIT_CMDS = ['spend', 'aside', 'unaside', 'hold', 'unhold',
-  'lent', 'borrowed', 'repaid', 'collected', 'lentold', 'borrowedold'];
+  'lent', 'borrowed', 'repaid', 'collected', 'lentold', 'borrowedold', 'preauth'];
 
 function isDeleteIntent(text) {
   const t = String(text || '')

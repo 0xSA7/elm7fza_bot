@@ -5,7 +5,7 @@
 > chat, thinks with Gemini, keeps its books in Google Sheets, and runs for $0/month
 > on Google Apps Script.
 
-**Bot:** @elm7fza_bot · **Stack:** Google Apps Script + Google Sheets + Gemini + Telegram Bot API + GitHub Actions · **Tests:** 364, all green · **Released versions:** 62 · **License:** MIT
+**Bot:** @elm7fza_bot · **Stack:** Google Apps Script + Google Sheets + Gemini + Telegram Bot API + GitHub Actions · **Tests:** 378, all green · **Released versions:** 63 · **License:** MIT
 
 **بالمصري، لو مش حابب تقرا الإنجليزي:** ده بوت محاسبة شخصية بتكلمه بالعامية
 المصرية زي ما بتتكلم مع صاحبك: «صرفت ٣٥ مواصلات»، «استلفت ٥٠٠ من أمي»،
@@ -51,6 +51,7 @@ piece works, and how to build your own from zero.
 | Monthly close | `/close` (v61): seals the month's official numbers (income, spending, debt cash, net, saving rate) into the Snapshots tab; re-closing is never blocked — a new seal is appended and the reply diffs every changed figure old → new; `/close list` shows every sealed month. The audit trail is append-only, like the void ledger |
 | Simulation | `/whatif` (v62): hypothetical numbers, nothing written — `+2000`/`-500` (a cash shock: new remainder, allowance, days to zero, projected cycle end), `salary 30000` (the adaptive plan + the six envelopes at a hypothetical salary), `day 300` (how long the money lasts at a chosen daily rate) |
 | Zakat | `/zakat` (v62): zakat al-mal on the sheet's numbers — cash (the cash-honest counter with earmarks back in) + gold (grams × your gram price) + other assets + what people owe you − what you owe; nisab = 85 g × price, due = 2.5% above it; inputs live in Script Properties, `/zakat reset` clears them |
+| PreAuth | `/preauth فندق 5000` (v63): a merchant's hold on your card — the available cash drops the moment the hold lands, nothing is spent yet; `/capture فندق 4320` settles the real bill (the hold is released in full, the expense lands in its category, the difference returns by itself), `/release فندق` cancels the hold entirely (or partially with an amount); `/preauth` alone is the board of open holds with their ages and the reserved total; the zakat base puts an open hold back inside your cash |
 | Reliability | Global poll lock, ack-before-process, write-ahead retry queue (12h), dedup by update id |
 | Backups | Every change syncs a compressed JSONL to Drive; a full copy of the whole spreadsheet (all tabs) lands daily (last 30 kept) **and weekly** (last 12 weeks kept, `weeklyBackup` trigger); `/export` gives you CSV anytime |
 | Ops | `/doctor` self-heals triggers and menus, runs a security audit (secrets, logs, Drive sharing, web app) and the regression samples, and prints the measured sheet-read time; `/selftest` runs the 19 samples on its own (dry-run, zero tokens); `/features` toggles optional features on and off (core features are welded on; upcoming ones sit on the switchboard until they exist); `/status`, `/debug` |
@@ -65,7 +66,7 @@ piece works, and how to build your own from zero.
 | [docs/USAGE.md](docs/USAGE.md) | The full user manual with Egyptian Arabic examples for every command, including the WhatsApp-history import |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Every file, the message lifecycle, idempotency design, data model, runway math, the history date resolver |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | deploy.sh gates, the GitHub Actions pipeline, secrets, rollback, the backup-and-restore runbook (two scenarios, the drill) |
-| [docs/TESTING.md](docs/TESTING.md) | The vm-based test harness, the 364 tests, how to add your own, how to add a /selftest sample |
+| [docs/TESTING.md](docs/TESTING.md) | The vm-based test harness, the 378 tests, how to add your own, how to add a /selftest sample |
 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | The full engineering record, version by version |
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model, what is secret and where it lives, going-public checklist |
 
@@ -160,6 +161,7 @@ single responsibility.
 | v60 | The hybrid budget: `/budget` back on the menu with Zero-Based + Pay Yourself First + six envelopes (owner's 5/12 table: 35/5/20/20/10/10) + Debt Avalanche (`/budget rate`), the nightly digest budget line, flag-gated (`hybrid_budget`) |
 | v61 | The monthly close: `/close` seals the official numbers into an append-only Snapshots tab; re-close warns with an old→new diff but never blocks; `/close list`; flag-gated (`monthly_close`) |
 | v62 | The simulation and the zakat calculator: `/whatif` (±N cash shock, `salary N` plan+envelopes, `day N` allowance) and `/zakat` (cash + gold + assets + receivables − payables, nisab 85 g, 2.5%); both flag-gated; the upcoming PreAuth/installments/credit-card switches appear on `/features` |
+| v63 | The pre-authorization family: `/preauth فندق 5000` (a merchant hold reserves the money, available drops now), `/capture فندق 4320` (the real bill is recorded, the difference returns), `/release فندق` (cancelled holds return everything); zakat counts an open hold as yours; the loan funding badge is no longer stripped on the normal save path |
 
 ## Quick start
 
