@@ -1,7 +1,7 @@
 // ═══════════════ Configuration ═══════════════
 // Layer: Config · runtime constants: tabs, categories, the local brain, transaction kinds, polling and retries
 const CONFIG = {
-  VERSION: 61,
+  VERSION: 62,
   BASE_CURRENCY: 'EGP',   // 💱 the base currency of the runway, the plan and the reports · the rest are separate ledgers
   MODEL: 'gemini-3.8-flash',
   SHEETS: {
@@ -171,6 +171,10 @@ const CONFIG = {
     NO_HIST_OUTINGS_PCT: 8   // outings and personal 8%
   },
 
+  // 🕌 v62: zakat al-mal · the nisab is 85 grams of gold, the due is a quarter of a
+  //    tenth (2.5%) of the zakatable base once it reaches the nisab (hawl noted in the reply)
+  ZAKAT: { NISAB_GRAMS: 85, RATE_PCT: 2.5 },
+
   // ⏱ v52.1: output budget raised from 1500. Flash models spend part of maxOutputTokens on
   //    hidden thinking, so a long JSON reply was cut mid-object, parsed as {} and the user
   //    got «مش متأكد قصدك» for a valid message (the 12/4 incident: a hold message was lost).
@@ -204,6 +208,8 @@ const CONFIG = {
     { command: 'doctor',       description: '🩺 فحص شامل، بيتصلح لوحده' },
     { command: 'cycle',        description: '🔁 تقرير دورة المرتب الحالية' },
     { command: 'budget',       description: '🧮 الميزانية الهجينة: كل جنيه له وظيفة' },
+    { command: 'whatif',       description: '🧪 محاكاة: /whatif +2000 أو salary 30000' },
+    { command: 'zakat',        description: '🕌 حاسبة الزكاة: /zakat سعر 4200' },
     { command: 'runway',       description: '✈️ العداد: /runway 2026-10-28 2026-11-30' },
     { command: 'salary',       description: '💼 سجّل المرتب وافتح الدورة: /salary 8400' },
     { command: 'last',         description: 'آخر ٥ حركات' },
@@ -249,9 +255,12 @@ const CONFIG = {
       monthly_close: { label: '🕯️ قفل الشهر (/close)', def: true },
       search_modes:  { label: '🔢 البحث بالمبلغ والتاريخ', def: true },
       anomaly_alert: { label: '🚨 تنبيه الشذوذ في الملخص الليلي', def: true },
+      whatif:        { label: '🧪 المحاكاة (/whatif)', def: true },
+      zakat:         { label: '🕌 حاسبة الزكاة (/zakat)', def: true },
       investments:   { label: '💰 الاستثمار (لسه ما اتبنى)', def: false, soon: true },
-      zakat:         { label: '🕌 حاسبة الزكاة (لسه ما اتبنت)', def: false, soon: true },
-      whatif:        { label: '🧮 المحاكاة /whatif (لسه ما اتبنت)', def: false, soon: true }
+      preauth:       { label: '🅿️ الحجز المسبق PreAuth (لسه ما اتبنى)', def: false, soon: true },
+      installments:  { label: '📅 الأقساط والالتزامات الشهرية (لسه ما اتبنى)', def: false, soon: true },
+      credit_card:   { label: '💳 الكريديت والكاش باك (لسه ما اتبنى)', def: false, soon: true }
     }
   },
 

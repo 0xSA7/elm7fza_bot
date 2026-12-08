@@ -88,6 +88,8 @@ function registerCommands(registry) {
       FeatureFlags.isEnabled('month_report')
         ? d.finance.monthlyReport() : I18n.t('featureOff', d.lang.get()), HTML))
     .register('close',  (d, m, a) => closeCommand(d, m, a))   // 🕯️ v61 (flag: monthly_close)
+    .register('whatif', (d, m, a) => whatifCommand(d, m, a))  // 🧪 v62 (flag: whatif)
+    .register('zakat',  (d, m, a) => zakatCommand(d, m, a))   // 🕌 v62 (flag: zakat)
     .register('features', (d, m, a) => featuresCommand(d, m, a))   // 🎛️ v54
     .register('category', (d, m, a) => {
       const cat = (a || '').trim();
@@ -639,6 +641,134 @@ function parseImportLine(line, brain) {
   tx.date = date;
   if (!tx.rawText) tx.rawText = String(line).slice(0, 200);
   return tx;
+}
+
+// 🧪 v62: /whatif · the simulation (flag: whatif) · pure numbers, nothing is written.
+// Three modes: ±N (a cash shock on the counter), salary N (next cycle's plan + envelopes
+// from PlanService and BudgetService at a hypothetical salary) and day N (a chosen daily
+// allowance: how long the money lasts). Every reply opens with the current reality line.
+function whatifCommand(d, m, args) {
+  const lang = d.lang.get();
+  const fmt = function (v) { return TextUtils.fmt(Math.round(v)); };
+  const a = String(args || '').trim();
+  if (!FeatureFlags.isEnabled('whatif'))
+    return d.telegram.send(m.chat.id, I18n.t('featureOff', lang), { parse_mode: 'HTML' });
+
+  const reality = function (st) {
+    return I18n.t('whatifReality', lang, {
+      left: fmt(st.remaining), allow: fmt(st.allowed),
+      burn: fmt(st.burn), n: st.daysLeft });
+  };
+  const st = d.finance.runwayStatus();
+
+  // 1) ±N: a cash shock
+  const cash = a.match(/^([+-])\s*([\d,]+(?:\.\d+)?)$/);
+  if (cash) {
+    if (!st) return d.telegram.send(m.chat.id, I18n.t('whatifNoCycle', lang), { parse_mode: 'HTML' });
+    const sim = d.finance.simulateCash((cash[1] === '-' ? -1 : 1) * Number(cash[2].replace(/,/g, '')));
+    return d.telegram.send(m.chat.id, reality(st) + '\n\n' + I18n.t('whatifCash', lang, {
+      sign: cash[1], v: fmt(sim.delta), left: fmt(sim.remaining), old: fmt(st.remaining),
+      allow: fmt(sim.allowed), oldAllow: fmt(st.allowed),
+      zero: sim.daysToZero === null ? '' : I18n.t('whatifZero', lang, { d: sim.daysToZero }),
+      proj: fmt(sim.projEnd), icon: sim.projEnd >= 0 ? '🟢' : '🔴' }), { parse_mode: 'HTML' });
+  }
+
+  // 2) salary N: next cycle's plan + envelopes at a hypothetical salary
+  const sal = a.match(/^(?:salary|مرتب)\s+([\d,]+(?:\.\d+)?)$/i);
+  if (sal) {
+    const v = Number(sal[1].replace(/,/g, ''));
+    const plan = d.plan.buildAdaptivePlan(v);
+    if (!plan) return d.telegram.send(m.chat.id, I18n.t('whatifUsage', lang), { parse_mode: 'HTML' });
+    const planLines = plan.rows.filter(function (r) { return r.amount >= 0.5; })
+      .map(function (r) { return '• ' + r.ar + ': ' + fmt(r.amount) + ' ج'; }).join('\n');
+    const envLines = d.budget.buckets().map(function (b) {
+      return '• ' + b.label + ' (' + b.pct + '%): ' + fmt(v * b.pct / 100) + ' ج';
+    }).join('\n');
+    return d.telegram.send(m.chat.id, I18n.t('whatifSalary', lang, {
+      v: fmt(v), plan: planLines, env: envLines,
+      debt: plan.monthsToClear ? I18n.t('whatifDebtLine', lang, { m: plan.monthsToClear }) : '' }),
+      { parse_mode: 'HTML' });
+  }
+
+  // 3) day N: a chosen daily allowance
+  const day = a.match(/^(?:day|يوم)\s+([\d,]+(?:\.\d+)?)$/i);
+  if (day) {
+    if (!st) return d.telegram.send(m.chat.id, I18n.t('whatifNoCycle', lang), { parse_mode: 'HTML' });
+    const sim = d.finance.simulateDaily(Number(day[1].replace(/,/g, '')));
+    return d.telegram.send(m.chat.id, reality(st) + '\n\n' + I18n.t('whatifDay', lang, {
+      rate: fmt(sim.rate), d: sim.days, until: DateUtils.shortDate(sim.until),
+      n: st.daysLeft, icon: sim.days >= st.daysLeft ? '🟢' : '🔴' }), { parse_mode: 'HTML' });
+  }
+
+  // no args (or junk): usage + the reality line when a cycle is running
+  d.telegram.send(m.chat.id, I18n.t('whatifUsage', lang) +
+    (st ? '\n\n' + reality(st) : ''), { parse_mode: 'HTML' });
+}
+
+// 🕌 v62: /zakat · the calculator (flag: zakat) · the sheet's numbers plus the owner's
+// inputs (gold gram price, grams, other assets, optional cash override) stored in Script
+// Properties. Base = cash (the cash-honest counter with earmarks back in) + gold value +
+// assets + what people owe you - what you owe. Nisab = 85 g x price; the due is 2.5%.
+function zakatCommand(d, m, args) {
+  const lang = d.lang.get();
+  const fmt = function (v) { return TextUtils.fmt(Math.round(v)); };
+  const P = d.props;
+  if (!FeatureFlags.isEnabled('zakat'))
+    return d.telegram.send(m.chat.id, I18n.t('featureOff', lang), { parse_mode: 'HTML' });
+  const num = function (s) {
+    if (s === null || s === undefined || String(s).trim() === '') return null;   // empty ≠ 0
+    const v = Number(String(s).replace(/,/g, ''));
+    return (isFinite(v) && v >= 0) ? v : null;
+  };
+  const parts = a2parts(String(args || '').trim());
+  const KEYS = { 'price': 'ZAKAT_PRICE', 'سعر': 'ZAKAT_PRICE',
+                 'gold': 'ZAKAT_GOLD', 'دهب': 'ZAKAT_GOLD', 'ذهب': 'ZAKAT_GOLD',
+                 'assets': 'ZAKAT_ASSETS', 'أصول': 'ZAKAT_ASSETS',
+                 'cash': 'ZAKAT_CASH', 'كاش': 'ZAKAT_CASH', 'نقدية': 'ZAKAT_CASH' };
+
+  if (parts[0]) {
+    const key = parts[0].toLowerCase();
+    if (key === 'reset' || key === 'تصفير') {
+      ['ZAKAT_PRICE', 'ZAKAT_GOLD', 'ZAKAT_ASSETS', 'ZAKAT_CASH']
+        .forEach(function (k) { try { P.deleteProperty(k); } catch (e) {} });
+      return d.telegram.send(m.chat.id, I18n.t('zakatReset', lang), { parse_mode: 'HTML' });
+    }
+    const prop = KEYS[key];
+    const v = parts.length === 2 ? num(parts[1]) : null;
+    if (!prop || v === null)
+      return d.telegram.send(m.chat.id, I18n.t('zakatUsage', lang), { parse_mode: 'HTML' });
+    try { P.setProperty(prop, String(v)); } catch (e) {}
+    d.log.info('ZAKAT', prop + ' = ' + v, { updateId: m.message_id, lang: lang });
+    return d.telegram.send(m.chat.id, I18n.t('zakatSet', lang), { parse_mode: 'HTML' });
+  }
+
+  // the result · the gold price is the one input without a default
+  const price = num(P.getProperty('ZAKAT_PRICE') || '');
+  if (price === null)
+    return d.telegram.send(m.chat.id, I18n.t('zakatNeedPrice', lang), { parse_mode: 'HTML' });
+  const gold = num(P.getProperty('ZAKAT_GOLD') || '') || 0;
+  const assets = num(P.getProperty('ZAKAT_ASSETS') || '') || 0;
+  const cashOverride = P.getProperty('ZAKAT_CASH') ? num(P.getProperty('ZAKAT_CASH')) : null;
+  const pos = d.finance.zakatPosition();
+  const cash = (cashOverride !== null) ? cashOverride : pos.cash;
+  const goldVal = gold * price;
+  const base = cash + goldVal + assets + pos.dueEgp - pos.owedEgp;
+  const Z = CONFIG.ZAKAT;
+  const nisab = Z.NISAB_GRAMS * price;
+  const verdict = base >= nisab
+    ? I18n.t('zakatDue', lang, { v: fmt(base * Z.RATE_PCT / 100) })
+    : I18n.t('zakatUnder', lang, { v: fmt(nisab - base) });
+  d.telegram.send(m.chat.id, I18n.t('zakatReport', lang, {
+    cash: fmt(cash), cashSrc: (cashOverride !== null) ? ' (يدوي)' :
+      (pos.hasCycle ? ' (من الشيت)' : ' (مفيش دورة · سجّل المرتب)'),
+    gold: TextUtils.fmt(gold), price: fmt(price), goldVal: fmt(goldVal),
+    assets: fmt(assets), due: fmt(pos.dueEgp), owed: fmt(pos.owedEgp),
+    base: fmt(base), nisab: fmt(nisab), verdict: verdict }), { parse_mode: 'HTML' });
+}
+
+// 🕌 helper: split the args the same way the bot splits commands (spaces, Arabic-safe)
+function a2parts(s) {
+  return String(s).trim().split(/\s+/).filter(Boolean);
 }
 
 // 🕯️ v61: /close [YYYY-MM|list] · seal the month's official numbers (flag: monthly_close).

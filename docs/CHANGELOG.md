@@ -13,6 +13,48 @@ The same announcements users receive on Telegram live in `src/Changelog.js`
 
 ---
 
+## v62 · المحاكاة وحاسبة الزكاة — 2026-12-09
+
+The roadmap's second stage (simulation + zakat), plus the owner's 9/12 request
+on the switchboard. +14 tests (364 total), menu 42.
+
+### 🧪 `/whatif` (flag: `whatif`)
+
+Three modes, all pure math on top of `runwayStatus()` / `PlanService` /
+`BudgetService`, nothing written: `±N` (a cash shock: new remainder, new
+allowance, days-to-zero at the current burn, the projected cycle end),
+`salary N` (the adaptive plan and the six hybrid envelopes at a hypothetical
+salary, plus months-to-clear for the debts) and `day N` (how long the money
+lasts at a chosen daily allowance). Every reply opens with the current
+reality line.
+
+### 🕌 `/zakat` (flag: `zakat`)
+
+Zakat al-mal: the base is the sheet's cash (the cash-honest counter with
+earmarks back in — they are your money; holds never count) + gold value
+(grams × the owner's gram price) + other assets + what people owe you −
+what you owe. Nisab = 85 g × price; the due is 2.5% once the base reaches
+it. Inputs live in Script Properties (`ZAKAT_PRICE/GOLD/ASSETS/CASH`),
+`/zakat كاش N` overrides the sheet's cash estimate, `/zakat reset` clears
+everything. The reply marks itself an accounting estimate, not a fatwa, and
+notes the hawl condition. A `num()` fix landed here: an empty string is null,
+not 0 (the missing-price prompt could never fire otherwise).
+
+### 🎛️ The switchboard
+
+`whatif` and `zakat` moved from «soon» to on-by-default; the owner's next
+requests joined the board as soon-flags: `preauth`, `installments`,
+`credit_card`.
+
+### Files
+
+`Config.js` (VERSION, ZAKAT constants, flags, menu), `FinanceService.js`
+(holdNet/markNet in runwayStatus, simulateCash, simulateDaily, zakatPosition),
+`Commands.js` (whatifCommand, zakatCommand, the num() guard), `Strings.js`,
+`Changelog.js`, `tests/test-whatif.js`, `tests/test-zakat.js`, docs.
+
+---
+
 ## v61 · قفل الشهر — 2026-12-09
 
 The roadmap's "monthly snapshot" request: seal each month's official numbers

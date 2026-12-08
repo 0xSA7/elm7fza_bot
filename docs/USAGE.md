@@ -518,8 +518,10 @@ still search notes, categories and original messages.
 **Feature flags (`/features`)** — the owner's remote control. The list shows every
 optional feature with its state; `/features anomaly_alert off` toggles. Core features
 (parsing, saving, dedup, edit/cancel, undo, polling, backups, doctor, selftest) are
-welded on and cannot be turned off. Upcoming features (investments, zakat, whatif)
-sit on the switchboard marked «لسه ما اتبنى» and refuse toggling until they exist.
+welded on and cannot be turned off. Upcoming features (investments, preauth,
+installments, credit card) sit on the switchboard marked «لسه ما اتبنى» and
+refuse toggling until they exist. `/whatif` (v62) and `/zakat` (v62) are on
+the switchboard and on by default.
 The nightly digest carries an anomaly line (today's spending at 3× or more of your
 two-week average) when `anomaly_alert` is on.
 
@@ -581,6 +583,32 @@ as they were, like the void ledger. A month with no recorded movement refuses
 to close (there is nothing to seal), and the whole feature sits behind the
 `monthly_close` flag (`/features`).
 
+## The simulation and the zakat calculator (v62)
+
+**`/whatif`** — hypothetical numbers, nothing is written. Every reply opens
+with the current reality line (remainder, allowance, burn, days left).
+
+- `/whatif -2000` or `/whatif +5000` — a cash shock: the new remainder, the
+  new daily allowance, how many days the money lasts at the current burn, and
+  the projected end-of-cycle position.
+- `/whatif salary 30000` — next cycle at a different salary: the adaptive
+  plan (`/plan auto`'s engine) and the six hybrid envelopes at your ratios,
+  plus months-to-clear for the debts.
+- `/whatif day 300` — if the daily allowance became 300: how many days the
+  money actually lasts.
+
+**`/zakat`** — zakat al-mal on the sheet's own numbers plus your inputs:
+
+- `/zakat سعر 4200` sets the gold gram price (the one input without a
+  default), `/zakat دهب 50` the grams, `/zakat أصول 12000` other zakatable
+  assets, `/zakat كاش 8000` overrides the sheet's cash estimate.
+- The base: cash (the cash-honest counter with earmarks back in — they are
+  your money; holds never count) + gold value + other assets + what people
+  owe you − what you owe. Nisab = 85 g × price; the due is 2.5% once the base
+  reaches it. The reply is an accounting estimate, not a fatwa — it notes the
+  hawl condition.
+- `/zakat reset` clears the inputs. Everything sits behind the `zakat` flag.
+
 ## Commands reference
 
 **Money views**
@@ -598,6 +626,8 @@ to close (there is nothing to seal), and the whole feature sits behind the
 | `/statement اسم` | 📄 one person's full account with the oldest unreturned portion's age |
 | `/report` | 📊 this month vs last month, top 5 items, burn rate |
 | `/close` | 🕯️ seal the month's official numbers into Snapshots; re-close diffs old → new, never blocks (v61) |
+| `/whatif +2000\|salary 30000\|day 300` | 🧪 the simulation: a cash shock, a hypothetical salary, or a chosen daily allowance (v62) |
+| `/zakat سعر 4200` | 🕌 the zakat calculator: cash + gold + assets + receivables − payables, nisab 85 g, 2.5% (v62) |
 | `/category مواصلات` | all transactions of one category |
 | `/dashboard` | rebuilds and links the charts sheet |
 | `/export` | CSV of every live movement (cancelled ones stay in the sheet and the Drive backup) |

@@ -177,7 +177,8 @@ class FinanceService {
     return { remaining: remaining, daysLeft: daysLeft, allowed: allowed, burn: burn,
              icon: burn <= allowed ? '🟢' : '🔴', end: rw.end, start: rw.start,
              inSince: inSince, spentSince: spentSince, reserved: reserved,
-             debtNet: debtNet, loanFunded: loanFunded };   // every figure the report shows
+             debtNet: debtNet, loanFunded: loanFunded,
+             holdNet: holdNet, markNet: markNet };   // v62: the raw reservation parts (zakat cash math)
   }
 
   runwayLine() {
@@ -188,6 +189,50 @@ class FinanceService {
     return this.t('runwayLine', { left: '<b>' + TextUtils.fmt(st.remaining) + '</b>',
                                    daily: '<b>' + TextUtils.fmt(st.allowed) + '</b>',
                                    end: DateUtils.shortDate(st.end), icon: st.icon });
+  }
+
+  // 🧪 v62: /whatif ±N · the same counter with a hypothetical shock (pure math, nothing is written)
+  simulateCash(delta) {
+    const st = this.runwayStatus();
+    if (!st) return null;
+    const d = Number(delta);
+    if (!isFinite(d)) return null;
+    const remaining = st.remaining + d;
+    const allowed = remaining / Math.max(st.daysLeft, 1);
+    const daysToZero = st.burn > 0 ? Math.max(0, Math.floor(remaining / st.burn)) : null;
+    const projEnd = remaining - Math.max(0, st.burn - allowed) * st.daysLeft;
+    return { remaining: remaining, allowed: allowed, daysToZero: daysToZero,
+             projEnd: projEnd, base: st, delta: d };
+  }
+
+  // 🧪 v62: /whatif day N · how long the money lasts at a chosen daily rate
+  simulateDaily(rate) {
+    const st = this.runwayStatus();
+    if (!st) return null;
+    const r = Number(rate);
+    if (!isFinite(r) || r <= 0) return null;
+    return { days: Math.max(0, Math.floor(st.remaining / r)), rate: r,
+             until: DateUtils.today(Math.max(0, Math.floor(st.remaining / r))), base: st };
+  }
+
+  // 🕌 v62: the zakat position from the sheet · cash on hand is the cash-honest counter
+  //    with the earmarks back in (they are your money, only reserved); what people owe
+  //    you counts, what you owe people is deducted; holds (others' money) never count
+  zakatPosition() {
+    const base = CONFIG.BASE_CURRENCY || 'EGP';
+    const out = { cash: 0, earmarked: 0, dueEgp: 0, owedEgp: 0, hasCycle: false };
+    const st = this.runwayStatus();
+    if (st) {
+      out.hasCycle = true;
+      out.earmarked = Math.max(0, st.markNet || 0);
+      out.cash = st.remaining + out.earmarked;   // reserved earmarks are yours too
+    }
+    try {
+      const book = this.debtBook();
+      if (book.due) Object.keys(book.due).forEach(p => { out.dueEgp += Math.max(0, book.due[p][base] || 0); });
+      if (book.owed) Object.keys(book.owed).forEach(p => { out.owedEgp += Math.max(0, book.owed[p][base] || 0); });
+    } catch (e) {}
+    return out;
   }
 
   // ⏳ v48: no active runway = no cycle; the message points to /salary, not the manual /runway

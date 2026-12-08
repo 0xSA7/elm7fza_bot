@@ -49,7 +49,7 @@ test('v61: التوصيل · SnapshotRepository + AppContext.snapshotRepo + /clo
   expect(CONFIG.FEATURES.OPTIONAL.monthly_close.def).toBe(true);
   expect(CONFIG.COMMAND_MENU.filter(function (c) { return c.command === 'close'; }).length).toBe(1);
   expect(CONFIG.SHEETS.SNAPSHOTS).toBe('Snapshots');
-  expect(CONFIG.VERSION).toBe(61);
+  expect(CONFIG.VERSION).toBeGreaterThanOrEqual(61);   // v62: the version moved on, /close stays wired
   expect(typeof CHANGELOG[61]).toBe('string');
 });
 
