@@ -293,6 +293,22 @@ function doctor() {
     if (TX_EDIT_CMDS.indexOf('preauth') === -1)
       throw new Error('تعديل الحجز بالريبلاي ناقص');
   });
+  check('المراجعة: /audit يرصّ المشبوه والكروت تتصلح بالريبلاي', function () {
+    // 🔍 v64: the suspicious-entries review · the scan is pure statistics (zero AI), and every
+    //    card is a reply target through the AUDIT_LINKS registry → the same edit engine
+    const map = AppContext.commands().map;
+    if (typeof map.audit !== 'function' || typeof auditCommand !== 'function')
+      throw new Error('أمر /audit ناقص، شغّل آخر نسخة من الكود');
+    const f = AppContext.finance();
+    if (typeof f.auditScan !== 'function' || typeof f.auditReport !== 'function' ||
+        typeof f.auditCard !== 'function' || typeof auditFlagRows !== 'function')
+      throw new Error('محرك المراجعة ناقص، شغّل آخر نسخة من الكود');
+    if (typeof resolveAuditLink !== 'function' || typeof saveAuditLink !== 'function' ||
+        typeof AppContext.dispatcher().resolveReplyRoot !== 'function')
+      throw new Error('ربط كروت المراجعة بالريبلاي ناقص، شغّل آخر نسخة من الكود');
+    if (!CONFIG.AUDIT || !CONFIG.AUDIT.SPIKE_X || !CONFIG.AUDIT.DUP_DAYS || !CONFIG.AUDIT.MAX_CARDS)
+      throw new Error('إعدادات AUDIT ناقصة');
+  });
   check('الهستوري والباكاب الأسبوعي: أوامر v52', function () {
     // 📜🗓️ v52: design plan §8 (reports) + §6 (historical logging)
     if (typeof resolveHistoryDates !== 'function' ||

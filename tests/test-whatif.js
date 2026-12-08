@@ -55,9 +55,10 @@ test('v62: التوصيل · /whatif و/zakat في الريجستري والمن
   const menu = CONFIG.COMMAND_MENU.map(function (c) { return c.command; });
   expect(menu.indexOf('whatif')).not.toBe(-1);
   expect(menu.indexOf('zakat')).not.toBe(-1);
-  expect(CONFIG.VERSION).toBe(63);
+  expect(CONFIG.VERSION).toBe(64);
   expect(typeof CHANGELOG[62]).toBe('string');
   expect(typeof CHANGELOG[63]).toBe('string');
+  expect(typeof CHANGELOG[64]).toBe('string');
 });
 
 test('v62: صدمة الفلوس · /whatif -2000 على مثال صاحب الشيت (باقي 9,760)', function () {

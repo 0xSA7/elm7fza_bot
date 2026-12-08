@@ -25,9 +25,13 @@ class TelegramClient {
 
   send(chatId, text, extra) {
     try {
-      this.api('sendMessage', Object.assign({ chat_id: chatId, text: text }, extra || {}));
+      const res = this.api('sendMessage', Object.assign({ chat_id: chatId, text: text }, extra || {}));
+      // 🔍 v64: the sent message's id rides back with the reply, so the /audit cards can
+      //    register themselves as reply targets (see saveAuditLink in Core.js)
+      return (res && res.result && res.result.message_id) ? res.result.message_id : null;
     } catch (e) {
       this.log.error(e.message, 'فشل في إرسال رسالة تليجرام', '');
+      return null;
     }
   }
 

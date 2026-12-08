@@ -1,4 +1,4 @@
-# TESTING · 378 tests against a fake Apps Script
+# TESTING · 397 tests against a fake Apps Script
 
 ## The problem
 
@@ -48,7 +48,7 @@ A tiny in-context framework (`test()`, `expect()` with `toBe/toEqual/toContain/
 toBeTruthy/not`) runs the suites and exits 1 on any failure. That exit code is
 the deploy gate, locally (`deploy.sh` Gate 1) and in CI (workflow stage 2).
 
-## What the 378 tests cover
+## What the 397 tests cover
 
 | Suite | Focus |
 | --- | --- |
@@ -86,6 +86,7 @@ the deploy gate, locally (`deploy.sh` Gate 1) and in CI (workflow stage 2).
 | `test-whatif.js` | v62 the simulation: wiring (registry, menu, flags, the soon-refusals for installments/credit_card, preauth real since v63), the cash shock on the owner's example (9,760 → 7,760, allowance, days-to-zero, the projection hurt), a positive shock, the hypothetical salary (the adaptive plan rows + the six envelopes at the owner's ratios), the daily-rate mode (9,760 at 300/day = 32 days), no-cycle refusals, and the flag gate |
 | `test-zakat.js` | v62 the zakat calculator: the sheet position (earmarks back in, holds out), receivables in / payables out, the full base formula (7,260 + 210,000 + 5,000 + 2,000 = 224,260 under the 357,000 nisab), above the nisab (458,000 → 11,450 = 2.5% exact), the manual cash override and reset, the missing-price prompt, the no-cycle mode, junk input replies with usage, and the flag gate writes nothing |
 | `test-preauth.js` | v63 the pre-authorization family: wiring (kinds, PREAUTH_KINDS, flag real not soon, registry, menu, edit list, changelog), the hold on the owner's example (9,760 → 4,760 with reserved 5,000 and spend untouched), the board with ages and the 5,300 total, capture (release in full + the real expense in Home with the preauth badge, 25,500 − 8,010 − 12,050 = 5,440), capture without an amount (the whole hold is the bill), over-hold capture (the warning, the extra on the counter), full release (9,760 restored, nothing spent), partial release (1,000 back, 4,000 held), unknown-purpose refusals with the open-holds list, usage replies, the zakat integration (an open hold is still your cash), the loan-badge regression (`source=loan` survives the normal save path and stays off the counter), the flag gate writes nothing (the edit-path builder included), and the reply-edit of an old hold replaces it keeping the original date |
+| `test-audit.js` | v64 the review: wiring (flag, menu, registry, engine, links, changelog), the clean ledger, «Other» needing review with its card and reply link, amount spikes vs the category median (the 2.8x and the under-500-gap negatives, the min-samples negative), future dates, the lone stray older than the ledger (a cluster anchors instead of firing), the year typo with `_off` exempt, duplicates from another message while a deliberate split never fires, cards without a reply reference (listed, never linked), the reply-to-card flows through the same edit engine (quick fix, «امسح», a recording command), the reply-root resolver, link pruning to the newest LINKS_MAX, the card cap with the +k line, and the flag-gated refusal |
 | `test-counter-cash.js` | v53.3 the cash-honest counter: the owner's exact 11-30 cycle (25,500 in, 3,690 spent, 12,050 repaid → 9,760 left and an honest 🔴), loans and loan-funded purchases stay outside while lending/collecting move it, USD never touches the EGP counter, EGP holds stay reserved, `/runway` lists the debt line before «الباقي», no «✈️ باقي» on save/edit/cancel/`/cycle`, the saving rate excludes debt service, the Dashboard cycle formulas match the bot, and the menu re-registers when Telegram's order drifts |
 | `test-queue`/others | save guarantees, notification behavior |
 

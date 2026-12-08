@@ -15,6 +15,7 @@
 //   model  -> Transaction rules: closed category list, exact amounts, person names
 //   guard  -> the truncation salvage (a cut AI reply never dies as «مش متأكد»)
 //   prompt -> the history prompt carries [date] tags and no chat metadata
+//   audit  -> the v64 review rules on pure in-memory rows (other/dup/date/amount)
 const SELFTEST_SAMPLES = [
   // ── dates ──
   { kind: 'dates', name: 'ميتا iOS من غير سنة والهيدر بيمشي على اللي بعده',
@@ -152,6 +153,39 @@ const SELFTEST_SAMPLES = [
       want(p.indexOf('HISTORY MODE') !== -1, 'HISTORY MODE rule missing');
       want(p.indexOf('1. [' + d + '] سددت فلان ٥٠ج') !== -1, 'dated line missing');
       want(p.indexOf('SA7:') === -1, 'metadata leaked into the prompt');
+    } },
+
+  // ── audit (v64) · pure in-memory rows, zero sheet access ──
+  { kind: 'audit', name: 'المراجعة: «غيره» والتاريخ المستقبلي والمكرر بينرصوا من غير شيت',
+    check: function () {
+      const today = DateUtils.today();
+      const mk = function (o) {
+        return new Transaction(Object.assign({ date: today, kind: 'expense',
+          category: 'Food', messageId: 9001 }, o));
+      };
+      const scan = auditFlagRows([
+        mk({ amount: 50, category: 'Other', messageId: 9002 }),          // «Other»
+        mk({ amount: 80, date: DateUtils.today(+3), messageId: 9003 }),  // a future date
+        mk({ amount: 75, messageId: 9004 }),
+        mk({ amount: 75, messageId: 9005, date: today })                 // a resend from another message
+      ], today);
+      want(scan.counts.other === 1, 'other=' + scan.counts.other);
+      want(scan.counts.date === 1, 'date=' + scan.counts.date);
+      want(scan.counts.dup === 1, 'dup=' + scan.counts.dup);
+      want(scan.counts.amount === 0, 'amount fired wrongly: ' + scan.counts.amount);
+      want(scan.groups.length === 3, 'groups=' + scan.groups.length);
+    } },
+  { kind: 'audit', name: 'المراجعة: القسمة المقصودة جوه رسالة واحدة مش تكرار',
+    check: function () {
+      const today = DateUtils.today();
+      const mk = function (o) {
+        return new Transaction(Object.assign({ date: today, kind: 'expense',
+          category: 'Food', messageId: 9101 }, o));
+      };
+      // two 35 coffees inside ONE message: a deliberate split, never a duplicate
+      const scan = auditFlagRows([mk({ amount: 35 }), mk({ amount: 35 })], today);
+      want(scan.counts.dup === 0 && scan.groups.length === 0,
+        'dup=' + scan.counts.dup + ' groups=' + scan.groups.length);
     } }
 ];
 

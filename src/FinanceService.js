@@ -479,6 +479,50 @@ class FinanceService {
       '\n\n' + this.t('preauthHint');
   }
 
+  // 🔍 v64: the audit scan · the pure engine (auditFlagRows below the class) over the LIVE
+  //    ledger · read-only: nothing is ever changed by the scan, the cards are fixed by reply
+  auditScan() { return auditFlagRows(this.tx.getAll(), DateUtils.today()); }
+
+  // 🔍 v64: the audit board (/audit's first message) · the counts by reason, then how the
+  //    cards work · a clean ledger gets the clean verdict, not an empty message
+  auditReport(scan) {
+    scan = scan || this.auditScan();
+    if (!scan.groups.length) return this.t('auditClean', { n: scan.total });
+    const max = (CONFIG.AUDIT && CONFIG.AUDIT.MAX_CARDS) || 8;
+    return '🔍 <b>' + this.t('auditTitle', { n: scan.groups.length, total: scan.total }) + '</b>\n\n' +
+      this.t('auditCounts', { other: scan.counts.other, amount: scan.counts.amount,
+                              date: scan.counts.date, dup: scan.counts.dup }) +
+      '\n\n' + this.t('auditHowTo') +
+      (scan.groups.length > max
+        ? '\n\n' + this.t('auditMore', { k: scan.groups.length - max, max: max })
+        : '');
+  }
+
+  // 🔍 v64: one review card · the reasons, then the WHOLE group's rows (flagged rows carry ⚠️)
+  //    because a reply replaces the whole group, then the fix hint · a group without a message
+  //    reference (older than reply-editing) says to fix it in the sheet directly
+  auditCard(g) {
+    const lang = this.i18n.get();
+    const first = function (pred) {
+      for (var i = 0; i < g.rows.length; i++) if (pred(g.rows[i].flags)) return g.rows[i].flags;
+      return null;
+    };
+    const reasons = [];
+    if (g.flags.other) reasons.push(this.t('auditFlagOther'));
+    const am = first(function (f) { return f.reasons.indexOf('amount') !== -1; });
+    if (am) reasons.push(this.t('auditFlagAmount', { v: TextUtils.fmt(Math.round(am.median || 0)) }));
+    const dt = first(function (f) { return f.reasons.indexOf('date') !== -1; });
+    if (dt) reasons.push(this.t('auditFlagDate' + (dt.dateWhy ? dt.dateWhy.charAt(0).toUpperCase() + dt.dateWhy.slice(1) : 'Old')));
+    const dp = first(function (f) { return f.reasons.indexOf('dup') !== -1; });
+    if (dp) reasons.push(this.t('auditFlagDup', { d: DateUtils.shortDate(dp.dupOf ? dp.dupOf.date : '') }));
+    let text = '⚠️ <b>' + this.t('auditCardTitle') + '</b> · ' + reasons.join(' · ') + '\n\n' +
+      g.rows.map(function (r) {
+        return (r.flags && r.flags.reasons && r.flags.reasons.length ? '⚠️ ' : '') + r.tx.displayLine(lang);
+      }).join('\n');
+    text += '\n\n' + (g.mid ? this.t('auditFixHint') : this.t('auditNoRef'));
+    return text;
+  }
+
   // 📋 v47: plan percentages from the RUNWAY_PLAN property when saved correctly, otherwise the CONFIG defaults
   runwayPlan() {
     let pcts = null;
@@ -991,4 +1035,148 @@ class FinanceService {
 
     return s + '.';
   }
+}
+
+// ═══ 🔍 v64: the audit engine (pure) ═══
+// auditFlagRows(all, today): flags the suspicious rows of a LIVE ledger. Pure statistics,
+// zero AI and zero sheet access (the caller passes the rows), so /selftest can exercise
+// it dry-run. The four rules (the Sheet-correction ask):
+//   other : an expense/income categorized «Other» · the extraction was not sure about it
+//   amount: an expense ≥ SPIKE_X × its category's median (peers inside the window), with a
+//           gap of at least SPIKE_MIN_DIFF, so steady small categories never fire
+//   date  : a future date (always wrong), or (for non-off kinds) the LONE oldest row
+//           isolated from the rest of the ledger by more than BEFORE_GAP_DAYS (a stray
+//           date before the ledger's real beginning), or older than OLD_DAYS (a year typo)
+//   dup   : the same kind+category+currency+amount as ANOTHER group within DUP_DAYS days
+//           (a resend); identical rows inside ONE message are a deliberate split, never a dup
+// Returns { total, counts, groups }: groups are the reply-edit units, newest first, and
+// each carries the WHOLE group's rows (a reply replaces the whole group) with the flagged
+// rows marked: { mid, flags: {other:n,...}, rows: [{ tx, flags: { reasons, median, dupOf, dateWhy } }] }
+function auditFlagRows(all, today, cfg) {
+  const A = cfg || (CONFIG.AUDIT || {});
+  const base = CONFIG.BASE_CURRENCY || 'EGP';
+  all = all || [];
+  const days = function (fromIso, toIso) {
+    return Math.round((new Date(toIso) - new Date(fromIso)) / 86400000);
+  };
+
+  // the ledger's own beginning · the oldest day can never flag itself (it IS the
+  // beginning), so the rule hunts the LONE oldest row: a single row at the earliest
+  // date, isolated from the second-earliest date by more than BEFORE_GAP_DAYS · a stray
+  // entry older than everything else. A cluster (an imported batch, a real first week)
+  // anchors the ledger and never fires.
+  const dateCount = {};
+  all.forEach(function (t) {
+    if (String(t.kind).indexOf('_off') !== -1) return;   // old money is old by design
+    dateCount[t.date] = (dateCount[t.date] || 0) + 1;
+  });
+  const sortedDays = Object.keys(dateCount).sort();     // ISO strings sort chronologically
+  const d1 = sortedDays[0] || null, d2 = sortedDays[1] || null;
+  const strayFirstDay = (d1 && d2 && dateCount[d1] === 1 &&
+                         days(d1, d2) > (A.BEFORE_GAP_DAYS || 30)) ? d1 : null;
+
+  const byTx = new Map();
+  const flag = function (t, reason, extra) {
+    const f = byTx.get(t) || { reasons: [], median: null, dupOf: null, dateWhy: '' };
+    if (f.reasons.indexOf(reason) === -1) f.reasons.push(reason);
+    if (extra) Object.keys(extra).forEach(function (k) { f[k] = extra[k]; });
+    if (!byTx.has(t)) byTx.set(t, f);
+    return f;
+  };
+
+  // 1) «Other» needing review · 2) distant dates
+  all.forEach(function (t) {
+    if ((t.kind === 'expense' || t.kind === 'income') && t.category === 'Other')
+      flag(t, 'other');
+    if (t.date > today)
+      flag(t, 'date', { dateWhy: 'future' });
+    else if (String(t.kind).indexOf('_off') === -1) {
+      if (strayFirstDay && t.date === strayFirstDay)
+        flag(t, 'date', { dateWhy: 'before' });
+      else if (days(t.date, today) > (A.OLD_DAYS || 365))
+        flag(t, 'date', { dateWhy: 'old' });
+    }
+  });
+
+  // 3) abnormal amounts vs the category's own median (base currency, expenses only)
+  const byCat = {};
+  all.forEach(function (t) {
+    if (t.kind !== 'expense' || (t.currency || base) !== base) return;
+    (byCat[t.category] = byCat[t.category] || []).push(t);
+  });
+  Object.keys(byCat).forEach(function (cat) {
+    const rows = byCat[cat].slice()
+      .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    rows.forEach(function (t) {
+      const peers = rows.filter(function (p) {
+        return p !== t && p.date <= t.date && days(p.date, t.date) <= (A.SPIKE_WINDOW_DAYS || 120);
+      });
+      if (peers.length < (A.SPIKE_MIN_SAMPLES || 4)) return;
+      const v = peers.map(function (p) { return p.amount; }).sort(function (a, b) { return a - b; });
+      const med = v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2;
+      if (t.amount >= (A.SPIKE_X || 3) * med && t.amount - med >= (A.SPIKE_MIN_DIFF || 500))
+        flag(t, 'amount', { median: med });
+    });
+  });
+
+  // 4) duplicates: the same kind+category+currency+amount from another group within DUP_DAYS
+  const byKey = {};
+  all.forEach(function (t) {
+    const key = t.kind + '|' + t.category + '|' + (t.currency || base) + '|' + Number(t.amount).toFixed(2);
+    (byKey[key] = byKey[key] || []).push(t);
+  });
+  Object.keys(byKey).forEach(function (key) {
+    const rows = byKey[key].slice().sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+      const ca = String(a.createdAt || ''), cb = String(b.createdAt || '');
+      if (ca !== cb) return ca < cb ? -1 : 1;
+      return String(a.messageId || '') < String(b.messageId || '') ? -1 : 1;
+    });
+    for (var i = 1; i < rows.length; i++) {
+      // identical rows inside one message = a deliberate split (2× coffee), never a duplicate
+      if (String(rows[i].messageId || '') === String(rows[i - 1].messageId || '')) continue;
+      if (days(rows[i - 1].date, rows[i].date) <= (A.DUP_DAYS || 2))
+        flag(rows[i], 'dup', { dupOf: rows[i - 1] });
+    }
+  });
+
+  // group the flags by their message group (the reply-edit unit) · a row with no group
+  // stands alone as its own card (it cannot be reply-fixed, the card says so)
+  const groups = {}, order = [];
+  byTx.forEach(function (f, t) {
+    const mid = String(t.messageId || '');
+    const key = mid || 'row:' + all.indexOf(t);
+    if (!groups[key]) { groups[key] = { mid: mid || null, flags: {}, rows: [] }; order.push(key); }
+    f.reasons.forEach(function (r) { groups[key].flags[r] = (groups[key].flags[r] || 0) + 1; });
+    groups[key].rows.push({ tx: t, flags: f });
+  });
+
+  // each card carries the WHOLE group (a reply replaces it all): the flagged rows keep
+  // their marks, the clean siblings ride along unmarked for context
+  order.forEach(function (k) {
+    const g = groups[k];
+    if (!g.mid) return;
+    const marks = {};
+    g.rows.forEach(function (r) {
+      marks[r.tx.kind + '|' + r.tx.category + '|' + Number(r.tx.amount).toFixed(2) + '|' + r.tx.date] = r.flags;
+    });
+    g.rows = all.filter(function (t) { return String(t.messageId || '') === g.mid; })
+      .map(function (t) {
+        return {
+          tx: t,
+          flags: marks[t.kind + '|' + t.category + '|' + Number(t.amount).toFixed(2) + '|' + t.date] ||
+                 { reasons: [], median: null, dupOf: null, dateWhy: '' }
+        };
+      });
+  });
+
+  const list = order.map(function (k) { return groups[k]; })
+    .sort(function (a, b) {
+      const da = a.rows[a.rows.length - 1].tx.date, db = b.rows[b.rows.length - 1].tx.date;
+      return da < db ? 1 : da > db ? -1 : 0;    // newest first: recent mistakes matter first
+    });
+
+  const counts = { other: 0, amount: 0, date: 0, dup: 0 };
+  byTx.forEach(function (f) { f.reasons.forEach(function (r) { counts[r] = (counts[r] || 0) + 1; }); });
+  return { total: all.length, counts: counts, groups: list };
 }

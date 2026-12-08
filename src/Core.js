@@ -271,6 +271,52 @@ function clearCategoryHints() {
   __resetHintsCache();
 }
 
+// ═══ 🔍 v64: the audit reply-links registry ═══
+// /audit re-sends each suspicious group as its own card message; the card's bot message
+// id is linked here to the group's original message id, so a REPLY to the card reaches
+// the exact same edit engine as a reply to the original message (fix or «امسح»).
+// Stored in Script Properties as JSON, pruned to the newest LINKS_MAX entries by
+// timestamp (an old card whose link fell out simply stops being a reply target).
+let _auditLinksCache = { raw: null, map: null };
+function __resetAuditLinksCache() { _auditLinksCache = { raw: null, map: null }; }
+function auditLinksMap() {
+  if (_auditLinksCache.raw !== null) return _auditLinksCache.map;
+  let raw = '';
+  try {
+    raw = String(PropertiesService.getScriptProperties().getProperty('AUDIT_LINKS') || '');
+  } catch (e) { raw = ''; }
+  const parsed = raw ? TextUtils.safeJson(raw) : {};
+  const map = {};
+  Object.keys(parsed || {}).forEach(function (k) {
+    const v = parsed[k];
+    if (v && typeof v === 'object' && v.mid) map[String(k)] = { mid: String(v.mid), at: Number(v.at) || 0 };
+  });
+  _auditLinksCache.raw = raw;
+  _auditLinksCache.map = map;
+  return map;
+}
+function saveAuditLink(botMid, rootMid) {
+  if (!botMid || !rootMid) return false;
+  const cap = (CONFIG.AUDIT && CONFIG.AUDIT.LINKS_MAX) || 100;
+  const map = auditLinksMap();
+  map[String(botMid)] = { mid: String(rootMid), at: new Date().getTime() };
+  const keys = Object.keys(map);
+  if (keys.length > cap) {
+    keys.sort(function (a, b) { return map[a].at - map[b].at; })
+        .slice(0, keys.length - cap)
+        .forEach(function (k) { delete map[k]; });
+  }
+  try {
+    PropertiesService.getScriptProperties().setProperty('AUDIT_LINKS', JSON.stringify(map));
+    __resetAuditLinksCache();
+  } catch (e) { return false; }
+  return true;
+}
+function resolveAuditLink(botMid) {
+  const hit = auditLinksMap()[String(botMid)];
+  return hit ? hit.mid : null;
+}
+
 // 👤 v51: add a new spelling for a known person (alias) into PERSON_ALIASES
 //    (the same storage canonicalPerson reads, so unification works from the next execution)
 function savePersonAlias(alias, canonical) {

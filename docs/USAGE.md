@@ -633,6 +633,48 @@ owes you the service or the money — like earmarks, it is still yours).
 `/undo`, «امسح» and the reply-edit engine work on hold groups like any other
 group, and everything sits behind the `preauth` flag on `/features`.
 
+## The review (v64)
+
+**`/audit`** — the review of suspicious entries, pure statistics with zero AI.
+The bot lines up what looks wrong in your ledger, one card at a time, and you
+fix it by replying to the card. Four rules:
+
+- 🗂️ **«غيره» needing review** — any expense or income categorized «Other»:
+  the extraction was not sure about it, and it deserves a look.
+- 📈 **Abnormal amounts** — an expense at 3× (or more) its category's median
+  over the last 120 days, with a gap of at least 500 EGP, so steady small
+  categories (a 40 EGP bus ride) never fire. The card shows the median it was
+  compared against.
+- 📅 **Distant dates** — a future date (always wrong), a lone stray dated more
+  than 30 days before everything else in the ledger (a date from before the
+  ledger began), or a non-off row older than a year (a 2025-vs-2026 typo).
+  Old-money rows (`loan_out_off`) are exempt: they are old by design.
+- 🔁 **Duplicates** — the same kind + category + amount recorded from another
+  message within 2 days (the classic double-send). Two identical rows inside
+  ONE message (2× coffee) are a deliberate split and never fire.
+
+The board arrives first with the counts by reason, then one card per
+suspicious group (first 8; the board says how many more are waiting). Each
+card shows the reason, the group's rows with ⚠️ marks, and the fix hint:
+
+- **Reply to the card with the correction** — `اكل 50` or any free text —
+  and the whole group is replaced by the corrected rows with the same engine
+  as a reply to the original message. The card is linked to the group's
+  original message id (a registry in Script Properties keeps the newest 100
+  card links).
+- **Reply with «امسح»** — the group is cancelled, the money returns to every
+  account, the original stays in the sheet with a void row.
+- **Reply with a recording command** — `/hold اسم 500`, `/spend غرض 300` —
+  and the group is replaced by the new movement (the v49.1 behavior, now on
+  cards too).
+- Rows older than reply-editing (no message reference) are still listed, with
+  a note to fix them in the sheet directly.
+
+A clean ledger gets «الدفتر نضيف» — nothing suspicious in N entries. The
+thresholds live in the `AUDIT` block of the config and every one is editable
+from Script Properties (`AUDIT_SPIKE_X`, `AUDIT_DUP_DAYS`, …) with zero code
+changes. Everything sits behind the `audit` flag on `/features`.
+
 ## Commands reference
 
 **Money views**
@@ -655,6 +697,7 @@ group, and everything sits behind the `preauth` flag on `/features`.
 | `/preauth فندق 5000` | 🅿️ a merchant's hold: the amount leaves the available cash now, spent only at capture; `/preauth` alone = the board (v63) |
 | `/capture فندق 4320` | 💳 settle the real bill: the hold is released, the expense is recorded, the difference returns (v63) |
 | `/release فندق` | ↩️ cancel the hold: everything returns, nothing was spent; with an amount = a partial release (v63) |
+| `/audit` | 🔍 the review: lines up the suspicious entries («Other» needing review, abnormal amounts, distant dates, duplicates) and sends one card per group · reply to a card to fix it or cancel it (v64) |
 | `/category مواصلات` | all transactions of one category |
 | `/dashboard` | rebuilds and links the charts sheet |
 | `/export` | CSV of every live movement (cancelled ones stay in the sheet and the Drive backup) |

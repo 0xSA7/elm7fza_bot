@@ -81,6 +81,7 @@ function registerCommands(registry) {
       try { d.backup.syncTransactions(); } catch (e) {}
     })
     .register('search', (d, m, a) => send(d, m, d.finance.search(a), HTML))
+    .register('audit',  (d, m) => auditCommand(d, m))   // 🔍 v64 (flag: audit)
     .register('statement', (d, m, a) => send(d, m,       // 📄 v54 (flag: statements)
       FeatureFlags.isEnabled('statements')
         ? d.finance.statementReport(a) : I18n.t('featureOff', d.lang.get()), HTML))
@@ -920,6 +921,32 @@ function zakatCommand(d, m, args) {
     gold: TextUtils.fmt(gold), price: fmt(price), goldVal: fmt(goldVal),
     assets: fmt(assets), due: fmt(pos.dueEgp), owed: fmt(pos.owedEgp),
     base: fmt(base), nisab: fmt(nisab), verdict: verdict }), { parse_mode: 'HTML' });
+}
+
+// 🔍 v64: /audit · the review of suspicious entries (flag: audit) · the Sheet-correction ask.
+//    Pure statistics, zero AI: «غيره» needing review, amounts far above their category's
+//    median, distant dates, and duplicates. The board (the counts) goes first, then one
+//    card per suspicious group · a REPLY to a card reaches the same edit engine as a reply
+//    to the original message, because the card's id is linked to the group's root id
+//    (see saveAuditLink in Core.js and resolveReplyRoot in Router.js)
+function auditCommand(d, m) {
+  const lang = d.lang.get();
+  if (!FeatureFlags.isEnabled('audit'))
+    return d.telegram.send(m.chat.id, I18n.t('featureOff', lang), { parse_mode: 'HTML' });
+
+  const scan = d.finance.auditScan();
+  d.telegram.send(m.chat.id, d.finance.auditReport(scan), { parse_mode: 'HTML' });
+  if (!scan.groups.length) return;
+
+  const max = (CONFIG.AUDIT && CONFIG.AUDIT.MAX_CARDS) || 8;
+  scan.groups.slice(0, max).forEach(function (g) {
+    const cardMid = d.telegram.send(m.chat.id, d.finance.auditCard(g), { parse_mode: 'HTML' });
+    if (g.mid && cardMid) saveAuditLink(cardMid, g.mid);   // a reply to the card = a reply to the group
+  });
+  d.log.info('AUDIT', scan.groups.length + ' مجموعات مشبوهة من ' + scan.total + ' حركة' +
+    ' (غيره ' + scan.counts.other + ' · شاذ ' + scan.counts.amount +
+    ' · تاريخ ' + scan.counts.date + ' · مكرر ' + scan.counts.dup + ')',
+    { updateId: m.message_id, lang: lang });
 }
 
 // 🕌 helper: split the args the same way the bot splits commands (spaces, Arabic-safe)

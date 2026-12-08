@@ -58,7 +58,7 @@ test('v63: التوصيل · الأنواع والعلم والمنيو وأوا
   expect(menu.indexOf('capture')).not.toBe(-1);
   expect(menu.indexOf('release')).not.toBe(-1);
   expect(TX_EDIT_CMDS.indexOf('preauth')).not.toBe(-1);
-  expect(CONFIG.VERSION).toBe(63);
+  expect(CONFIG.VERSION).toBe(64);
   expect(typeof CHANGELOG[63]).toBe('string');
 });
 

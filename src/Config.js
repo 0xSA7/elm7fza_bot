@@ -1,7 +1,7 @@
 // ═══════════════ Configuration ═══════════════
 // Layer: Config · runtime constants: tabs, categories, the local brain, transaction kinds, polling and retries
 const CONFIG = {
-  VERSION: 63,
+  VERSION: 64,
   BASE_CURRENCY: 'EGP',   // 💱 the base currency of the runway, the plan and the reports · the rest are separate ledgers
   MODEL: 'gemini-3.8-flash',
   SHEETS: {
@@ -182,6 +182,23 @@ const CONFIG = {
   //    tenth (2.5%) of the zakatable base once it reaches the nisab (hawl noted in the reply)
   ZAKAT: { NISAB_GRAMS: 85, RATE_PCT: 2.5 },
 
+  // 🔍 v64: the review rules of /audit (the Sheet-correction ask) · pure statistics, zero AI:
+  //    «غيره» with a review mark, an amount far above its category's median, a distant date
+  //    (future / before the ledger began / a year typo) and a duplicate of another group.
+  //    Every threshold here is editable from Script Properties via AUDIT_<KEY>
+  //    (AUDIT_SPIKE_X for example) with zero code changes, like ADAPTIVE_*.
+  AUDIT: {
+    SPIKE_X: 3,             // an amount ≥ X × its category's median is abnormal
+    SPIKE_MIN_DIFF: 500,    // and the gap must reach this much (EGP), so steady small categories never fire
+    SPIKE_MIN_SAMPLES: 4,   // the median needs at least this many same-category rows before it
+    SPIKE_WINDOW_DAYS: 120, // the median's look-back window (days)
+    DUP_DAYS: 2,            // the same kind+category+amount from another group within this many days = duplicate
+    OLD_DAYS: 365,          // a non-off row older than this is distant (a year typo)
+    BEFORE_GAP_DAYS: 30,    // the lone oldest row, isolated from the rest of the ledger by this many days, is distant
+    MAX_CARDS: 8,           // the most review cards per /audit (the board still counts the rest)
+    LINKS_MAX: 100          // the reply-links registry: the newest 100 card links stay live
+  },
+
   // ⏱ v52.1: output budget raised from 1500. Flash models spend part of maxOutputTokens on
   //    hidden thinking, so a long JSON reply was cut mid-object, parsed as {} and the user
   //    got «مش متأكد قصدك» for a valid message (the 12/4 incident: a hold message was lost).
@@ -224,6 +241,7 @@ const CONFIG = {
     { command: 'salary',       description: '💼 سجّل المرتب وافتح الدورة: /salary 8400' },
     { command: 'last',         description: 'آخر ٥ حركات' },
     { command: 'search',       description: 'بحث: /search كلمة أو مبلغ أو تاريخ' },
+    { command: 'audit',        description: '🔍 رصّ المشبوه: غيره ومكرر وشاذ وتاريخ بعيد' },
     { command: 'statement',    description: '📄 كشف حساب: /statement اسم' },
     { command: 'report',       description: '📊 الشهر ده مقابل اللي فات' },
     { command: 'close',        description: '🕯️ اقفل الشهر: /close أو /close 2026-11' },
@@ -265,6 +283,7 @@ const CONFIG = {
       monthly_close: { label: '🕯️ قفل الشهر (/close)', def: true },
       search_modes:  { label: '🔢 البحث بالمبلغ والتاريخ', def: true },
       anomaly_alert: { label: '🚨 تنبيه الشذوذ في الملخص الليلي', def: true },
+      audit:         { label: '🔍 مراجعة التسجيلات (/audit)', def: true },
       whatif:        { label: '🧪 المحاكاة (/whatif)', def: true },
       zakat:         { label: '🕌 حاسبة الزكاة (/zakat)', def: true },
       investments:   { label: '💰 الاستثمار (لسه ما اتبنى)', def: false, soon: true },

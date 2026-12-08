@@ -13,6 +13,63 @@ The same announcements users receive on Telegram live in `src/Changelog.js`
 
 ---
 
+## v64 · المراجعة /audit — 2026-12-09
+
+The Sheet-correction ask: a review mechanism for wrong entries. `/audit`
+lines up the suspicious — «غيره» needing review, abnormal amounts, distant
+dates, duplicates — and you fix them by reply. +19 tests (397 total), menu 46.
+
+### 🔍 The review board (flag: `audit`)
+
+Pure statistics, zero AI, zero sheet writes: the scan only reads. Four rules
+on the live ledger (cancelled rows excluded like every report):
+
+- **«Other» needing review** — expenses and income the extraction was not
+  sure about. Debts and holds never fire here (their category is a person
+  or a purpose, not a classification).
+- **Abnormal amounts** — an expense ≥ `SPIKE_X` (3) times its category's
+  median over the last `SPIKE_WINDOW_DAYS` (120) days, with a gap of at
+  least `SPIKE_MIN_DIFF` (500 EGP) and at least `SPIKE_MIN_SAMPLES` (4)
+  peers before it. The card names the median it lost against. A 2.8× spike
+  or a 350-vs-100 gap stays quiet on purpose: the rule hunts typos
+  (5000-instead-of-50), not lifestyle.
+- **Distant dates** — future dates always; and for non-off kinds, the LONE
+  oldest row isolated from the rest of the ledger by more than
+  `BEFORE_GAP_DAYS` (30) days (a stray date from before the ledger began —
+  the oldest day can never flag itself, so the rule hunts the isolated
+  stray: a cluster anchors the ledger instead), or a row older than
+  `OLD_DAYS` (365) (a year typo). `_off` kinds are exempt: old money is old
+  by design.
+- **Duplicates** — the same kind + category + currency + amount recorded
+  from ANOTHER message within `DUP_DAYS` (2) days: the classic double-send.
+  Identical rows inside one message are a deliberate split (2× coffee) and
+  never fire.
+
+### 🃏 Cards are reply targets
+
+The board (counts by reason) arrives first, then one card per suspicious
+group — the whole group, because a reply replaces the whole group — with
+the flagged rows carrying ⚠️ and the reason line naming the median or the
+original of a duplicate. `TelegramClient.send` now returns the sent
+message id, and `/audit` registers each card's id against the group's
+original message id in the `AUDIT_LINKS` registry (Script Properties,
+newest 100). The router's reply resolution (`resolveReplyRoot`) accepts
+both targets — the user's own recorded message (the classic path) and the
+card — so a reply to a card reaches the exact same engine: a quick-format
+fix, a free-text AI correction, «امسح» (void ledger, money returns), or a
+recording command (the v49.1 replacement). Rows with no message reference
+(pre-reply-era imports) are listed but marked fix-in-sheet.
+
+The engine itself is a pure function (`auditFlagRows(all, today)`) so
+`/selftest` exercises it dry-run with in-memory rows (2 new samples), and
+the thresholds ride in `CONFIG.AUDIT` — every key overridable from Script
+Properties like `ADAPTIVE_*`.
+
+### What to run after updating
+
+Nothing: no migration, no new columns. `/doctor` gains the audit wiring
+check; the menu re-registers itself with `/audit` (46 commands).
+
 ## v63 · الحجز المسبق PreAuth — 2026-12-09
 
 The owner's next request on the switchboard, plus a funding-badge fix found on

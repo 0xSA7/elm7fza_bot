@@ -109,19 +109,32 @@ class UpdateDispatcher {
   }
 
   // ♻️ text path: a reply to one of your recorded messages = edit/cancel, not a new addition
+  //    🔍 v64: a reply to an /audit card is the same thing · the card is linked to the group
   routeText(msg) {
-    if (msg.reply_to_message &&
-        this.deps.txRepo.findByMessageId(msg.reply_to_message.message_id).length)
-      return this.handleEditReply(msg);
+    if (msg.reply_to_message) {
+      const root = this.resolveReplyRoot(msg.reply_to_message.message_id);
+      if (root && this.deps.txRepo.findByMessageId(root).length)
+        return this.handleEditReply(msg, root);
+    }
     return this.handleText(msg);
+  }
+
+  // 🔍 v64: what a reply targets · the user's own recorded message (the classic path), or one
+  //    of the /audit cards · the bot's card message linked to the group's original message id
+  //    (AUDIT_LINKS in Script Properties, newest 100). Anything else is not an edit target.
+  resolveReplyRoot(replyMid) {
+    if (!replyMid) return null;
+    if (this.deps.txRepo.findByMessageId(replyMid).length) return String(replyMid);
+    const linked = (typeof resolveAuditLink === 'function') ? resolveAuditLink(replyMid) : null;
+    return linked || null;
   }
 
   // ♻️♻️ reply-to-edit: reply to your old message and type the fix:
   //    «mom's check was 600 not 200» → the old rows are removed and the correct ones recorded in their place,
   //    and a reply saying «امسح» (delete) → the movement is cancelled and the money returns to every account immediately.
   //    the original message (its id) stays the group reference, so you can reply again and edit again.
-  handleEditReply(msg) {
-    const rootMid = msg.reply_to_message.message_id;
+  handleEditReply(msg, rootMidOverride) {
+    const rootMid = rootMidOverride || msg.reply_to_message.message_id;
     const originals = this.deps.txRepo.findByMessageId(rootMid);
     if (!originals.length) return false;      // this message is not a transaction source → normal path
     const lang = this.deps.lang.get();
@@ -131,7 +144,7 @@ class UpdateDispatcher {
       { updateId: msg.message_id, lang: lang });
 
     // 🗑️ v51: «امسح» by reply = cancel, not delete · the original stays and a cancellation row is recorded
-    if (isDeleteIntent(msg.text)) return this.applyVoidReply(msg, originals);
+    if (isDeleteIntent(msg.text)) return this.applyVoidReply(msg, originals, rootMid);
 
     // 🧠 a quick-format fix («600 medicine»), zero tokens
     const intent = this.deps.brain ? this.deps.brain.try(msg.text) : null;
@@ -143,7 +156,7 @@ class UpdateDispatcher {
         if (!t.rawText) t.rawText = this.editRawText(originals, msg);
       });
       this.deps.log.info('EDIT_LOCAL', String(msg.text).slice(0, 40), { updateId: msg.message_id });
-      return this.applyEdit(msg, { transactions: intent.transactions }, originals);
+      return this.applyEdit(msg, { transactions: intent.transactions }, originals, rootMid);
     }
 
     // 🤖 free-form fix: AI with the full original context computes the complete new group
@@ -151,9 +164,9 @@ class UpdateDispatcher {
       msg.text,
       originals[0].tx.rawText || String(msg.reply_to_message.text || ''),
       originals.map(o => o.tx), msg.message_id);
-    if (result.transactions.length) return this.applyEdit(msg, result, originals);
+    if (result.transactions.length) return this.applyEdit(msg, result, originals, rootMid);
     // 🗑️ v51: a delete request in long free text the AI understood → same cancellation engine
-    if (result.delete) return this.applyVoidReply(msg, originals);
+    if (result.delete) return this.applyVoidReply(msg, originals, rootMid);
 
     // ⚠️ no clear edit; the old rows stay exactly as they are (nothing was removed)
     const note = result.reply ? String(result.reply).slice(0, 300) : I18n.t('editUnclear', lang);
@@ -169,18 +182,21 @@ class UpdateDispatcher {
 
   // ♻️ v49.1: is this a recording command replied onto a recorded group?
   //    report and read commands work normally even when sent as replies
+  //    🔍 v64: an /audit card is a valid target too (it is linked to the group)
   isCommandEditReply(msg) {
     if (!msg.reply_to_message) return false;
     const p = this.parseCommandText(String(msg.text || ''));
     if (TX_EDIT_CMDS.indexOf(p.cmd) === -1) return false;
-    return this.deps.txRepo.findByMessageId(msg.reply_to_message.message_id).length > 0;
+    const root = this.resolveReplyRoot(msg.reply_to_message.message_id);
+    return root !== null && this.deps.txRepo.findByMessageId(root).length > 0;
   }
 
   // ♻️ v49.1: a recording command by reply onto an old group = replace it, not add on top
   //    «/spend phone 1000» replied onto «/spend phone 300»: the old rows are removed
   //    (including the release row) so the envelope gets its balance back, and the new one is recorded with the right link
   handleCommandEditReply(msg) {
-    const rootMid = msg.reply_to_message.message_id;
+    const rootMid = this.resolveReplyRoot(msg.reply_to_message.message_id) ||
+                   msg.reply_to_message.message_id;
     const originals = this.deps.txRepo.findByMessageId(rootMid);
     if (!originals.length) return false;
     const lang = this.deps.lang.get();
@@ -198,7 +214,7 @@ class UpdateDispatcher {
       const refDate = originals[originals.length - 1].tx.date;
       built.transactions.forEach(function (t) { t.date = refDate; });
     }
-    return this.applyEdit(msg, { transactions: built.transactions }, originals);
+    return this.applyEdit(msg, { transactions: built.transactions }, originals, rootMid);
   }
 
   // 💰 v49.1: envelope-link inheritance in a quick fix · the original was spent from an earmark
@@ -224,8 +240,8 @@ class UpdateDispatcher {
     } catch (e) { /* inheritance is best-effort: any error never blocks the edit */ }
   }
 
-  applyEdit(msg, result, originals) {
-    const rootMid = msg.reply_to_message.message_id;
+  applyEdit(msg, result, originals, rootMidOverride) {
+    const rootMid = rootMidOverride || msg.reply_to_message.message_id;
     const lang = this.deps.lang.get();
     result.transactions.forEach(t => {
       t.messageId = rootMid;                       // 💬 the original stays the group reference
@@ -271,9 +287,9 @@ class UpdateDispatcher {
   // ❌ v51: «امسح» is a cancellation, not a delete · the original stays in the sheet and cancellation rows
   //    of its amounts are recorded (the act + its cancellation, for review), and the money returns in every account:
   //    a cancelled deduction goes back to the remainder, a cancelled deposit is removed from received cash, a cancelled envelope gets its balance back
-  applyVoidReply(msg, originals) {
+  applyVoidReply(msg, originals, rootMidOverride) {
     const lang = this.deps.lang.get();
-    const rootMid = msg.reply_to_message.message_id;
+    const rootMid = rootMidOverride || msg.reply_to_message.message_id;
 
     // 🔒 already cancelled? reassurance with no new rows (a second «امسح» / a queue retry)
     if (this.deps.txRepo.isVoided(rootMid)) {

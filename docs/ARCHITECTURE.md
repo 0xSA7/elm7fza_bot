@@ -52,13 +52,13 @@ declaring its layer and its one responsibility:
 | App.js | Entry | entry points: `pollUpdates`, `doPost`, `setup`, `doctor` (wiring + security audit + self-test + perf), `dailySummary`, `weeklyBackup` |
 | Migrations.js | Entry · one-time | old-data migrations, run manually from the editor |
 | AppContext.js | Composition | composition root: lazy singletons, `secrets()` |
-| Router.js | Routing | message gateway + reply-to-edit engine + cancellation (void) replies |
-| Commands.js | Routing | the 53 registered handlers (45 on the menu) + status/debug + manual debt entry + /hints + the /import and /history parsers + `looksLikeHistoryPaste` + the v63 preauth/capture/release family |
+| Router.js | Routing | message gateway + reply-to-edit engine + cancellation (void) replies + the v64 reply-root resolver (a recorded message or an /audit card) |
+| Commands.js | Routing | the 54 registered handlers (46 on the menu) + status/debug + manual debt entry + /hints + the /import and /history parsers + `looksLikeHistoryPaste` + the v63 preauth/capture/release family + the v64 /audit board and cards |
 | IntentRouter.js | Intelligence | the local brain: quick parse, zero AI calls |
 | IntelligenceService.js | Intelligence | extraction prompt + CORRECTION MODE for reply edits |
 | GeminiClient.js | Client | Gemini API wrapper: fallback models + the truncation guard (`salvageTruncatedJson`) |
-| TelegramClient.js | Client | Bot API wrapper |
-| FinanceService.js | Domain | reports, runway math, debt book, budget warnings, the v61 month figures (the /close seal numbers), the v62 simulations and zakat position, the v63 preauth book and report |
+| TelegramClient.js | Client | Bot API wrapper (send returns the message id, so /audit cards can register as reply targets) |
+| FinanceService.js | Domain | reports, runway math, debt book, budget warnings, the v61 month figures (the /close seal numbers), the v62 simulations and zakat position, the v63 preauth book and report, the v64 audit scan/report/card (with `auditFlagRows`, the pure engine) |
 | PlanService.js | Domain | v50 adaptive plan engine: cycle history, 8-step algorithm, health metrics |
 | BudgetService.js | Domain | v60 hybrid budget engine: the owner's ratio table (BUDGET_RATIOS property), the cycle/month window, zero-based allocation, per-envelope actuals (categories / repay_out / net earmarks), the debt avalanche (DEBT_RATES property) and the digest line |
 | Models.js | Domain | Transaction, ExtractionResult; AI category gate (closed list) |
@@ -253,6 +253,15 @@ it, which is exactly why cancellation needs no ledger changes), while
 `getAllRaw()` returns everything for backups and audit. `findByMessageId` /
 `existsByMessageId` skip void rows; `isVoided(mid)` answers whether a group
 is cancelled; `voidGroup()` writes the mirror rows.
+
+**The audit reply links (v64):** `/audit` cards are bot messages, not the
+user's recorded messages, so their ids live in a small registry instead of
+the sheet: `saveAuditLink(botMid, rootMid)` writes `AUDIT_LINKS` (Script
+Properties JSON, newest 100) and the dispatcher's `resolveReplyRoot(mid)`
+answers "what does a reply to this message edit?" for both kinds of target —
+a recorded message id found in the sheet, or a card id found in the
+registry. The edit engine (`handleEditReply`, `applyEdit`, `applyVoidReply`)
+takes the resolved root id as a parameter, so both paths share one engine.
 
 ### Transaction kinds (the debt book)
 
