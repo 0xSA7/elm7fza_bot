@@ -596,6 +596,18 @@ with the current reality line (remainder, allowance, burn, days left).
   plus months-to-clear for the debts.
 - `/whatif day 300` — if the daily allowance became 300: how many days the
   money actually lasts.
+- `/whatif اشتريت مساحة تخزين وماوس ب 5000ج` (v65) — say it in plain
+  Egyptian: the same brains that record a message simulate it instead. The
+  local parser answers first (zero tokens); if the sentence is too free it
+  goes to the one AI call — but everything runs dry, the sheet never moves.
+  The reply lists the rows the bot understood first (so you see exactly what
+  is being simulated), then the same cash-shock card with the net effect.
+  The math is the cash-honest counter's own per-kind bookkeeping (`rowsCashDelta`):
+  a purchase from an earmark releases the reservation first (dry `linkEarmarks`),
+  borrowed money and loan-funded purchases stay outside the counter by design
+  (the card says zero, not a fake shock), and other currencies stay outside
+  the EGP counter with an explicit note. Texts with no digit never reach the
+  AI (an extraction needs an amount) — the usage board answers instead.
 
 **`/zakat`** — zakat al-mal on the sheet's own numbers plus your inputs:
 
@@ -692,7 +704,7 @@ changes. Everything sits behind the `audit` flag on `/features`.
 | `/statement اسم` | 📄 one person's full account with the oldest unreturned portion's age |
 | `/report` | 📊 this month vs last month, top 5 items, burn rate |
 | `/close` | 🕯️ seal the month's official numbers into Snapshots; re-close diffs old → new, never blocks (v61) |
-| `/whatif +2000\|salary 30000\|day 300` | 🧪 the simulation: a cash shock, a hypothetical salary, or a chosen daily allowance (v62) |
+| `/whatif +2000\|salary 30000\|day 300\|بالكلام` | 🧪 the simulation: a cash shock, a hypothetical salary, a chosen daily allowance, or a plain Egyptian sentence simulated dry (v62/v65) |
 | `/zakat سعر 4200` | 🕌 the zakat calculator: cash + gold + assets + receivables − payables, nisab 85 g, 2.5% (v62) |
 | `/preauth فندق 5000` | 🅿️ a merchant's hold: the amount leaves the available cash now, spent only at capture; `/preauth` alone = the board (v63) |
 | `/capture فندق 4320` | 💳 settle the real bill: the hold is released, the expense is recorded, the difference returns (v63) |

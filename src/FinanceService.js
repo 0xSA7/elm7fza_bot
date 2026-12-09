@@ -224,6 +224,30 @@ class FinanceService {
              until: DateUtils.today(Math.max(0, Math.floor(st.remaining / r))), base: st };
   }
 
+  // 🧪 v65: the net EGP-counter movement a batch of HYPOTHETICAL rows would cause:
+  //    the /whatif free-text mode's calculator. It mirrors runwayStatus() per kind exactly
+  //    (the counter's own bookkeeping, NOT the KINDS.cash pocket map: a hold_in enters
+  //    the reserved bucket there and drops the available here), so simulating a batch
+  //    here can never disagree with what recording it would really do to the counter:
+  //    consumption and debt service out, income and returns in, reserves out and their
+  //    releases in, borrowed money (loan_in) and loan-funded purchases outside by design
+  //    (v49), other currencies their own separate ledgers. Pure: zero sheet access.
+  rowsCashDelta(rows) {
+    const base = CONFIG.BASE_CURRENCY || 'EGP';
+    let delta = 0, foreign = 0;
+    (rows || []).forEach(t => {
+      if ((t.currency || base) !== base) { foreign++; return; }
+      if (t.kind === 'income') delta += t.amount;
+      else if (t.kind === 'expense') { if (t.source !== 'loan') delta -= t.amount; }
+      else if (t.kind === 'repay_out' || t.kind === 'loan_out' ||
+               t.kind === 'hold_in' || t.kind === 'earmark' || t.kind === 'preauth') delta -= t.amount;
+      else if (t.kind === 'repay_in' || t.kind === 'hold_out' ||
+               t.kind === 'earmark_out' || t.kind === 'preauth_out') delta += t.amount;
+      // loan_in and *_off: outside the counter by design · void rows never carry cash
+    });
+    return { delta: delta, foreign: foreign };
+  }
+
   // 🕌 v62: the zakat position from the sheet · cash on hand is the cash-honest counter
   //    with the earmarks back in (they are your money, only reserved); what people owe
   //    you counts, what you owe people is deducted; holds (others' money) never count

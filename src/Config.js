@@ -1,7 +1,7 @@
 // ═══════════════ Configuration ═══════════════
 // Layer: Config · runtime constants: tabs, categories, the local brain, transaction kinds, polling and retries
 const CONFIG = {
-  VERSION: 64,
+  VERSION: 65,
   BASE_CURRENCY: 'EGP',   // 💱 the base currency of the runway, the plan and the reports · the rest are separate ledgers
   MODEL: 'gemini-3.8-flash',
   SHEETS: {
@@ -232,7 +232,7 @@ const CONFIG = {
     { command: 'doctor',       description: '🩺 فحص شامل، بيتصلح لوحده' },
     { command: 'cycle',        description: '🔁 تقرير دورة المرتب الحالية' },
     { command: 'budget',       description: '🧮 الميزانية الهجينة: كل جنيه له وظيفة' },
-    { command: 'whatif',       description: '🧪 محاكاة: /whatif +2000 أو salary 30000' },
+    { command: 'whatif',       description: '🧪 محاكاة: /whatif -2000 أو بالكلام' },
     { command: 'zakat',        description: '🕌 حاسبة الزكاة: /zakat سعر 4200' },
     { command: 'preauth',      description: '🅿️ حجز مسبق: /preauth فندق 5000' },
     { command: 'capture',      description: '💳 القبط: /capture فندق 4320' },

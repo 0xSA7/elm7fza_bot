@@ -13,6 +13,53 @@ The same announcements users receive on Telegram live in `src/Changelog.js`
 
 ---
 
+## v65 · المحاكاة بتفهم كلامك /whatif — 2026-12-10
+
+The 9/12 log fixes: the owner typed «/whatif اشتريت مساحة تخزين وماوس ب
+5000ج» and got the usage board (no pattern matched a plain sentence), then
+the manual `-5000` shock printed as «لو --5,000 ج». Both are fixed. +9 tests
+(406 total), menu 46.
+
+### 🧪 The free-text simulation (flag: `whatif`)
+
+A fourth mode after ±N / `salary N` / `day N`: any text carrying a digit
+that matches no pattern now runs through the same recording engines, **dry**:
+
+- The local `quickEntry` first (zero tokens); if it passes (too free a
+  sentence, say) the one AI call answers (`processText` — pure by
+  construction, the write lives in `persistAndReply`, never here). Nothing
+  touches the sheet: `txRepo` is never written, no reply target is
+  registered, and the log entry is `WHATIF_TEXT`.
+- The reply lists the **heard rows first** (the exact `displayLine` the save
+  reply would show, review marks included — an unknown category still maps
+  to «Other» ⚠️ through the closed gate), then the same cash-shock card with
+  the net effect, then honest notes.
+- `FinanceService.rowsCashDelta(rows)` is a new pure function: the net EGP
+  counter movement of a hypothetical batch, mirroring `runwayStatus()` per
+  kind exactly (NOT the `KINDS.cash` pocket map — a `hold_in` enters the
+  reserved bucket and drops the available). So the simulation can never
+  disagree with what recording the batch would really do.
+- `linkEarmarks` runs dry too (it reads a fresh marks copy each call): a
+  purchase from an earmarked purpose releases the reservation first, and
+  its `earmark_out` release row joins the heard list and the net.
+- Loans and loan-funded purchases stay outside the counter by design (v49)
+  → the card says **zero effect**, never a fake shock. Other currencies
+  stay outside the EGP counter with an explicit note. Both are honest
+  Egyptian-Arabic strings (`whatifHeard`, `whatifForeign`, `whatifOutside`).
+- Texts with no digit never reach the AI (an extraction needs an amount) —
+  the usage board answers, same as before. A text the engines can't turn
+  into transactions also falls back to the board.
+- `whatifUsage` gains the new example line; the menu description says
+  «بالكلام».
+
+### 🐛 The doubled minus
+
+`whatifCash`'s `{sign}{v}` was fed the raw sign plus `fmt(sim.delta)`
+where the delta is already negative, so `-5000` printed «لو --5,000 ج».
+The card now gets `Math.abs(sim.delta)` — the sign is supplied once.
+
+---
+
 ## v64 · المراجعة /audit — 2026-12-09
 
 The Sheet-correction ask: a review mechanism for wrong entries. `/audit`

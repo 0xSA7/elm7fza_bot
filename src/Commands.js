@@ -801,9 +801,12 @@ function parseImportLine(line, brain) {
 }
 
 // 🧪 v62: /whatif · the simulation (flag: whatif) · pure numbers, nothing is written.
-// Three modes: ±N (a cash shock on the counter), salary N (next cycle's plan + envelopes
-// from PlanService and BudgetService at a hypothetical salary) and day N (a chosen daily
-// allowance: how long the money lasts). Every reply opens with the current reality line.
+// Four modes: ±N (a cash shock on the counter), salary N (next cycle's plan + envelopes
+// from PlanService and BudgetService at a hypothetical salary), day N (a chosen daily
+// allowance: how long the money lasts) and 🆕 v65 free text (the owner's 9/12 sentence
+// about buying storage and a mouse for 5000): the same brains that record a message
+// (the local quickEntry first, then the AI) now SIMULATE it, and the extracted rows'
+// net cash effect rides into the same shock card. Every reply opens with the reality line.
 function whatifCommand(d, m, args) {
   const lang = d.lang.get();
   const fmt = function (v) { return TextUtils.fmt(Math.round(v)); };
@@ -824,7 +827,9 @@ function whatifCommand(d, m, args) {
     if (!st) return d.telegram.send(m.chat.id, I18n.t('whatifNoCycle', lang), { parse_mode: 'HTML' });
     const sim = d.finance.simulateCash((cash[1] === '-' ? -1 : 1) * Number(cash[2].replace(/,/g, '')));
     return d.telegram.send(m.chat.id, reality(st) + '\n\n' + I18n.t('whatifCash', lang, {
-      sign: cash[1], v: fmt(sim.delta), left: fmt(sim.remaining), old: fmt(st.remaining),
+      // 🐛 v65: the delta is already signed, {sign} supplies the sign ONCE; before, a
+      //    -5,000 shock printed with a doubled minus in the owner's 9/12 log
+      sign: cash[1], v: fmt(Math.abs(sim.delta)), left: fmt(sim.remaining), old: fmt(st.remaining),
       allow: fmt(sim.allowed), oldAllow: fmt(st.allowed),
       zero: sim.daysToZero === null ? '' : I18n.t('whatifZero', lang, { d: sim.daysToZero }),
       proj: fmt(sim.projEnd), icon: sim.projEnd >= 0 ? '🟢' : '🔴' }), { parse_mode: 'HTML' });
@@ -855,6 +860,52 @@ function whatifCommand(d, m, args) {
     return d.telegram.send(m.chat.id, reality(st) + '\n\n' + I18n.t('whatifDay', lang, {
       rate: fmt(sim.rate), d: sim.days, until: DateUtils.shortDate(sim.until),
       n: st.daysLeft, icon: sim.days >= st.daysLeft ? '🟢' : '🔴' }), { parse_mode: 'HTML' });
+  }
+
+  // 4) 🆕 v65: free text (the owner's 9/12 ask: «اشتريت مساحة تخزين وماوس ب 5000ج»). The strict
+  //    patterns above never matched a plain sentence, so the log fell straight to the usage
+  //    board while the owner was asking for the purchase simulation. Now the recording
+  //    engines run DRY: the local quickEntry first (zero tokens), then the one AI call
+  //    (processText is pure, the write lives in persistAndReply, never here). Only texts
+  //    carrying digits enter (an extraction needs an amount), and the answer is what
+  //    saving the batch would really do to the counter: linkEarmarks runs dry too (fresh
+  //    marks copy, its earmark_out release rows join the hypothetical batch), then
+  //    rowsCashDelta mirrors the counter per kind. The reply lists the heard rows first,
+  //    so the owner sees exactly WHAT was simulated before the numbers.
+  if (a && /[0-9٠-٩]/.test(a)) {
+    let rows = null, via = '';
+    if (d.brain) {
+      const intent = d.brain.quickEntry(d.brain.norm(a));
+      if (intent && intent.type === 'tx' && intent.transactions.length) { rows = intent.transactions; via = 'local'; }
+    }
+    if (!rows && d.ai) {
+      const result = d.ai.processText(a, m.message_id);
+      if (result && result.isTransaction && result.transactions.length) { rows = result.transactions; via = 'ai'; }
+    }
+    if (rows && rows.length) {
+      if (!st) return d.telegram.send(m.chat.id, I18n.t('whatifNoCycle', lang), { parse_mode: 'HTML' });
+      const linked = d.finance.linkEarmarks(rows);          // dry: fresh marks, nothing persists
+      const batch = linked.rows.concat(linked.extra);
+      const net = d.finance.rowsCashDelta(batch);
+      d.log.info('WHATIF_TEXT', via + ' · ' + batch.length + ' صف · ' + fmt(net.delta) + ' ج',
+        { updateId: m.message_id, lang: lang });
+      const heard = reality(st) + '\n\n' + I18n.t('whatifHeard', lang, {
+        rows: batch.map(function (r) { return '• ' + r.displayLine(lang); }).join('\n') });
+      const notes = (net.foreign ? '\n' + I18n.t('whatifForeign', lang, { n: net.foreign }) : '') +
+                    (linked.warning ? '\n' + linked.warning : '');
+      if (!net.delta)                                        // loans and loan-funded purchases stay
+        return d.telegram.send(m.chat.id,                    // outside the counter by design (v49)
+          heard + '\n\n' + I18n.t('whatifOutside', lang) + notes, { parse_mode: 'HTML' });
+      const sim = d.finance.simulateCash(net.delta);
+      return d.telegram.send(m.chat.id, heard + '\n\n' + I18n.t('whatifCash', lang, {
+        sign: net.delta < 0 ? '-' : '+', v: fmt(Math.abs(sim.delta)),
+        left: fmt(sim.remaining), old: fmt(st.remaining),
+        allow: fmt(sim.allowed), oldAllow: fmt(st.allowed),
+        zero: sim.daysToZero === null ? '' : I18n.t('whatifZero', lang, { d: sim.daysToZero }),
+        proj: fmt(sim.projEnd), icon: sim.projEnd >= 0 ? '🟢' : '🔴' }) + notes,
+        { parse_mode: 'HTML' });
+    }
+    // nothing extractable in the text → the usage board below (the same as before v65)
   }
 
   // no args (or junk): usage + the reality line when a cycle is running
