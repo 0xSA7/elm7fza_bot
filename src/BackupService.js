@@ -1,7 +1,9 @@
 // ═══════════════ Backups ═══════════════
 // Layer: Data · the compressed daily Drive sync
 class BackupService {
-  constructor(txRepo, props) { this.tx = txRepo; this.props = props; }
+  // 🗄️ v67: archiveRepo is optional so every pre-v67 sandbox and test keeps working;
+  //    when present, the jsonl keeps the FULL audit reference (live + archived rows)
+  constructor(txRepo, props, archiveRepo) { this.tx = txRepo; this.props = props; this.arch = archiveRepo || null; }
 
   folder() {
     const id = this.props.getProperty('DB_FOLDER_ID');
@@ -34,8 +36,10 @@ class BackupService {
   // ── transactions: the full data, compressed, refreshed on every change ──
   // 📝 v51: the RAW read including cancelled rows (getAllRaw), not just live ones · the backup is the audit reference:
   //    every original row and its cancellation row are both there, nothing ever leaves the ledger
+  //    🗄️ v67: archived rows are in the file too (the rows only changed address, the audit never loses them)
   syncTransactions() {
-    const rows = this.tx.getAllRaw();
+    const rows = this.tx.getAllRaw()
+      .concat(this.arch ? this.arch.getAllRaw() : []);
     const lines = rows.map(t => JSON.stringify(this.toRecord(t)));
     this.writeCompressed(CONFIG.BACKUP.TX_FILE, lines.join('\n'));
     this.writeFilePlain(CONFIG.BACKUP.META_FILE, JSON.stringify({

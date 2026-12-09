@@ -724,6 +724,78 @@ thresholds live in the `AUDIT` block of the config and every one is editable
 from Script Properties (`AUDIT_SPIKE_X`, `AUDIT_DUP_DAYS`, …) with zero code
 changes. Everything sits behind the `audit` flag on `/features`.
 
+## The credit card and cashback (v67)
+
+Buying on the credit card is not spending yet — it is money you owe the
+bank. The bot treats it exactly like a merchant's hold: the available cash
+drops the moment you buy (so you cannot spend the same money twice), the
+burn rate stays honest, and the real expense is recorded only when the
+statement settles.
+
+- «`/card موبايل 3500`» — bought on the credit card. The available cash
+  drops by 3,500 now; the bill is coming.
+- «`/card`» — the open-bill board: every unsettled purchase with its age, the
+  total the next statement will debit, and the cashback earned this cycle.
+- «`/cardpay`» — the statement settled: every open purchase is released and
+  becomes a real expense **in its own category** (موبايل lands in Personal
+  through the purpose dictionary), oldest first. Nothing is ever counted
+  twice: the reservation was already off your available cash.
+- «`/cardpay 5000`» — a partial payment: whole purchases settle oldest-first,
+  the rest stay open for the next bill.
+- «`/cashback 250`» — the program's money back: real cash in, never income
+  (it never opens a runway and never inflates your salary received).
+
+Zakat: the open bill appears as a card-due line (the reservation already
+took it out of the zakat cash — no double deduction). Free text knows the
+rules too: say «شريته بالكريديت» and the AI records a card row (run
+`migrateToV67` once after updating). Reply to an old `/card` message with a
+new one to replace it. The whole family sits behind the `credit_card` flag
+on `/features`.
+
+## The investments (v67)
+
+Money moved into an asset you still own — gold, a fund, a certificate. It
+leaves the available cash like lending money to a friend (never counted as
+consumption, so your burn rate stays honest) and comes back when you sell.
+
+- «`/invest ذهب 5000`» — money into the asset.
+- «`/sell ذهب 3000`» — sold part of it: the cash returns to the available.
+- «`/value ذهب 8000`» — record its current market value (an append-only
+  log; the latest value per asset wins).
+- «`/invest`» — the board: every asset at cost, the latest value when
+  recorded, the honest profit/loss with its percentage, and a closed
+  position with its realized result.
+
+Asset names normalize like people names («الدهب» and «دهب» are one asset)
+but stay literal by design — a genuinely different spelling is a different
+asset. Zakat keeps its manual inputs (`/zakat سعر` and `/zakat أصول`) —
+recording a value in both the board and the zakat inputs would count it
+twice, so the board's hint points at the zakat inputs instead. The family
+sits behind the `investments` flag on `/features`.
+
+## The yearly archive (v67)
+
+The Transactions tab grows forever and every report reads it whole. When the
+daily summary's read crosses the 10-second alarm, `/doctor` says so — and
+`/archive` is the prescribed fix:
+
+- «`/archive`» — move everything before January 1 of this year into the
+  append-only **Archive tab**: the rows only change address, nothing is ever
+  deleted, the daily snapshot still copies the whole file, and the Drive
+  jsonl keeps both tabs so the audit reference stays complete.
+- «`/archive 2026-06-01`» — an explicit cutoff.
+- «`/archive status`» — the dry preview: how many rows would move, how many
+  stay, the empty ghost rows, and the current measured read time.
+
+Safety rails: the cutoff is never newer than 30 days, never inside the
+active cycle, and a full copy of the whole file is taken before the first
+move. The command also trims the ghost rows (stray formatting that inflates
+every read) and re-measures the digest's own read path, so the doctor's red
+perf line heals with a real number. Archived rows stay out of the live
+reports by design (the sheet's Archive tab and the Drive backup keep them);
+reply-editing a pre-archive message is no longer possible — reply-fix the
+last 30 days and archive after that.
+
 ## Commands reference
 
 **Money views**
@@ -744,6 +816,13 @@ changes. Everything sits behind the `audit` flag on `/features`.
 | `/whatif +2000\|salary 30000\|day 300\|بالكلام` | 🧪 the simulation: a cash shock, a hypothetical salary, a chosen daily allowance, or a plain Egyptian sentence simulated dry (v62/v65) |
 | `/zakat سعر 4200` | 🕌 the zakat calculator: cash + gold + assets + receivables − payables, nisab 85 g, 2.5% (v62) |
 | `/preauth فندق 5000` | 🅿️ a merchant's hold: the amount leaves the available cash now, spent only at capture; `/preauth` alone = the board (v63) |
+| `/card موبايل 3500` | 💳 a credit purchase: reserves the available cash now, the bill settles it later; `/card` alone = the open-bill board (v67) |
+| `/cardpay [5000]` | 🧾 settle the statement: each purchase becomes a real expense in its category, oldest first; a partial amount leaves the rest open (v67) |
+| `/cashback 250` | 💵 the card program's money back: cash in, never income (v67) |
+| `/invest ذهب 5000` | 💰 money into an asset (gold, a fund, a certificate): out of the available, never counted as burn; `/invest` alone = the cost/value/P-L board (v67) |
+| `/sell ذهب 3000` | 💰 sold part of an asset: the cash returns to the available (v67) |
+| `/value ذهب 8000` | 📈 record the asset's current market value; the latest per asset wins the fold (v67) |
+| `/archive [2026-06-01\|status]` | 🗄️ the yearly archive: sealed years move verbatim to the Archive tab, ghost rows trim, the read is re-measured (v67) |
 | `/capture فندق 4320` | 💳 settle the real bill: the hold is released, the expense is recorded, the difference returns (v63) |
 | `/release فندق` | ↩️ cancel the hold: everything returns, nothing was spent; with an amount = a partial release (v63) |
 | `/audit` | 🔍 the review: lines up the suspicious entries («Other» needing review, abnormal amounts, distant dates, duplicates) and sends one card per group · reply to a card to fix it or cancel it (v64) |
@@ -807,13 +886,14 @@ changes. Everything sits behind the `audit` flag on `/features`.
 ## The daily digest
 
 Every night at 23:30 you get a summary before bed: income, spending, whether
-you're on pace for the runway, tomorrow's allowance, and (v60) one compact
-budget line — every spending envelope with its consumption percentage and its
-mark. If AI servers were busy,
+you're on pace for the runway, tomorrow's allowance, (v60) one compact
+budget line, (v66) your monthly commitments with the nearest due, and (v67)
+the open card bill when one exists. If AI servers were busy,
 the queue message is honest about it and confirms on success (up to 12h later).
 If reading the sheet ever takes longer than a second and a half, a small
 «⏱» line reports the measured time (v53): growth is a number before it becomes
-a problem; `/doctor` shows the exact figure.
+a problem; `/doctor` shows the exact figure, and `/archive` is the fix when
+the doctor's alarm fires.
 
 ## Good habits
 

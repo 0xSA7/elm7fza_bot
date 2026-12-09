@@ -123,6 +123,28 @@ class TransactionRepository extends SheetRepository {
     this._memo = null;
   }
 
+  // 🗄️ v67: the ghost-row trim · getLastRow() believes formatting, not data: stray paint or
+  //    a far-away space inflates the range every read pulls (a slow sheet for no reason).
+  //    The true last row is the deepest row with any real value in the 11 columns; every
+  //    row below it is deleted. Values are never touched, and the memo resets.
+  trimGhostRows() {
+    const sh = this.open();
+    const last = sh.getLastRow();
+    if (last < 2) return 0;
+    const vals = sh.getRange(1, 1, last, this.headers.length).getValues();
+    let trueLast = 1;                       // the header row always counts
+    for (let i = 1; i < vals.length; i++) {
+      for (let j = 0; j < this.headers.length; j++) {
+        const v = vals[i][j];
+        if (v !== '' && v !== null && v !== undefined) { trueLast = i + 1; break; }
+      }
+    }
+    const ghost = last - trueLast;
+    if (ghost > 0) sh.deleteRows(trueLast + 1, ghost);
+    this._memo = null;
+    return Math.max(0, ghost);
+  }
+
   deleteLast() {
     const sh = this.open();
     if (sh.getLastRow() < 2) return null;
@@ -327,6 +349,68 @@ class InstallmentsRepository extends SheetRepository {
   recordClose(name, messageId) {
     this.append([DateUtils.today(), 'close', String(name || '').trim(), 0, 0, 1, '', messageId || '']);
   }
+}
+
+// 🗄️ v67: the annual archive · the sealed years move here (whole rows, verbatim, with
+//    the archival stamp in the extra column), so the live Transactions tab stays small and
+//    the daily reads stay fast. Append-only like everything else: nothing is deleted, the
+//    rows only change address; the daily/weekly snapshot copies the whole file anyway.
+class ArchiveRepository extends SheetRepository {
+  constructor() { super(CONFIG.SHEETS.ARCHIVE, CONFIG.ARCHIVE_HEADERS); }
+
+  // the rows as Transaction objects · the 12th cell (the stamp) is extra cargo fromRow ignores
+  getAllRaw() {
+    return this.readAll().map(r => Transaction.fromRow(r));
+  }
+  count() { return Math.max(0, this.lastRow() - 1); }
+
+  // a row moves in: the 11 original cells plus the stamp of the move
+  appendArchived(row) {
+    this.append(row.concat([new Date()]));
+  }
+}
+
+// 📈 v69: the investment valuations · append-only events (the latest per asset wins the
+//    fold), self-creating on first use like Snapshots and Installments. The cash movements
+//    themselves are invest/divest rows in Transactions; this tab holds the market values
+//    the owner records with /value, so the board can show the honest P/L.
+class InvestmentValuesRepository extends SheetRepository {
+  constructor() { super(CONFIG.SHEETS.INVESTVALS, CONFIG.INVESTVAL_HEADERS); }
+
+  _parse(r) {
+    return { date: DateUtils.normalizeIso(DateUtils.normalizeCell(r[0])),
+             asset: String(r[1] || '').trim(), value: Number(r[2]) || 0,
+             note: String(r[3] || ''), messageId: String(r[4] || '') };
+  }
+
+  events() { return this.readAll().map(r => this._parse(r)); }
+
+  // the fold: the latest value per asset name (normalized) wins
+  latest() {
+    const by = {};
+    this.events().forEach(function (e) {
+      if (!e.asset) return;
+      by[normAssetName(e.asset)] = { asset: e.asset, value: e.value, date: e.date };
+    });
+    return by;
+  }
+
+  recordValue(asset, value, note, messageId) {
+    this.append([DateUtils.today(), String(asset || '').trim(), value, note || '', messageId || '']);
+  }
+}
+
+// 🗺️ v69: asset-name matching with the same normalization discipline as people and
+//    commitments (diacritics, alef forms, ta-marbuta): «الدهب» and «دهب» are one asset
+function normAssetName(s) {
+  return String(s || '')
+    .replace(/[\u064B-\u0652\u0640]/g, '')
+    .replace(/[\u0622\u0623\u0625]/g, '\u0627')
+    .replace(/\u0629/g, '\u0647')
+    .replace(/^ال/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
 }
 
 // 📝 the new log: structured + records everything + rotation with a Drive archive

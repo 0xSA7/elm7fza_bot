@@ -1,20 +1,34 @@
 // ═══════════════ Configuration ═══════════════
 // Layer: Config · runtime constants: tabs, categories, the local brain, transaction kinds, polling and retries
 const CONFIG = {
-  VERSION: 66,
+  VERSION: 67,
   BASE_CURRENCY: 'EGP',   // 💱 the base currency of the runway, the plan and the reports · the rest are separate ledgers
   MODEL: 'gemini-3.8-flash',
   SHEETS: {
     TX: 'Transactions', CATEGORIES: 'Categories', BUDGETS: 'Budgets',
     LOG: 'Log', PROMPTS: 'Prompts', DASHBOARD: 'Dashboard',
     RETRY: 'RetryQueue', RUNWAY: 'Runway', SNAPSHOTS: 'Snapshots',
-    INSTALLMENTS: 'Installments',
+    INSTALLMENTS: 'Installments', ARCHIVE: 'Archive', INVESTVALS: 'Investments',
+  },
+  // 🗄️ v67: the annual archive · the sealed years leave the live Transactions tab (the
+  //    daily reads stay fast) and live on in their own append-only tab, same headers
+  //    plus the archival stamp, inside the same file the snapshots copy every day
+  ARCHIVE_HEADERS: ['Date', 'Amount', 'Currency', 'Type', 'Category', 'Note',
+                    'Original Message', 'Message ID', 'Created At', 'Source', 'Void Ref',
+                    'Archived At'],
+  // 🗄️ v67: the archive knobs · MIN_KEEP_DAYS = the freshest a cutoff may be, so a
+  //    slip can never seal yesterday; the default cutoff is January 1 of this year
+  ARCHIVE: {
+    MIN_KEEP_DAYS: 30
   },
   RUNWAY_HEADERS: ['Status', 'Start', 'End', 'Amount', 'Updated At'],
   // 📅 v66: the monthly commitments · an append-only event log (add/close), the fold takes
   //    the latest add per name · payments themselves are plain expenses, the tab holds the
   //    schedule only · the tab self-creates on first use, like Snapshots (no migration)
   INSTALLMENT_HEADERS: ['Date', 'Action', 'Name', 'Monthly', 'Months', 'Due Day', 'Note', 'Message ID'],
+  // 📈 v69: the investment valuations · append-only (the latest per asset wins the fold),
+  //    the cash movements themselves are invest/divest rows in Transactions
+  INVESTVAL_HEADERS: ['Date', 'Asset', 'Value', 'Note', 'Message ID'],
   // 📅 v66: the commitments knobs · DUE_SOON_DAYS = the bell threshold on the board and digest
   INSTALLMENTS: {
     DUE_SOON_DAYS: 5
@@ -131,6 +145,19 @@ const CONFIG = {
     //    station): available cash drops the moment the hold lands, spending happens only at capture
     preauth:      { sign: '',  icon: '🅿️', strKey: 'kPreauth',    cash: 0 },
     preauth_out:  { sign: '',  icon: '🅿️', strKey: 'kPreauthOut', cash: 0 },
+    // 💳 v68: the credit card · a purchase on the card bill: the available cash drops the
+    //    moment it lands (the same reserved pocket as preauths), nothing is spent until
+    //    /cardpay settles the statement and the real expense lands in its category
+    card:         { sign: '',  icon: '💳', strKey: 'kCard',       cash: 0 },
+    card_out:     { sign: '',  icon: '💳', strKey: 'kCardOut',    cash: 0 },
+    // 💵 v68: the cashback · the card program's money back: real cash in, never income
+    //    (it never opens a runway and never inflates the salary received)
+    cashback:     { sign: '+', icon: '💵', strKey: 'kCashback',   cash: 1 },
+    // 💰 v69: investments · my own money leaving the pocket into an asset I still own
+    //    (gold, a fund, a certificate): cash out like lending, never consumption (the burn
+    //    rate stays honest), the sale (divest) brings the cash back the same way
+    invest:       { sign: '−', icon: '💰', strKey: 'kInvest',     cash: -1 },
+    divest:       { sign: '+', icon: '💰', strKey: 'kDivest',     cash: 1 },
     // ❌ v51: the cancellation row · a mirror of the original movement with its reference in the Void Ref column.
     //    never counted in any report or counter, but it keeps «امسح» reviewable:
     //    the money returns (deduction or deposit) without deleting any row from the sheet
@@ -141,6 +168,8 @@ const CONFIG = {
   HOLD_KINDS: ['hold_in', 'hold_out'],       // 🤝 holds: money with me that is not mine
   EARMARK_KINDS: ['earmark', 'earmark_out'], // ✋ earmarks: my money reserved for a purpose
   PREAUTH_KINDS: ['preauth', 'preauth_out'], // 🅿️ v63: a merchant's hold on my money
+  CARD_KINDS: ['card', 'card_out'],           // 💳 v68: the credit-card bill pocket
+  INVEST_KINDS: ['invest', 'divest'],        // 💰 v69: money moved into assets and back
 
   // 📋 v47 the spending plan: whenever a new runway opens from income, the receipt is split over these buckets
   //    the percentages change with /plan 55 5 10 15 15 (same order) and are saved in the RUNWAY_PLAN property
@@ -248,6 +277,13 @@ const CONFIG = {
     { command: 'release',      description: '↩️ فك الحجز: /release فندق' },
     { command: 'install',      description: '📅 قسط أو التزام: /install لابتوب 1500 8' },
     { command: 'uninstall',    description: '✅ قفل التزام: /uninstall لابتوب' },
+    { command: 'card',         description: '💳 شريت بالكريديت: /card موبايل 3500' },
+    { command: 'cardpay',      description: '🧾 سددت فاتورة الكارت: /cardpay' },
+    { command: 'cashback',     description: '💵 كاش باك رجع: /cashback 250' },
+    { command: 'invest',       description: '💰 استثمار: /invest ذهب 5000' },
+    { command: 'sell',         description: '💰 بعت أصل: /sell ذهب 3000' },
+    { command: 'value',        description: '📈 قيمة أصل دلوقتي: /value ذهب 8000' },
+    { command: 'archive',       description: '🗄️ أرشيف السنين: خفّف الشيت' },
     { command: 'runway',       description: '✈️ العداد: /runway 2026-10-28 2026-11-30' },
     { command: 'salary',       description: '💼 سجّل المرتب وافتح الدورة: /salary 8400' },
     { command: 'last',         description: 'آخر ٥ حركات' },
@@ -297,10 +333,10 @@ const CONFIG = {
       audit:         { label: '🔍 مراجعة التسجيلات (/audit)', def: true },
       whatif:        { label: '🧪 المحاكاة (/whatif)', def: true },
       zakat:         { label: '🕌 حاسبة الزكاة (/zakat)', def: true },
-      investments:   { label: '💰 الاستثمار (لسه ما اتبنى)', def: false, soon: true },
+      investments:   { label: '💰 الاستثمار (/invest)', def: true },
       preauth:       { label: '🅿️ الحجز المسبق (/preauth)', def: true },
       installments:  { label: '📅 الأقساط والالتزامات (/install)', def: true },
-      credit_card:   { label: '💳 الكريديت والكاش باك (لسه ما اتبنى)', def: false, soon: true }
+      credit_card:   { label: '💳 الكريديت والكاش باك (/card)', def: true }
     }
   },
 

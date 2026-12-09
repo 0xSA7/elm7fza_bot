@@ -23,6 +23,10 @@ const AppContext = {
   snapshotRepo() { return this._cache.snaps || (this._cache.snaps = new SnapshotRepository()); },
   // 📅 v66: the commitments schedule (/install) · append-only events, the fold takes the latest
   installmentsRepo() { return this._cache.inst || (this._cache.inst = new InstallmentsRepository()); },
+  // 🗄️ v67: the sealed years (/archive) · the rows only change address, nothing is deleted
+  archiveRepo() { return this._cache.arch || (this._cache.arch = new ArchiveRepository()); },
+  // 📈 v69: the investment valuations (/value) · append-only, the latest per asset wins
+  investmentValuesRepo() { return this._cache.iv || (this._cache.iv = new InvestmentValuesRepository()); },
   promptRepo()   { return this._cache.prompts  || (this._cache.prompts  = new PromptRepository()); },
 
   telegram() { return this._cache.tg || (this._cache.tg = new TelegramClient(this.secrets().token, this.logRepo())); },
@@ -31,7 +35,9 @@ const AppContext = {
   lang()     { return this._cache.lang || (this._cache.lang = new LanguageService(this.props())); },
   backup()   {
     if (!this._cache.backup) {
-      const b = new BackupService(this.txRepo(), this.props());
+      // 🗄️ v67: the archive repo rides in as the 3rd dep (optional) so the jsonl keeps the
+      //    FULL audit reference - archived rows are in the file, not out of it
+      const b = new BackupService(this.txRepo(), this.props(), this.archiveRepo());
       this._cache.backup = b;
       this.logRepo().attachBackup(b);
     }
@@ -43,9 +49,11 @@ const AppContext = {
   finance() {
     // 📅 v66: the installments repo rides in as the 5th dep (optional: every pre-v66 sandbox
     //    and test keeps working; the board just reports an empty list without it)
+    // 📈 v69: the valuations repo rides the same way as the 6th (optional, same reason)
     return this._cache.fin ||
         (this._cache.fin = new FinanceService(this.txRepo(), this.budgetRepo(), this.lang(),
-                                             this.runwayRepo(), this.installmentsRepo()));
+                                             this.runwayRepo(), this.installmentsRepo(),
+                                             this.investmentValuesRepo()));
   },
   plan() {
     // 🧮 v50: the adaptive plan · the §7 engine of the design plan
@@ -92,6 +100,8 @@ const AppContext = {
       plan: this.plan(),
       budget: this.budgetService(),
       budgets: this.budgetRepo(),
+      archiveRepo: this.archiveRepo(),
+      investvalsRepo: this.investmentValuesRepo(),
     }));
   },
   polling() {

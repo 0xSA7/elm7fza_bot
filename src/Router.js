@@ -485,8 +485,11 @@ const DELETE_WORDS = ['امسح', 'امسحي', 'امسحها', 'احذف', 'ا�
 //    any other command (reports, reads, /import and /salary) works normally even as a reply
 //    🅿️ v63: /preauth joined · editing an old hold by reply replaces it (capture/release stay
 //    settlement commands and always work normally)
+//    💳 v68 / 💰 v69: /card /invest /sell joined the same way (the purchase or the movement
+//    itself is the recorder; /cardpay and /value are settlements and valuations, never recorders)
 const TX_EDIT_CMDS = ['spend', 'aside', 'unaside', 'hold', 'unhold',
-  'lent', 'borrowed', 'repaid', 'collected', 'lentold', 'borrowedold', 'preauth'];
+  'lent', 'borrowed', 'repaid', 'collected', 'lentold', 'borrowedold', 'preauth',
+  'card', 'invest', 'sell'];
 
 function isDeleteIntent(text) {
   const t = String(text || '')

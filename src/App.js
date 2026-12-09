@@ -83,11 +83,14 @@ function dailySummary() {
   const hybrid = FeatureFlags.isEnabled('hybrid_budget') ? AppContext.budgetService().digestLine(lang) : '';
   // 📅 v66: the commitments line · the monthly burden and the nearest due (flag: installments)
   const inst = FeatureFlags.isEnabled('installments') ? AppContext.finance().installmentsDigestLine() : '';
+  // 💳 v68: the open card bill line · only when a bill is actually open (flag: credit_card)
+  const card = FeatureFlags.isEnabled('credit_card') ? AppContext.finance().cardDigestLine() : '';
   AppContext.telegram().send(AppContext.secrets().chatId,
     (lang === 'ar' ? '🌙 قبل ما تنام:\n\n' : '🌙 End of day:\n\n') + body +
     (anomaly ? '\n\n' + anomaly : '') +
     (hybrid ? '\n\n' + hybrid : '') +
-    (inst ? '\n\n' + inst : '') + PerfMeter.footer(lang));
+    (inst ? '\n\n' + inst : '') +
+    (card ? '\n\n' + card : '') + PerfMeter.footer(lang));
 }
 
 // 🗓️ v52: the weekly deep backup · the trigger calls it (Saturday 5am by default)
@@ -332,6 +335,65 @@ function doctor() {
     if (CONFIG.FEATURES.OPTIONAL.installments.soon)
       throw new Error('فيتشر الأقساط لسه معلّم قريب، راجع FEATURES');
   });
+  check('الأرشيف: التاب والأمر والقص والقياس', function () {
+    // 🗄️ v67: the annual archive · the sealed years move verbatim into their own tab,
+    //    the ghost rows trim, the digest read is re-measured so this very check heals
+    if (!CONFIG.SHEETS.ARCHIVE || !CONFIG.ARCHIVE_HEADERS || !CONFIG.ARCHIVE)
+      throw new Error('إعدادات الأرشيف ناقصة، شغّل آخر نسخة من الكود');
+    if (typeof ArchiveRepository !== 'function' ||
+        typeof AppContext.archiveRepo().appendArchived !== 'function' ||
+        typeof AppContext.txRepo().trimGhostRows !== 'function')
+      throw new Error('مستودع الأرشيف أو القص ناقص، شغّل آخر نسخة من الكود');
+    const map = AppContext.commands().map;
+    if (typeof map.archive !== 'function' || typeof archiveCommand !== 'function' ||
+        typeof planArchiveRows !== 'function')
+      throw new Error('أمر الأرشيف ناقص، شغّل آخر نسخة من الكود');
+  });
+  check('الكريديت: الأنواع والعداد والأوامر والسجل', function () {
+    // 💳 v68: the credit card family · the reservation pocket, the settlement engine,
+    //    the cashback that is never income, and the flag real on /features
+    if (!CONFIG.KINDS.card || !CONFIG.KINDS.card_out || !CONFIG.KINDS.cashback ||
+        !CONFIG.CARD_KINDS)
+      throw new Error('أنواع الكريديت ناقصة، شغّل آخر نسخة من الكود');
+    const map = AppContext.commands().map;
+    if (typeof map.card !== 'function' || typeof map.cardpay !== 'function' ||
+        typeof map.cashback !== 'function' || typeof cardCommand !== 'function' ||
+        typeof cardpayCommand !== 'function' || typeof cashbackCommand !== 'function')
+      throw new Error('أوامر الكريديت ناقصة، شغّل آخر نسخة من الكود');
+    const f = AppContext.finance();
+    if (typeof f.cardBook !== 'function' || typeof f.cardReport !== 'function' ||
+        typeof f.cardDigestLine !== 'function' || typeof cardOpenRows !== 'function' ||
+        typeof settleCardRows !== 'function')
+      throw new Error('محرك الكريديت ناقص، شغّل آخر نسخة من الكود');
+    if (CONFIG.FEATURES.OPTIONAL.credit_card.soon)
+      throw new Error('فيتشر الكريديت لسه معلّم قريب، راجع FEATURES');
+    if (TX_EDIT_CMDS.indexOf('card') === -1)
+      throw new Error('تعديل الكارت بالريبلاي ناقص');
+  });
+  check('الاستثمار: الأنواع والتقييمات والأوامر', function () {
+    // 💰 v69: the investments family · money into assets and back (never consumption),
+    //    the valuations fold in its own append-only tab, the flag real on /features
+    if (!CONFIG.KINDS.invest || !CONFIG.KINDS.divest || !CONFIG.INVEST_KINDS ||
+        !CONFIG.INVESTVAL_HEADERS || !CONFIG.SHEETS.INVESTVALS)
+      throw new Error('أنواع الاستثمار ناقصة، شغّل آخر نسخة من الكود');
+    if (typeof InvestmentValuesRepository !== 'function' ||
+        typeof AppContext.investmentValuesRepo().latest !== 'function')
+      throw new Error('مستودع التقييمات ناقص، شغّل آخر نسخة من الكود');
+    const map = AppContext.commands().map;
+    if (typeof map.invest !== 'function' || typeof map.sell !== 'function' ||
+        typeof map.value !== 'function' || typeof investCommand !== 'function' ||
+        typeof sellCommand !== 'function' || typeof valueCommand !== 'function' ||
+        typeof parseAssetEntry !== 'function')
+      throw new Error('أوامر الاستثمار ناقصة، شغّل آخر نسخة من الكود');
+    const f = AppContext.finance();
+    if (typeof f.investBook !== 'function' || typeof f.investReport !== 'function' ||
+        typeof normAssetName !== 'function')
+      throw new Error('محرك الاستثمار ناقص، شغّل آخر نسخة من الكود');
+    if (AppContext.ai().buildPrompt('test').indexOf('cardkind') === -1)
+      throw new Error('قواعد v67 (cardkind) مش في البرومبت، شغّل migrateToV67');
+    if (CONFIG.FEATURES.OPTIONAL.investments.soon)
+      throw new Error('فيتشر الاستثمار لسه معلّم قريب، راجع FEATURES');
+  });
   check('الهستوري والباكاب الأسبوعي: أوامر v52', function () {
     // 📜🗓️ v52: design plan §8 (reports) + §6 (historical logging)
     if (typeof resolveHistoryDates !== 'function' ||
@@ -353,9 +415,10 @@ function doctor() {
   });
   check('⏱ الأداء: آخر قراءة للملخص اليومي = ' + PerfMeter.line('dailySummary', 'ar'), function () {
     // v53: measured, not felt. At 10s a read the yearly archive is due (ARCHITECTURE.md).
+    //    🗄️ v67: the fix now has a command - /archive seals the old years and re-measures here
     const v = PerfMeter.read('dailySummary');
     if (v && v.ms >= PERF_ALARM_MS)
-      throw new Error(v.ms + 'ms · وقت الأرشفة السنوية (docs/ARCHITECTURE.md)');
+      throw new Error(v.ms + 'ms · وقت الأرشفة السنوية: ابعت /archive (الأرقام: /archive status)');
   });
   check('🧪 الانحدار: /selftest مسجل وكل العينات خضرا (dry-run)', function () {
     // v53: the doctor checks the wiring, the self-test checks the logic. Run it here

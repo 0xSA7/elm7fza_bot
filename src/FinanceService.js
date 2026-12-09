@@ -3,9 +3,11 @@
 class FinanceService {
   // 📅 v66: installRepo (the commitments event log) is optional so every pre-v66 sandbox
   //    and wiring keeps working unchanged; the board just reports an empty list without it
-  constructor(txRepo, budgetRepo, langService, runwayRepo, installRepo) {
+  // 📈 v69: vals (the investment valuations) rides the same way as the 6th optional dep
+  constructor(txRepo, budgetRepo, langService, runwayRepo, installRepo, vals) {
     this.tx = txRepo; this.budgets = budgetRepo; this.i18n = langService; this.runway = runwayRepo || null;
     this.inst = installRepo || null;
+    this.vals = vals || null;
   }
   t(key, params) { return I18n.t(key, this.i18n.get(), params); }
 
@@ -56,13 +58,17 @@ class FinanceService {
   //    must stay off the counter (its badge was silently stripped here before, so a loan-funded
   //    purchase wrongly entered the salary counter) and a captured preauth is already fully
   //    explained by its preauth_out release row. Neither source is ever rewritten here.
+  //    💳 v67: 'card:<purpose>' is the same foreign family (the v63 incident's twin): a settled
+  //    card purchase is already fully explained by its card_out release row, so the earmark
+  //    engine must never rewrite it - locked by a regression test.
   linkEarmarks(transactions) {
     const marks = this.holdsBook().marks;   // {purpose: {EGP: balance}}
     const extra = [];
     let warning = '';
     (transactions || []).forEach(t => {
       if (t.kind !== 'expense') return;
-      if (t.source === 'loan' || String(t.source).indexOf('preauth:') === 0) return;
+      if (t.source === 'loan' || String(t.source).indexOf('preauth:') === 0 ||
+          String(t.source).indexOf('card:') === 0) return;
       let purpose = '';
       if (String(t.source).indexOf('earmark:') === 0) purpose = t.source.slice(8).trim();
       else if (t.source) purpose = this.findEnvelope(marks, t.source) || '';
@@ -156,7 +162,8 @@ class FinanceService {
     const rw = this.runway ? this.runway.getActive() : null;
     if (!rw) return null;
     const base = CONFIG.BASE_CURRENCY || 'EGP';
-    let inSince = 0, spentSince = 0, loanFunded = 0, debtNet = 0, holdNet = 0, markNet = 0, preauthNet = 0;
+    let inSince = 0, spentSince = 0, loanFunded = 0, debtNet = 0, holdNet = 0, markNet = 0, preauthNet = 0,
+        cardNet = 0, cashbackNet = 0, investNet = 0;
     this.tx.getAll().forEach(t => {
       if (t.date < rw.start || t.date > rw.end) return;
       if ((t.currency || base) !== base) return;          // the runway is EGP · other currencies are separate ledgers
@@ -178,9 +185,19 @@ class FinanceService {
       //    gives it back; the captured expense itself lands in spentSince like any real spend
       else if (t.kind === 'preauth') preauthNet += t.amount;
       else if (t.kind === 'preauth_out') preauthNet -= t.amount;
+      // 💳 v68: a card purchase reserves the same way (the bill is coming), /cardpay settles
+      //    and the real expense lands in spentSince; the cashback is money in that is never income
+      else if (t.kind === 'card') cardNet += t.amount;
+      else if (t.kind === 'card_out') cardNet -= t.amount;
+      else if (t.kind === 'cashback') cashbackNet += t.amount;
+      // 💰 v69: investing moves my money into an asset (out of the pocket, never consumption,
+      //    so the burn rate stays honest), selling brings it back
+      else if (t.kind === 'invest') investNet -= t.amount;
+      else if (t.kind === 'divest') investNet += t.amount;
     });
-    const reserved = Math.max(0, holdNet) + Math.max(0, markNet) + Math.max(0, preauthNet);
-    const remaining = inSince + debtNet - spentSince - reserved;
+    const reserved = Math.max(0, holdNet) + Math.max(0, markNet) + Math.max(0, preauthNet) +
+                     Math.max(0, cardNet);
+    const remaining = inSince + debtNet + investNet + cashbackNet - spentSince - reserved;
     const today = DateUtils.today();
     const daysLeft = Math.max(0, Math.round((new Date(rw.end) - new Date(today)) / 86400000) + 1);
     const elapsed = Math.max(1, Math.round((new Date(today) - new Date(rw.start)) / 86400000) + 1);
@@ -190,7 +207,8 @@ class FinanceService {
              icon: burn <= allowed ? '🟢' : '🔴', end: rw.end, start: rw.start,
              inSince: inSince, spentSince: spentSince, reserved: reserved,
              debtNet: debtNet, loanFunded: loanFunded,
-             holdNet: holdNet, markNet: markNet, preauthNet: preauthNet };   // v62: raw parts (zakat cash math · v63: preauth too)
+             holdNet: holdNet, markNet: markNet, preauthNet: preauthNet,
+             cardNet: cardNet, cashbackNet: cashbackNet, investNet: investNet };   // v62: raw parts (zakat cash math · v63: preauth · v68: card · v69: invest)
   }
 
   runwayLine() {
@@ -243,9 +261,11 @@ class FinanceService {
       if (t.kind === 'income') delta += t.amount;
       else if (t.kind === 'expense') { if (t.source !== 'loan') delta -= t.amount; }
       else if (t.kind === 'repay_out' || t.kind === 'loan_out' ||
-               t.kind === 'hold_in' || t.kind === 'earmark' || t.kind === 'preauth') delta -= t.amount;
+               t.kind === 'hold_in' || t.kind === 'earmark' || t.kind === 'preauth' ||
+               t.kind === 'card' || t.kind === 'invest') delta -= t.amount;
       else if (t.kind === 'repay_in' || t.kind === 'hold_out' ||
-               t.kind === 'earmark_out' || t.kind === 'preauth_out') delta += t.amount;
+               t.kind === 'earmark_out' || t.kind === 'preauth_out' ||
+               t.kind === 'card_out' || t.kind === 'cashback' || t.kind === 'divest') delta += t.amount;
       // loan_in and *_off: outside the counter by design · void rows never carry cash
     });
     return { delta: delta, foreign: foreign };
@@ -256,15 +276,26 @@ class FinanceService {
   //    you counts, what you owe people is deducted; holds (others' money) never count
   //    🅿️ v63: an open preauth is your money too (the merchant owes you the service or the
   //    cash back), so it returns inside the zakat cash like an earmark
+  //    💳 v68: an open card purchase is the reverse of a preauth: money you owe the bank.
+  //    The reserved pocket already took it out of `remaining`, so the zakat cash needs no
+  //    second subtraction - cardDue only rides along for a transparency line in the report
+  //    💰 v69 DELIBERATE SCOPE: investments stay OUT of the automatic base (gold already has
+  //    its own ZAKAT_GOLD × price input and the rest its ZAKAT_ASSETS) - recording an asset
+  //    value in both places would count it twice, so the board reminds instead
   zakatPosition() {
     const base = CONFIG.BASE_CURRENCY || 'EGP';
-    const out = { cash: 0, earmarked: 0, preauth: 0, dueEgp: 0, owedEgp: 0, hasCycle: false };
+    const out = { cash: 0, earmarked: 0, preauth: 0, dueEgp: 0, owedEgp: 0,
+                  cardDue: 0, hasCycle: false };
     const st = this.runwayStatus();
     if (st) {
       out.hasCycle = true;
       out.earmarked = Math.max(0, st.markNet || 0);
       out.preauth = Math.max(0, st.preauthNet || 0);
-      out.cash = st.remaining + out.earmarked + out.preauth;   // reserved earmarks and holds on merchants are yours too
+      out.cardDue = Math.max(0, st.cardNet || 0);
+      // reserved earmarks and merchant holds are yours too · an open card purchase already
+      // left the payable out of `remaining` (the reserved pocket subtracts it once), so the
+      // base needs no second deduction - cardDue rides along for the report line only
+      out.cash = st.remaining + out.earmarked + out.preauth;
     }
     try {
       const book = this.debtBook();
@@ -592,6 +623,120 @@ class FinanceService {
       m: TextUtils.fmt(book.monthlyTotal), n: book.items.length,
       name: TextUtils.esc(first.name), due: DateUtils.shortDate(first.nextDue),
       d: first.daysToDue, bell: first.dueSoon ? ' 🔔' : '' });
+  }
+
+  // ═══ 💳 v68: the credit card family (flag: credit_card) ═══
+  // A purchase on the card bill is NOT spending yet: it reserves the same pocket as a
+  // preauth (the available cash drops, the burn stays untouched) until /cardpay settles
+  // the statement - then every settled purchase releases its reservation in full and the
+  // real expense lands in its category (source=card:<purpose>), exactly like a capture.
+  // The cashback is money in that is never income (never opens a runway).
+
+  // 🧮 the open card board · every purchase not yet settled, oldest first, per currency
+  cardBook() {
+    const base = CONFIG.BASE_CURRENCY || 'EGP';
+    const open = cardOpenRows(this.tx.getAll());
+    let openEgp = 0;
+    open.forEach(function (t) { if ((t.currency || base) === base) openEgp += t.amount; });
+    // the cashback earned inside the current cycle (money back is not income, but it counts)
+    const rw = this.runway ? this.runway.getActive() : null;
+    let cashbackCycle = 0;
+    if (rw) {
+      this.tx.getAll().forEach(function (t) {
+        if (t.kind === 'cashback' && (t.currency || base) === base &&
+            t.date >= rw.start && t.date <= rw.end) cashbackCycle += t.amount;
+      });
+    }
+    return { open: open, openEgp: openEgp, cashbackCycle: cashbackCycle };
+  }
+
+  // 🖨️ the /card board · the open bill (what the next statement will debit), the ages,
+  //    the cashback inside the cycle, and the hints
+  cardReport() {
+    const book = this.cardBook();
+    const base = CONFIG.BASE_CURRENCY || 'EGP';
+    if (!book.open.length)
+      return this.t('cardNone');
+    const lines = book.open.map(t =>
+      '• ' + TextUtils.esc(t.category) + ': <b>' + TextUtils.fmt(t.amount) + '</b> ' + t.currency +
+      '\n    ' + this.t('cardSince', { d: DateUtils.shortDate(t.date) })).join('\n');
+    return '💳 <b>' + this.t('cardTitle') + '</b>\n\n' + lines + '\n\n' +
+      this.t('cardTotal', { v: TextUtils.fmt(book.openEgp), n: book.open.length, cur: base }) +
+      (book.cashbackCycle >= 0.5
+        ? '\n' + this.t('cardCashback', { v: TextUtils.fmt(book.cashbackCycle) }) : '') +
+      '\n\n' + this.t('cardHint');
+  }
+
+  // 🌙 one compact line for the nightly digest · only when a bill is actually open
+  cardDigestLine() {
+    const book = this.cardBook();
+    if (!book.open.length) return '';
+    return this.t('digestCard', { v: TextUtils.fmt(book.openEgp), n: book.open.length });
+  }
+
+  // ═══ 💰 v69: the investments board (flag: investments) ═══
+  // invest/divest rows are real cash movements (the counter already sees them: out and
+  // in, never consumption); the market VALUES live in their own append-only tab (the
+  // /value events) and join at display time, like the installments board joins payments.
+
+  // 🧮 the asset book · per asset: bought, sold, the net position at cost, the latest
+  //    recorded market value and the honest P/L · vals (the valuations fold) is optional
+  //    so pre-v69 callers and tests keep working
+  investBook(vals) {
+    const latest = vals || {};
+    const by = {};
+    this.tx.getAll().forEach(function (t) {
+      if (CONFIG.INVEST_KINDS.indexOf(t.kind) === -1 || !t.category) return;
+      const key = normAssetName(t.category);
+      const a = by[key] = by[key] || { name: t.category, invested: 0, sold: 0 };
+      if (t.kind === 'invest') a.invested += t.amount;
+      else a.sold += t.amount;
+      if (t.date > (a.lastDate || '')) a.lastDate = t.date;
+    });
+    const assets = Object.keys(by).map(function (k) {
+      const a = by[k];
+      a.cost = a.invested - a.sold;                    // the net position at cost
+      const v = latest[k];
+      if (v) { a.value = v.value; a.valueDate = v.date; }
+      return a;
+    }).sort(function (a, b) { return (b.cost + (b.value || 0)) - (a.cost + (a.value || 0)); });
+    let costTotal = 0, valueTotal = 0;
+    assets.forEach(function (a) {
+      costTotal += a.cost;
+      valueTotal += (a.value !== undefined) ? a.value : a.cost;
+    });
+    return { assets: assets, costTotal: costTotal, valueTotal: valueTotal };
+  }
+
+  // 🖨️ the /invest board · every asset: the net position, the latest value if recorded,
+  //    the P/L the value implies, closed positions with their realized result, the totals
+  investReport() {
+    let latest = {};
+    try { latest = (this.vals && this.vals.latest) ? this.vals.latest() : {}; } catch (e) {}
+    const book = this.investBook(latest);
+    if (!book.assets.length) return this.t('investNone');
+    const lines = book.assets.map(a => {
+      const name = TextUtils.esc(a.name);
+      if (a.cost < 0)                                       // sold more than bought: closed with a realized result
+        return this.t('investLineClosed', { name: name, sold: TextUtils.fmt(a.sold),
+                                            bought: TextUtils.fmt(a.invested),
+                                            pl: TextUtils.fmt(a.sold - a.invested) });
+      if (a.value !== undefined)                            // a valuation was recorded: the honest P/L
+        return this.t('investLineValued', {
+          name: name, cost: TextUtils.fmt(a.cost), v: TextUtils.fmt(a.value),
+          pl: TextUtils.fmt(a.value - a.cost),
+          pct: a.cost > 0 ? Math.round((a.value - a.cost) / a.cost * 100) : 0,
+          d: DateUtils.shortDate(a.valueDate) });
+      return this.t('investLine', { name: name, cost: TextUtils.fmt(a.cost) });
+    }).join('\n');
+    const valued = book.assets.some(function (a) { return a.value !== undefined; });
+    return '💰 <b>' + this.t('investTitle') + '</b>\n\n' + lines + '\n\n' +
+      (valued
+        ? this.t('investTotalValued', { cost: TextUtils.fmt(book.costTotal),
+                                        v: TextUtils.fmt(book.valueTotal),
+                                        pl: TextUtils.fmt(book.valueTotal - book.costTotal) })
+        : this.t('investTotal', { cost: TextUtils.fmt(book.costTotal) })) +
+      '\n' + this.t('investHint');
   }
 
   // 🔍 v64: the audit scan · the pure engine (auditFlagRows below the class) over the LIVE
@@ -1342,4 +1487,73 @@ function installmentPaidMatch(monthExpenses, name) {
   return (monthExpenses || []).some(function (t) {
     return normInstallName([t.rawText, t.note, t.category].join(' ')).indexOf(key) !== -1;
   });
+}
+
+// ═══ 💳 v68: the card settlement engines (pure) ═══
+// cardOpenRows(all): the open purchases, oldest first. A purchase settles FULLY (never a
+//   half purchase), so the pairing is a FIFO queue per purpose+currency: every card_out
+//   (a settlement release) pops the oldest open purchase of the same purpose. Zero sheet
+//   access, so /selftest and the tests exercise it dry.
+function cardOpenRows(all) {
+  const queues = {};
+  (all || []).forEach(function (t) {
+    if (t.kind !== 'card' && t.kind !== 'card_out') return;
+    const key = String(t.category || '') + '|' + (t.currency || 'EGP');
+    const q = queues[key] = queues[key] || [];
+    if (t.kind === 'card') q.push(t);
+    else q.shift();                       // a release pops the oldest purchase of the pair
+  });
+  const open = [];
+  Object.keys(queues).forEach(function (k) {
+    queues[k].forEach(function (t) { open.push(t); });
+  });
+  open.sort(function (a, b) {             // oldest first: the statement settles the oldest
+    if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+    return String(a.messageId || '') < String(b.messageId || '') ? -1 : 1;
+  });
+  return open;
+}
+
+// settleCardRows(open, amount): which purchases the payment covers, oldest first, each one
+//   WHOLE (a purchase is never half-settled; the rest waits for the next bill). amount null
+//   = the whole statement. Returns the settle list + leftovers + the overpayment note.
+function settleCardRows(open, amount) {
+  const rows = (open || []).slice();
+  const total = rows.reduce(function (s, t) { return s + t.amount; }, 0);
+  let budget = (amount === null || amount === undefined) ? total : Number(amount);
+  const settle = [];
+  while (rows.length && budget >= rows[0].amount - 0.005) {
+    settle.push(rows.shift());
+    budget -= settle[settle.length - 1].amount;
+  }
+  const paid = settle.reduce(function (s, t) { return s + t.amount; }, 0);
+  return { settle: settle, left: rows, paid: paid,
+           over: (amount !== null && amount !== undefined && Number(amount) > total + 0.005)
+                  ? Number(amount) - total : null };
+}
+
+// ═══ 🗄️ v67: the annual archive plan (pure) ═══
+// planArchiveRows(rawRows, cutoffIso): which of the sheet's raw rows move to the archive
+//   tab (a valid ISO date strictly before the cutoff - the void mirrors travel with their
+//   originals because a cancellation row carries the original's date). Ghost rows (all
+//   eleven cells blank, the formatting-only rows that inflate getLastRow) are counted so
+//   the reply can say what the trim removed. Pure: zero sheet access, /selftest exercises it.
+function planArchiveRows(rawRows, cutoffIso) {
+  const cutoff = String(cutoffIso || '');
+  const move = [], keep = [];
+  let ghost = 0, oldest = null, newest = null;
+  (rawRows || []).forEach(function (r, i) {
+    const row = (r && r.rowIndex !== undefined) ? r.row : r;   // accepts {row,rowIndex} or plain rows
+    const cells = (row || []).slice(0, 11);
+    const date = DateUtils.normalizeCell(cells[0]);
+    const isDate = /^\d{4}-\d{2}-\d{2}$/.test(String(date));
+    const blank = cells.every(function (c) { return c === '' || c === null || c === undefined; });
+    if (blank) { ghost++; return; }
+    if (isDate && cutoff && date < cutoff) {
+      move.push({ rowIndex: i + 2, row: row, date: date });   // +2: sheet row (header row is 1)
+      if (!oldest || date < oldest) oldest = date;
+      if (!newest || date > newest) newest = date;
+    } else keep.push({ rowIndex: i + 2, row: row });
+  });
+  return { move: move, keep: keep, ghost: ghost, oldest: oldest, newest: newest };
 }

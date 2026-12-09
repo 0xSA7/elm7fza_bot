@@ -55,12 +55,13 @@ test('v66: التوصيل · التاب والريبو والعلم والأوا
   expect(FeatureFlags.isEnabled('installments')).toBe(true);
   expect(FeatureFlags.set('installments', true)).toBe(true);
   expect(CONFIG.FEATURES.OPTIONAL.installments.soon === undefined).toBe(true);
-  expect(CONFIG.FEATURES.OPTIONAL.credit_card.soon).toBe(true);   // الكريديت لسه على اللوحة
+  expect(CONFIG.FEATURES.OPTIONAL.credit_card.soon === undefined).toBe(true);   // v67: بقى فيتشر حقيقي
+  expect(CONFIG.FEATURES.OPTIONAL.investments.soon === undefined).toBe(true);  // v67: بقى فيتشر حقيقي
   const menu = CONFIG.COMMAND_MENU.map(function (c) { return c.command; });
   expect(menu.indexOf('install')).not.toBe(-1);
   expect(menu.indexOf('uninstall')).not.toBe(-1);
-  expect(CONFIG.VERSION).toBe(66);
-  expect(typeof CHANGELOG[66]).toBe('string');
+  expect(CONFIG.VERSION).toBe(67);
+  expect(typeof CHANGELOG[67]).toBe('string');
 });
 
 test('v66: الطية · الأحداث append-only وآخر add هو الشغال', function () {

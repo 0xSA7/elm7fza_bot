@@ -447,6 +447,30 @@ function migrateToV54() {
     { parse_mode: 'HTML' });
 }
 
+// 💳 v67: one-time prompt reset · the card/cashback/invest/divest rules (the cardkind line)
+//    live in the template, but the Prompts tab still carries the old stored prompt. Clearing
+//    the row makes the next message regenerate it with the new rules - the same v51 move.
+//    /doctor's investments check watches for the 'cardkind' marker and names this function.
+function migrateToV67() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const pr = ss.getSheetByName('Prompts');
+  let cleared = false;
+  if (pr && pr.getLastRow() >= 2) {
+    const data = pr.getRange(2, 1, pr.getLastRow() - 1, 2).getValues();
+    for (let i = 0; i < data.length; i++) {
+      if (String(data[i][0]).trim() === CONFIG.PROMPT_KEY) { pr.deleteRow(i + 2); cleared = true; break; }
+    }
+  }
+  AppContext.logRepo().info('MIGRATION', 'v67: prompt cleared for the cardkind rules');
+  Logger.log('V67 done: البرومبت هيتجدد مع أول رسالة ✅');
+  AppContext.telegram().send(AppContext.secrets().chatId,
+    '💳 <b>v67 جاهزة</b>\n' +
+    'البرومبت اتفرغ عشان يتجدد بقواعد الكريديت والاستثمار\n' +
+    'الكريديت: /card /cardpay /cashback · الاستثمار: /invest /sell /value',
+    { parse_mode: 'HTML' });
+  return cleared;
+}
+
 // 🔐 v53.1: one-time scrub of bot tokens that already sit in the Log tab. The v53 audit
 //    found rows older than TOKEN_SCRUB (POLL errors carried the full getUpdates URL).
 //    Rewrites every matching cell in place with the same scrub the logger applies now,

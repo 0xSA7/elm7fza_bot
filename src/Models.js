@@ -79,6 +79,9 @@ class Transaction {
     // 🅿️ v63: a captured preauth carries its badge · the real spend of a hold that was already reserved
     else if (this.kind === 'expense' && String(this.source).indexOf('preauth:') === 0)
       line += ' · ' + I18n.t('srcPreauth', lang);
+    // 💳 v68: a settled card purchase carries its badge · the real spend of the bill that was already reserved
+    else if (this.kind === 'expense' && String(this.source).indexOf('card:') === 0)
+      line += ' · ' + I18n.t('srcCard', lang);
     // 🗂️ v51: an «Other» category from the AI carries a review flag until you fix it by reply
     if (this.needsReview) line += ' · ⚠️ ' + I18n.t('reviewMark', lang);
     if (this.date !== DateUtils.today()) line += ' 📅 ' + this.date;

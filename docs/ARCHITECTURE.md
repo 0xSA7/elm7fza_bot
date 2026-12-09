@@ -15,7 +15,7 @@ flowchart TB
         intelligence["IntelligenceService<br/>Free text, voice, photo, and edits"]
         gemini["GeminiClient<br/>Structured JSON"]
         repositories["Repositories"]
-        sheets["Google Sheets<br/>9 tabs: single source of truth"]
+        sheets["Google Sheets<br/>11 tabs: single source of truth"]
         telegram_client["TelegramClient<br/>Replies, runway line, reports"]
         backup["BackupService<br/>Drive: WalletBot DB, daily 4am sync"]
 
@@ -53,18 +53,18 @@ declaring its layer and its one responsibility:
 | Migrations.js | Entry · one-time | old-data migrations, run manually from the editor |
 | AppContext.js | Composition | composition root: lazy singletons, `secrets()` |
 | Router.js | Routing | message gateway + reply-to-edit engine + cancellation (void) replies + the v64 reply-root resolver (a recorded message or an /audit card) |
-| Commands.js | Routing | the 54 registered handlers (46 on the menu) + status/debug + manual debt entry + /hints + the /import and /history parsers + `looksLikeHistoryPaste` + the v63 preauth/capture/release family + the v64 /audit board and cards |
+| Commands.js | Routing | the 61 registered handlers (55 on the menu) + status/debug + manual debt entry + /hints + the /import and /history parsers + `looksLikeHistoryPaste` + the v63 preauth/capture/release family + the v64 /audit board and cards + the v67 card/cardpay/cashback + invest/sell/value + /archive families |
 | IntentRouter.js | Intelligence | the local brain: quick parse, zero AI calls |
 | IntelligenceService.js | Intelligence | extraction prompt + CORRECTION MODE for reply edits |
 | GeminiClient.js | Client | Gemini API wrapper: fallback models + the truncation guard (`salvageTruncatedJson`) |
 | TelegramClient.js | Client | Bot API wrapper (send returns the message id, so /audit cards can register as reply targets) |
-| FinanceService.js | Domain | reports, runway math, debt book, budget warnings, the v61 month figures (the /close seal numbers), the v62 simulations and zakat position (v65 adds `rowsCashDelta`, the pure per-kind cash mirror behind the free-text whatif), the v63 preauth book and report, the v64 audit scan/report/card (with `auditFlagRows`, the pure engine), the v66 installments board/writers/digest (with `installmentSchedule` + `installmentPaidMatch`, both pure) |
+| FinanceService.js | Domain | reports, runway math, debt book, budget warnings, the v61 month figures (the /close seal numbers), the v62 simulations and zakat position (v65 adds `rowsCashDelta`, the pure per-kind cash mirror behind the free-text whatif), the v63 preauth book and report, the v64 audit scan/report/card (with `auditFlagRows`, the pure engine), the v66 installments board/writers/digest (with `installmentSchedule` + `installmentPaidMatch`, both pure), the v67 card book/report/digest (with `cardOpenRows` + `settleCardRows`, pure) and the investments board (with `planArchiveRows` pure beside them) |
 | PlanService.js | Domain | v50 adaptive plan engine: cycle history, 8-step algorithm, health metrics |
 | BudgetService.js | Domain | v60 hybrid budget engine: the owner's ratio table (BUDGET_RATIOS property), the cycle/month window, zero-based allocation, per-envelope actuals (categories / repay_out / net earmarks), the debt avalanche (DEBT_RATES property) and the digest line |
 | Models.js | Domain | Transaction, ExtractionResult; AI category gate (closed list) |
 | DashboardService.js | Reports | builds the Dashboard tab with charts |
-| Repositories.js | Data | sheet access layer for all 9 tabs; live/raw reads; the void engine; the v61 SnapshotRepository (append-only monthly seals); the v66 InstallmentsRepository (append-only add/close events, the fold takes the latest add per name) |
-| BackupService.js | Data | Drive folder backup: jsonl (full audit incl. voids), meta, log archives |
+| Repositories.js | Data | sheet access layer for all 11 tabs; live/raw reads; the void engine; the ghost-row trim (`trimGhostRows`); the v61 SnapshotRepository (append-only monthly seals); the v66 InstallmentsRepository (append-only add/close events, the fold takes the latest add per name); the v67 ArchiveRepository (verbatim rows + the archival stamp) and InvestmentValuesRepository (append-only market values, latest per asset) |
+| BackupService.js | Data | Drive folder backup: jsonl (full audit incl. voids and, since v67, archived rows — both tabs), meta, log archives |
 | GitHubWatcher.js | Ops | deploy safety net: GitHub webhook (`?token=`), one-shot check after 20 min, fallback deploy with Drive snapshot, daily heartbeat |
 | PollingEngine.js | Engine | locked poll loop, offset ack, error triage |
 | RetryQueue.js | Reliability | write-ahead reservation + retries up to 12h |
@@ -383,6 +383,14 @@ Everything lands in one Drive folder (`WalletBot DB`, its id cached in the
 daily archives never touch each other's files. The monthly log archive
 (`log_*`, 12 months) is a fourth, slower layer for ERROR/WARN history.
 
+🗄️ **The yearly archive (v67)** is the fifth layer, inside the sheet itself:
+`/archive` moves the sealed years from the live Transactions tab into the
+append-only **Archive tab** (rows verbatim + an *Archived At* stamp), so the
+daily reads stay fast. Nothing is ever deleted — the jsonl sync reads BOTH
+tabs (the audit reference stays complete) and the daily/weekly snapshots copy
+the whole file anyway. The doctor's 10s read alarm is the trigger, and the
+command re-measures the read so the alarm heals with a real number.
+
 The Dashboard sheet (rebuilt by `/dashboard`) carries five blocks: monthly
 trend + categories charts, the debt book per currency, the current-cycle block
 with live health formulas (Days Left / Allow-Day / Burn-Day / Projected End +
@@ -419,9 +427,9 @@ Telegram never queues messages away from the poller.
 | Command / module | Checks | Cost |
 | --- | --- | --- |
 | `/doctor` (App.js) | the wiring: config, services, sheet, dedup, queue reservation, triggers, menu, Telegram send; self-heals triggers and menu | one Telegram call |
-| `/selftest` (SelfTest.js) | the logic: 19 regression samples for date resolving, the local brain, salary top-up, paste routing, model rules, truncation salvage, the history prompt | zero tokens, no writes |
+| `/selftest` (SelfTest.js) | the logic: 28 regression samples for date resolving, the local brain, salary top-up, paste routing, model rules, truncation salvage, the history prompt, the audit rules, the installments schedule, the archive partition, the card engines, the asset fold | zero tokens, no writes |
 | security audit (SecurityChecks.js) | inside `/doctor`: secrets in Script Properties, no token shape in the Log tab, Drive sharing not public, doPost disabled or protected by `WEBHOOK_SECRET` | a few reads |
-| performance (PerfMeter.js) | `dailySummary` times its read → `PERF_LAST`; footer in the digest above 1.5s, exact number in `/doctor`, alarm at 10s (archive year) | negligible |
+| performance (PerfMeter.js) | `dailySummary` times its read → `PERF_LAST`; footer in the digest above 1.5s, exact number in `/doctor`, alarm at 10s — the alarm's fix is `/archive` (v67: the command re-measures the same path and records it) | negligible |
 
 The doctor runs the self-test as well, so a red sample blocks the «كله سليم»
 verdict. Rule: every new real-world parsing bug becomes a new sample in

@@ -13,6 +13,120 @@ The same announcements users receive on Telegram live in `src/Changelog.js`
 
 ---
 
+## v67 · باقي الخطة: الأرشفة السنوية + الكريديت والكاش باك + الاستثمار — 2026-12-10
+
+The rest of the v62 roadmap board in one release (the agreed order was
+installments, credit card, investment — v66 landed the installments), plus the
+answer to the doctor's only red line: the daily-summary read crossed the 10s
+alarm (14,956ms in the 12/8 log), and ARCHITECTURE.md's prescribed fix is the
+yearly archive. Three families, one release, +36 tests (456 total), menu 55.
+
+### 🗄️ The annual archive `/archive` (the doctor's perf alarm's prescribed fix)
+
+- The Transactions tab grows forever and every report reads it whole, so at
+  some point the read gets slow and the doctor says so. `/archive` moves the
+  sealed years out of the live tab and into a new append-only **Archive tab**
+  (same 11 columns plus an *Archived At* stamp): **nothing is deleted, the
+  rows only change address** — the daily/weekly snapshot still copies the
+  whole file, and `transactions.jsonl.gz` now reads BOTH tabs so the audit
+  reference stays complete.
+- `/archive` alone seals everything before January 1 of the current year (the
+  yearly rite); `/archive 2026-06-01` takes an explicit cutoff; `/archive
+  status` is the dry preview (counts + the current perf reading, zero writes).
+- **Safety rails**: the cutoff may never be newer than `ARCHIVE.MIN_KEEP_DAYS`
+  (30), may never sit inside the active runway (the live cycle is never
+  split), a full snapshot of the whole file is taken before the first move,
+  and a void mirror always travels with its original (it carries the same
+  date).
+- **The ghost-row trim**: `getLastRow()` believes formatting, not data — stray
+  paint or a far-away space inflates the range every read pulls, which is the
+  classic slow-sheet trap. `trimGhostRows()` finds the true last row with real
+  values and deletes everything below it. The reply reports the ghost count.
+- After the move the command **re-measures the digest's own read path**
+  (getAll + `today()`) and records it in `PERF_LAST`, so the doctor's red perf
+  line heals with a real measurement, not a reset. The doctor's failure message
+  now points at `/archive` instead of just the doc.
+
+### 💳 The credit card family `/card` `/cardpay` `/cashback` (flag: `credit_card`)
+
+- Buying on the credit card is not spending yet — it is money you owe the
+  bank. A card purchase (`/card موبايل 3500`) lands in the **same reserved
+  pocket as a preauth**: the available cash drops immediately (so you cannot
+  overspend), the burn rate stays untouched, and the real expense lands only
+  when the statement settles.
+- `/cardpay` settles the bill: every covered purchase releases its reservation
+  in full (`card_out`) and the real expense lands in its category
+  (`source=card:<purpose>`, the category through the same purpose dictionary
+  the captures use), **oldest first, each purchase whole** — a partial payment
+  (`/cardpay 5000`) leaves the rest open, an amount below the oldest purchase
+  is refused (a purchase is never half-settled), and an overpayment warns with
+  the difference.
+- The expense takes the **settlement day** (the capture precedent): a bill
+  landing in the next cycle is charged to that cycle — the reservation already
+  protected the old one, and the money leaves the pocket once, never twice.
+- `/cashback 250` records the card program's money back: real cash in, **never
+  income** (it never opens a runway, never inflates the salary received).
+- The pairing engine (`cardOpenRows`) is a pure FIFO per purpose+currency:
+  every `card_out` pops the oldest purchase of the pair. `/card` alone is the
+  open-bill board (ages, the total the next statement will debit, the cashback
+  inside the cycle); the nightly digest gains one open-bill line behind the
+  flag.
+- Zakat: the open bill shows as a card-due transparency line (the reserved
+  pocket already took it out of the zakat cash — no double deduction, locked
+  by a test).
+- The whatif mirror (`rowsCashDelta`) knows the card kinds, so a simulation can
+  never disagree with the recording engines (the v65 rule).
+- **fix (the v63 incident's twin)**: `linkEarmarks` was silently stripping
+  `source=card:*` on the save path (an unknown "envelope"), which would have
+  eaten the badge and mislabeled settled purchases. Foreign sources (`loan`,
+  `preauth:*`, `card:*`) are never rewritten now, locked by a regression test.
+
+### 💰 The investments family `/invest` `/sell` `/value` (flag: `investments`)
+
+- Money moved into an asset you still own (gold, a fund, a certificate):
+  `/invest ذهب 5000` takes the cash out of the available pocket **like
+  lending, never consumption** (the burn rate stays honest), `/sell ذهب 3000`
+  brings it back. New kinds `invest`/`divest` with their own pockets
+  (`investNet` on the counter, its own line in the /runway report).
+- `/value ذهب 8000` records the asset's current market value — an append-only
+  **Investments tab** (Date | Asset | Value | Note | Message ID), the latest
+  value per asset wins the fold, tab self-creates on first use like Snapshots.
+- `/invest` alone is the board: every asset at cost, the latest value when
+  recorded, the honest P/L (amount + %), and a closed position shows its
+  realized result. Asset names normalize like people names (diacritics, alef
+  forms, ta-marbuta, the leading «ال») but stay literal by design — a truly
+  different spelling is a different asset.
+- **Deliberate scope**: the zakat base stays with its manual inputs
+  (ZAKAT_GOLD × price and ZAKAT_ASSETS) — recording an asset value in both the
+  investment board and the zakat inputs would count it twice, so the board's
+  hint line points at the zakat inputs instead.
+- Reply-edit: `/card`, `/invest`, `/sell` joined `TX_EDIT_CMDS` (a reply with
+  one replaces the old group); `/cardpay` and `/value` are settlements and
+  valuations, never group recorders.
+
+### 🧠 The AI knows the new kinds (run `migrateToV67` once)
+
+- One strict line in the extraction prompt (`cardkind`): card ONLY on an
+  explicit credit word («شريته بالكريديت/بكارت السحد»), cashback when the bank
+  returns money, invest/divest ONLY on explicit saving/investing words — when
+  unsure, a normal expense with the right category, never these kinds (a debit
+  purchase is an expense, a gift of gold is Gifts).
+- The stored prompt lives in the Prompts tab, so **`migrateToV67`** (the v51
+  move) clears it for regeneration — the doctor's investments check watches
+  for the `cardkind` marker and names the function.
+
+### 🩺 Doctor and selftest
+
+- Three new wiring checks (the archive, the credit card, the investments) —
+  the same pattern as v63/v64/v66.
+- `/selftest` gains 5 samples (28 total): the pure archive partition (the
+  void travels with its original), the card FIFO pairing, the
+  oldest-first-whole settlement, the counter mirror, and the asset fold with a
+  closed position. +36 tests in `test-archive.js`, `test-card.js`,
+  `test-invest.js` (456 total, all green).
+
+---
+
 ## v66 · الأقساط والالتزامات الشهرية /install — 2026-12-10
 
 The roadmap's next item (the agreed order: installments, credit card,

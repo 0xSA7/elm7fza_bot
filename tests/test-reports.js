@@ -144,7 +144,10 @@ test('Live: tidySheets بتحافظ على العمود وmigrateToV54 idempoten
 test('FeatureFlags: الافتراضي والتوجل والاستمرار ورفض الأساسيات والجاي', function () {
   FeatureFlags.reset();
   expect(FeatureFlags.isEnabled('statements')).toBe(true);      // افتراضي شغال
-  expect(FeatureFlags.isEnabled('investments')).toBe(false);    // جاي ومقفول
+  expect(FeatureFlags.isEnabled('investments')).toBe(true);     // v67: بقى حقيقي وشغال
+  expect(FeatureFlags.set('investments', false)).toBe(true);
+  expect(FeatureFlags.isEnabled('investments')).toBe(false);     // اتقفل
+  expect(FeatureFlags.set('investments', true)).toBe(true);     // ورجع
   expect(FeatureFlags.isEnabled('parsing')).toBe(true);         // أساس: شغال دايماً
   expect(FeatureFlags.set('statements', false)).toBe(true);
   expect(FeatureFlags.isEnabled('statements')).toBe(false);     // اتقفل
@@ -152,8 +155,6 @@ test('FeatureFlags: الافتراضي والتوجل والاستمرار ور�
   expect(FeatureFlags.isEnabled('statements')).toBe(true);
   expect(FeatureFlags.set('parsing', false)).toBe('core');      // ميتقفلش
   expect(FeatureFlags.isEnabled('parsing')).toBe(true);
-  expect(FeatureFlags.set('investments', true)).toBe('soon');   // لسه ما اتبنى
-  expect(FeatureFlags.isEnabled('investments')).toBe(false);
   expect(FeatureFlags.set('حاجة-مش-موجودة', true)).toBe('unknown');
   FeatureFlags.reset();
   expect(FeatureFlags.isEnabled('statements')).toBe(true);      // رجع الافتراضي
@@ -168,7 +169,8 @@ test('/features: القايمة والتوجل من الشات، والأمر ا
     .pop().payload;
   expect(out.indexOf('كشوف الحساب')).not.toBe(-1);
   expect(out.indexOf('✅ 📄')).not.toBe(-1);   // البادئة الشغالة
-  expect(out.indexOf('لسه ما اتبنى')).not.toBe(-1);
+  expect(out.indexOf('الكريديت والكاش باك')).not.toBe(-1);   // v67: بقى فيتشر حقيقي على اللوحة
+  expect(out.indexOf('الاستثمار')).not.toBe(-1);
 
   AppContext.commands().run('features', deps, { chat: { id: 'test' }, message_id: 640002 },
     'month_report off');

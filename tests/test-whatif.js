@@ -51,11 +51,11 @@ test('v62: التوصيل · /whatif و/zakat في الريجستري والمن
   expect(CONFIG.FEATURES.OPTIONAL.preauth.soon === undefined).toBe(true);
   // 📅 v66: الأقساط اتبنت وبقت فيتشر حقيقي · والكريديت لسه على اللوحة
   expect(FeatureFlags.set('installments', true)).toBe(true);
-  expect(FeatureFlags.set('credit_card', true)).toBe('soon');
+  expect(FeatureFlags.set('credit_card', true)).toBe(true);       // v67: بقى فيتشر حقيقي
   const menu = CONFIG.COMMAND_MENU.map(function (c) { return c.command; });
   expect(menu.indexOf('whatif')).not.toBe(-1);
   expect(menu.indexOf('zakat')).not.toBe(-1);
-  expect(CONFIG.VERSION).toBe(66);
+  expect(CONFIG.VERSION).toBe(67);
   expect(typeof CHANGELOG[62]).toBe('string');
   expect(typeof CHANGELOG[63]).toBe('string');
   expect(typeof CHANGELOG[64]).toBe('string');

@@ -223,6 +223,105 @@ const SELFTEST_SAMPLES = [
       want(installmentPaidMatch(rows, 'انترنت') === false, 'internet matched wrongly');
       // the definite article and the ta-marbuta never hide a match
       want(installmentPaidMatch([rows[1]], 'ماكلة') === false, 'paid matched wrongly');
+    } },
+
+  // ── archive (v67) · pure, zero sheet access ──
+  { kind: 'archive', name: 'الأرشيف: القسمة النقية · اللي قبل الحد بيتنقل والملغي مع أصله',
+    check: function () {
+      const rows = [
+        ['2025-11-05', 200, 'EGP', 'expense', 'Food', '', '', '101', ''],
+        ['', '', '', '', '', '', '', '', ''],                                   // a ghost row
+        ['2026-02-10', 500, 'EGP', 'expense', 'Food', '', '', '102', ''],
+        ['2026-03-01', 300, 'EGP', 'void', 'Food', '', '', '999', '', '102'],   // a void mirror of the 02-10 row
+        ['2026-12-01', 75, 'EGP', 'expense', 'Food', '', '', '103', '']
+      ];
+      const p = planArchiveRows(rows, '2026-01-01');
+      want(p.move.length === 1 && p.move[0].rowIndex === 2, 'move=' + JSON.stringify(p.move.map(function (m) { return m.rowIndex; })));
+      want(p.keep.length === 3, 'keep=' + p.keep.length);                       // the ghost never moves and never stays
+      want(p.ghost === 1, 'ghost=' + p.ghost);
+      const full = planArchiveRows(rows, '2026-12-01');
+      want(full.move.length === 3, 'full move=' + full.move.length);            // the void row travels with its original
+      want(full.oldest === '2025-11-05' && full.newest === '2026-03-01', 'range=' + full.oldest + '..' + full.newest);
+    } },
+
+  // ── card (v68) · the FIFO pairing and the oldest-first settlement, pure ──
+  { kind: 'card', name: 'الكريديت: الطابور · الفضة بتقفل أقدم عملية نفس الغرض',
+    check: function () {
+      const mk = function (o) {
+        return new Transaction(Object.assign({ date: '2026-12-01', kind: 'card',
+          category: 'موبايل', amount: 1000, messageId: 1 }, o));
+      };
+      const open = cardOpenRows([
+        mk({ amount: 1000, date: '2026-12-01' }),
+        mk({ amount: 2000, date: '2026-12-03', category: 'شاشة' }),
+        new Transaction({ date: '2026-12-05', kind: 'card_out', category: 'موبايل', amount: 1000, messageId: 2 }),
+        mk({ amount: 3500, date: '2026-12-06', category: 'موبايل' })
+      ]);
+      want(open.length === 2, 'open=' + open.length);
+      want(open[0].category === 'شاشة', 'oldest open=' + open[0].category);      // the settled «موبايل» popped, «شاشة» remains
+      want(open[1].amount === 3500, 'second open=' + open[1].amount);
+    } },
+  { kind: 'card', name: 'الكريديت: التسديد الأقدم الأول · عملية كاملة مش نصف عملية',
+    check: function () {
+      const rows = [
+        new Transaction({ date: '2026-12-01', kind: 'card', category: 'موبايل', amount: 1000, messageId: 1 }),
+        new Transaction({ date: '2026-12-03', kind: 'card', category: 'شاشة', amount: 2000, messageId: 2 }),
+        new Transaction({ date: '2026-12-06', kind: 'card', category: 'لابتوب', amount: 3500, messageId: 3 })
+      ];
+      const all = settleCardRows(rows, null);
+      want(all.settle.length === 3 && all.paid === 6500, 'all=' + all.settle.length + '/' + all.paid);
+      const part = settleCardRows(rows, 3000);
+      want(part.settle.length === 2 && part.settle[0].amount === 1000 && part.settle[1].amount === 2000,
+        'part=' + part.settle.map(function (t) { return t.amount; }).join(','));
+      want(part.left.length === 1 && part.left[0].amount === 3500, 'left=' + part.left.length);
+      want(part.over === null, 'over fired wrongly');
+      const over = settleCardRows(rows, 8000);
+      want(over.settle.length === 3 && over.over === 1500, 'over=' + over.over);
+      const tiny = settleCardRows(rows, 500);
+      want(tiny.settle.length === 0, 'a half purchase settled wrongly');
+    } },
+  { kind: 'card', name: 'الكريديت: مرايا العداد · الحجز نازل والفضة والكاش باك راجعين',
+    check: function () {
+      const fin = AppContext.finance();
+      const d = fin.rowsCashDelta([
+        new Transaction({ date: DateUtils.today(), kind: 'card', category: 'موبايل', amount: 3500 }),
+        new Transaction({ date: DateUtils.today(), kind: 'card_out', category: 'موبايل', amount: 3500 }),
+        new Transaction({ date: DateUtils.today(), kind: 'cashback', category: 'Cashback', amount: 250 })
+      ]);
+      want(d.delta === 250, 'delta=' + d.delta);   // -3500 reserved + 3500 released + 250 back
+    } },
+
+  // ── invest (v69) · the asset fold, pure ──
+  { kind: 'invest', name: 'الاستثمار: الطية · التكلفة والقيمة والمقفول بربح',
+    check: function () {
+      const fin = new FinanceService({
+        getAll: function () {
+          return [
+            new Transaction({ date: '2026-10-01', kind: 'invest', category: 'دهب', amount: 5000 }),
+            new Transaction({ date: '2026-10-02', kind: 'invest', category: 'صندوق X', amount: 2000 }),
+            new Transaction({ date: '2026-11-01', kind: 'divest', category: 'دهب', amount: 3000 })
+          ];
+        }
+      }, null, AppContext.lang());
+      // the fold is LITERAL by design (like person names): «دهب» and «الدهب» are one
+      // through the normalization, but a different spelling is a different asset
+      const book = fin.investBook({ 'دهب': { value: 4200, date: '2026-12-01' } });
+      const gold = book.assets.filter(function (a) { return a.name === 'دهب'; })[0];
+      want(gold.invested === 5000 && gold.cost === 2000, 'gold cost=' + gold.cost);
+      want(gold.value === 4200, 'gold value=' + gold.value);
+      want(book.costTotal === 4000 && book.valueTotal === 6200, 'totals=' + book.costTotal + '/' + book.valueTotal);
+      const closed = new FinanceService({
+        getAll: function () {
+          return [
+            new Transaction({ date: '2026-10-01', kind: 'invest', category: 'شهادة', amount: 5000 }),
+            new Transaction({ date: '2026-11-01', kind: 'divest', category: 'شهادة', amount: 6000 })
+          ];
+        }
+      }, null, AppContext.lang());
+      const cb = closed.investBook({});
+      want(cb.assets[0].cost === -1000, 'closed cost=' + cb.assets[0].cost);    // sold above cost: +1000 realized
+      const p = parseAssetEntry('مساحة ذهب 8000');
+      want(p && p.name === 'مساحة ذهب' && p.amount === 8000, 'parse=' + JSON.stringify(p));
     } }
 ];
 

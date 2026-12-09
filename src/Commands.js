@@ -96,6 +96,13 @@ function registerCommands(registry) {
     .register('release',  (d, m, a) => releaseCommand(d, m, a))   // ↩️ v63 (flag: preauth)
     .register('install',   (d, m, a) => installCommand(d, m, a))   // 📅 v66 (flag: installments)
     .register('uninstall', (d, m, a) => uninstallCommand(d, m, a)) // ✅ v66 (flag: installments)
+    .register('card',      (d, m, a) => cardCommand(d, m, a))      // 💳 v68 (flag: credit_card)
+    .register('cardpay',   (d, m, a) => cardpayCommand(d, m, a))   // 🧾 v68 (flag: credit_card)
+    .register('cashback',  (d, m, a) => cashbackCommand(d, m, a))  // 💵 v68 (flag: credit_card)
+    .register('invest',    (d, m, a) => investCommand(d, m, a))    // 💰 v69 (flag: investments)
+    .register('sell',      (d, m, a) => sellCommand(d, m, a))      // 💰 v69 (flag: investments)
+    .register('value',     (d, m, a) => valueCommand(d, m, a))     // 📈 v69 (flag: investments)
+    .register('archive',   (d, m, a) => archiveCommand(d, m, a))   // 🗄️ v67: the annual archive
     .register('features', (d, m, a) => featuresCommand(d, m, a))   // 🎛️ v54
     .register('category', (d, m, a) => {
       const cat = (a || '').trim();
@@ -223,7 +230,10 @@ const DEBT_CMDS = {
   loan_out: 'lent', loan_in: 'borrowed', repay_out: 'repaid', repay_in: 'collected',
   loan_out_off: 'lentold', loan_in_off: 'borrowedold',
   hold_in: 'hold', hold_out: 'unhold', earmark: 'aside', earmark_out: 'unaside',
-  preauth: 'preauth'   // 🅿️ v63: the hold itself · capture/release are settlement commands, not group recorders
+  preauth: 'preauth',   // 🅿️ v63: the hold itself · capture/release are settlement commands, not group recorders
+  card: 'card',         // 💳 v68: the card purchase itself · cardpay is the settlement, never a group recorder
+  invest: 'invest',    // 💰 v69: money into an asset · /value records a valuation, not a movement
+  divest: 'sell'
 };
 
 // 🔄 v49.1: command ↔ kind · the unified builder follows each command's exact logic
@@ -268,10 +278,18 @@ function buildTxCommand(d, m, args, cmd) {
   //    (a turned-off feature must not record through a side door)
   if (kind === 'preauth' && !FeatureFlags.isEnabled('preauth'))
     return { error: I18n.t('featureOff', lang) };
+  // 💳 v68 / 💰 v69: the same gate for the card and investment kinds (the reply-edit side door included)
+  if (kind === 'card' && !FeatureFlags.isEnabled('credit_card'))
+    return { error: I18n.t('featureOff', lang) };
+  if ((kind === 'invest' || kind === 'divest') && !FeatureFlags.isEnabled('investments'))
+    return { error: I18n.t('featureOff', lang) };
   const entry = parseDebtEntry(args);
   if (!entry) {
     // 🅿️ v63: the preauth family has its own usage text (capture/release live there too)
+    // 💳 v68 / 💰 v69: so do the card and investment families
     const usageKey = (kind === 'preauth') ? 'preauthUsage'
+      : (kind === 'card') ? 'cardUsage'
+      : (kind === 'invest' || kind === 'divest') ? 'investUsage'
       : (kind === 'earmark' || kind === 'earmark_out') ? 'asideCmdUsage' : 'debtCmdUsage';
     return { usage: I18n.t(usageKey, lang, { cmd: '/' + cmd }) };
   }
@@ -562,6 +580,324 @@ function parseInstallEntry(args) {
   const dueDay = isFinite(nums[2]) ? Math.min(Math.max(1, Math.floor(nums[2])), 28) : 1;
   if (!name || !isFinite(monthly) || monthly <= 0 || months < 0) return null;
   return { name: name, monthly: monthly, months: months, dueDay: dueDay };
+}
+
+// ═══ 💳 v68: the credit card family (flag: credit_card) ═══
+// Buying on the credit card is not spending yet - it is money you owe the bank, so it
+// reserves the available cash the moment it lands (exactly like a preauth) and the real
+// expense lands only when the statement is settled. The cashback is money in that is
+// never income (it never opens a runway).
+//   «/card موبايل 3500»     the purchase · available drops by 3,500 today
+//   /card                   the board: the open bill, what the next statement will debit
+//   /cardpay                the bill landed: everything open settles, oldest first
+//   «/cardpay 5000»         a partial payment: settles whole purchases oldest-first
+//   «/cashback 250»         the program's money back: cash in, never income
+function cardCommand(d, m, args) {
+  const lang = d.lang.get();
+  if (!FeatureFlags.isEnabled('credit_card'))
+    return d.telegram.send(m.chat.id, I18n.t('featureOff', lang), { parse_mode: 'HTML' });
+
+  // the board: /card with no args
+  if (!String(args || '').trim())
+    return d.telegram.send(m.chat.id, d.finance.cardReport(), { parse_mode: 'HTML' });
+
+  const built = buildTxCommand(d, m, args, 'card');
+  if (built.usage) return d.telegram.send(m.chat.id, built.usage, { parse_mode: 'HTML' });
+  if (built.error) return d.telegram.send(m.chat.id, built.error, { parse_mode: 'HTML' });
+
+  // 🔒 the same card command never records twice (a queue retry for example)
+  if (d.txRepo.existsByMessageId(m.message_id)) {
+    d.log.info('TX_DUP_SKIP', 'card cmd message ' + m.message_id + ' متسجلة قبل كده', { updateId: m.message_id });
+    return;
+  }
+
+  const tx = built.transactions[0];
+  d.telegram.send(m.chat.id, d.finance.save([tx]) + '\n' +
+    I18n.t('cardSetNote', lang, { purpose: TextUtils.esc(tx.category), v: TextUtils.fmt(tx.amount) }),
+    { parse_mode: 'HTML' });
+  d.backup.markDirty();
+  d.log.info('CARD_CMD', 'purchase ' + tx.category + '=' + tx.amount + ' | ' + tx.date,
+             { updateId: m.message_id, lang: lang });
+}
+
+// 🧾 v68: cardpay · the statement settled: every covered purchase releases its reservation
+//    in full (card_out) and the real expense lands in its category (source=card:<purpose>),
+//    oldest first, each one whole; a partial payment leaves the rest open for the next bill
+function cardpayCommand(d, m, args) {
+  const lang = d.lang.get();
+  if (!FeatureFlags.isEnabled('credit_card'))
+    return d.telegram.send(m.chat.id, I18n.t('featureOff', lang), { parse_mode: 'HTML' });
+
+  const parts = a2parts(String(args || ''));
+  let amount = null;
+  if (parts.length) {
+    const latin = parts[0].replace(/[٠-٩]/g, function (c) { return String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)); });
+    amount = Number(latin.replace(/,/g, ''));
+    if (!isFinite(amount) || amount <= 0)
+      return d.telegram.send(m.chat.id, I18n.t('cardUsage', lang), { parse_mode: 'HTML' });
+  }
+
+  const book = d.finance.cardBook();
+  if (!book.open.length)
+    return d.telegram.send(m.chat.id, I18n.t('cardNoOpen', lang), { parse_mode: 'HTML' });
+
+  // 🔒 the same cardpay command never records twice (a queue retry for example)
+  if (d.txRepo.existsByMessageId(m.message_id)) {
+    d.log.info('TX_DUP_SKIP', 'cardpay cmd message ' + m.message_id + ' متسجلة قبل كده', { updateId: m.message_id });
+    return;
+  }
+
+  const plan = settleCardRows(book.open, amount);
+  if (!plan.settle.length)
+    return d.telegram.send(m.chat.id, I18n.t('cardPayTooSmall', lang,
+      { v: TextUtils.fmt(amount), first: TextUtils.fmt(book.open[0].amount) }), { parse_mode: 'HTML' });
+
+  // one release + one real expense per settled purchase, the same settlement message.
+  // The expense takes the SETTLEMENT day (the capture precedent): the cash-honest rule is
+  // that the money left the pocket on the day the bill was actually paid, so a bill landing
+  // in the next cycle is charged to that cycle - the reservation already protected the old one.
+  const rows = [];
+  plan.settle.forEach(function (t) {
+    rows.push(new Transaction({
+      date: DateUtils.today(), amount: t.amount, kind: 'card_out',
+      category: t.category, currency: t.currency,
+      rawText: m.text, messageId: m.message_id
+    }));
+    rows.push(new Transaction({
+      date: DateUtils.today(), amount: t.amount, kind: 'expense',
+      category: purposeCategory(t.category), note: t.category,
+      currency: t.currency, source: 'card:' + t.category,
+      rawText: m.text, messageId: m.message_id
+    }));
+  });
+  let text = d.finance.save(rows);
+  text += '\n' + I18n.t(plan.left.length ? 'cardSettledPart' : 'cardSettled', lang, {
+    n: plan.settle.length, v: TextUtils.fmt(plan.paid), rest: TextUtils.fmt(book.openEgp - plan.paid) });
+  if (plan.over !== null && plan.over !== undefined)
+    text += '\n' + I18n.t('cardOver', lang, { diff: TextUtils.fmt(plan.over) });
+  d.telegram.send(m.chat.id, text, { parse_mode: 'HTML' });
+  d.backup.markDirty();
+  d.log.info('CARD_PAY', plan.settle.length + ' purchases settled for ' + plan.paid +
+    (plan.left.length ? ' (' + plan.left.length + ' still open)' : ''),
+    { updateId: m.message_id, lang: lang });
+}
+
+// 💵 v68: cashback · the card program returned money: real cash in, never income
+function cashbackCommand(d, m, args) {
+  const lang = d.lang.get();
+  if (!FeatureFlags.isEnabled('credit_card'))
+    return d.telegram.send(m.chat.id, I18n.t('featureOff', lang), { parse_mode: 'HTML' });
+
+  const parts = a2parts(String(args || ''));
+  if (!parts.length)
+    return d.telegram.send(m.chat.id, I18n.t('cardUsage', lang), { parse_mode: 'HTML' });
+  const latin = parts[0].replace(/[٠-٩]/g, function (c) { return String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)); });
+  const amount = Number(latin.replace(/,/g, ''));
+  if (!isFinite(amount) || amount <= 0)
+    return d.telegram.send(m.chat.id, I18n.t('cardUsage', lang), { parse_mode: 'HTML' });
+
+  // 🔒 the same cashback command never records twice (a queue retry for example)
+  if (d.txRepo.existsByMessageId(m.message_id)) {
+    d.log.info('TX_DUP_SKIP', 'cashback cmd message ' + m.message_id + ' متسجلة قبل كده', { updateId: m.message_id });
+    return;
+  }
+
+  const note = parts.slice(1).join(' ');     // the rest of the words ride as the note
+  const tx = new Transaction({
+    date: DateUtils.today(), amount: amount, kind: 'cashback',
+    category: 'Cashback', note: note, currency: CONFIG.BASE_CURRENCY || 'EGP',
+    rawText: m.text, messageId: m.message_id
+  });
+  d.telegram.send(m.chat.id, d.finance.save([tx]) + '\n' +
+    I18n.t('cashbackNote', lang, { v: TextUtils.fmt(amount) }), { parse_mode: 'HTML' });
+  d.backup.markDirty();
+  d.log.info('CARD_CASHBACK', amount + (note ? ' (' + note + ')' : ''),
+             { updateId: m.message_id, lang: lang });
+}
+
+// ═══ 💰 v69: the investments family (flag: investments) ═══
+// Moving my own money into an asset I still own: cash leaves the pocket (never consumption,
+// the burn rate stays honest), selling brings it back. The market VALUES are a separate
+// append-only log (/value), so the board shows the honest P/L next to the cost.
+//   «/invest ذهب 5000»    money into the asset · the counter drops, the asset book grows
+//   «/sell ذهب 3000»       money back from selling · the counter recovers
+//   «/value ذهب 8000»      the asset's current market value · the board computes the P/L
+//   /invest                the board: every asset, the cost, the value, the P/L
+function investCommand(d, m, args) {
+  const lang = d.lang.get();
+  if (!FeatureFlags.isEnabled('investments'))
+    return d.telegram.send(m.chat.id, I18n.t('featureOff', lang), { parse_mode: 'HTML' });
+
+  // the board: /invest with no args
+  if (!String(args || '').trim())
+    return d.telegram.send(m.chat.id, d.finance.investReport(), { parse_mode: 'HTML' });
+
+  const built = buildTxCommand(d, m, args, 'invest');
+  if (built.usage) return d.telegram.send(m.chat.id, built.usage, { parse_mode: 'HTML' });
+  if (built.error) return d.telegram.send(m.chat.id, built.error, { parse_mode: 'HTML' });
+
+  // 🔒 the same invest command never records twice (a queue retry for example)
+  if (d.txRepo.existsByMessageId(m.message_id)) {
+    d.log.info('TX_DUP_SKIP', 'invest cmd message ' + m.message_id + ' متسجلة قبل كده', { updateId: m.message_id });
+    return;
+  }
+
+  const tx = built.transactions[0];
+  d.telegram.send(m.chat.id, d.finance.save([tx]) + '\n' +
+    I18n.t('investSetNote', lang, { name: TextUtils.esc(tx.category), v: TextUtils.fmt(tx.amount) }),
+    { parse_mode: 'HTML' });
+  d.backup.markDirty();
+  d.log.info('INVEST_CMD', tx.category + ' +' + tx.amount, { updateId: m.message_id, lang: lang });
+}
+
+// 💰 v69: sell · money back from an asset: divest, the counter recovers, the cost drops
+function sellCommand(d, m, args) {
+  const lang = d.lang.get();
+  if (!FeatureFlags.isEnabled('investments'))
+    return d.telegram.send(m.chat.id, I18n.t('featureOff', lang), { parse_mode: 'HTML' });
+
+  const built = buildTxCommand(d, m, args, 'sell');
+  if (built.usage) return d.telegram.send(m.chat.id, built.usage, { parse_mode: 'HTML' });
+  if (built.error) return d.telegram.send(m.chat.id, built.error, { parse_mode: 'HTML' });
+
+  // 🔒 the same sell command never records twice (a queue retry for example)
+  if (d.txRepo.existsByMessageId(m.message_id)) {
+    d.log.info('TX_DUP_SKIP', 'sell cmd message ' + m.message_id + ' متسجلة قبل كده', { updateId: m.message_id });
+    return;
+  }
+
+  const tx = built.transactions[0];
+  d.telegram.send(m.chat.id, d.finance.save([tx]) + '\n' +
+    I18n.t('sellNote', lang, { name: TextUtils.esc(tx.category), v: TextUtils.fmt(tx.amount) }),
+    { parse_mode: 'HTML' });
+  d.backup.markDirty();
+  d.log.info('INVEST_SELL', tx.category + ' -' + tx.amount, { updateId: m.message_id, lang: lang });
+}
+
+// 📈 v69: value · the asset's current market value, an append-only event (never a movement:
+//    no cash leaves any pocket); the latest value per asset wins the fold on the board
+function valueCommand(d, m, args) {
+  const lang = d.lang.get();
+  if (!FeatureFlags.isEnabled('investments'))
+    return d.telegram.send(m.chat.id, I18n.t('featureOff', lang), { parse_mode: 'HTML' });
+  if (!d.investvalsRepo || !d.finance.vals)
+    return d.telegram.send(m.chat.id, I18n.t('featureOff', lang), { parse_mode: 'HTML' });
+
+  const entry = parseAssetEntry(args);
+  if (!entry)
+    return d.telegram.send(m.chat.id, I18n.t('investUsage', lang), { parse_mode: 'HTML' });
+
+  d.investvalsRepo.recordValue(entry.name, entry.amount, '', m.message_id);
+  const book = d.finance.investBook(d.finance.vals.latest());
+  const hit = book.assets.filter(function (a) { return normAssetName(a.name) === normAssetName(entry.name); })[0];
+  let line = '';
+  if (hit && hit.cost >= 0 && hit.cost > 0)
+    line = '\n' + I18n.t('valuePl', lang, {
+      pl: TextUtils.fmt(entry.amount - hit.cost),
+      pct: Math.round((entry.amount - hit.cost) / hit.cost * 100) });
+  d.telegram.send(m.chat.id, I18n.t('valueSet', lang, {
+    name: TextUtils.esc(entry.name), v: TextUtils.fmt(entry.amount) }) + line, { parse_mode: 'HTML' });
+  d.log.info('INVEST_VALUE', entry.name + ' = ' + entry.amount, { updateId: m.message_id, lang: lang });
+}
+
+// 💰 asset [amount] · the name is every word before the first number (multi-word names work),
+//    Arabic digits and thousands commas land as plain numbers - the installments parser shape
+function parseAssetEntry(args) {
+  const latin = String(args || '').replace(/[٠-٩]/g, function (c) {
+    return String('٠١٢٣٤٥٦٧٨٩'.indexOf(c));
+  });
+  const tokens = latin.trim().split(/\s+/).filter(Boolean);
+  const firstNum = tokens.findIndex(function (tk) { return /^\d[\d,]*(?:\.\d+)?$/.test(tk); });
+  if (firstNum <= 0) return null;
+  const name = tokens.slice(0, firstNum).join(' ').trim();
+  const amount = Number(tokens[firstNum].replace(/,/g, ''));
+  if (!name || !isFinite(amount) || amount < 0) return null;
+  return { name: name, amount: amount };
+}
+
+// ═══ 🗄️ v67: the annual archive (the doctor's 10s alarm's prescribed fix) ═══
+// The Transactions tab grows forever and every report reads it whole, so at some point the
+// daily summary read crosses the alarm (ARCHITECTURE.md: at 10s a read the yearly archive
+// is due). /archive moves the sealed years out of the live tab and into the Archive tab
+// (append-only: the rows only change address, the daily snapshot still copies the whole
+// file, and the jsonl backup reads BOTH tabs so the audit reference stays complete).
+//   /archive                seal everything before January 1 of this year (the yearly rite)
+//   «/archive 2026-06-01»   seal everything strictly before that date
+//   «/archive status»       the numbers only, nothing moves (the dry preview)
+// Safety: the cutoff must be older than the freshest MIN_KEEP_DAYS and may never sit inside
+// the active runway (the live cycle is never split), and a copy of the whole file is taken
+// before the first move. The reply re-measures the digest's own read path and records it,
+// so the doctor's perf line heals with a real measurement, not a reset.
+function archiveCommand(d, m, args) {
+  const lang = d.lang.get();
+  if (!d.archiveRepo || typeof planArchiveRows !== 'function')
+    return d.telegram.send(m.chat.id, I18n.t('archiveUnavailable', lang), { parse_mode: 'HTML' });
+
+  const a = String(args || '').trim();
+  const dry = (a === 'status' || a === 'وضع' || a === 'الأرقام');
+
+  // the cutoff: January 1 of this year by default, an explicit date otherwise
+  let cutoff = null;
+  if (a && !dry) {
+    if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(a)) cutoff = DateUtils.normalizeIso(a);
+    else return d.telegram.send(m.chat.id, I18n.t('archiveUsage', lang), { parse_mode: 'HTML' });
+  } else if (!dry) {
+    cutoff = DateUtils.today().slice(0, 4) + '-01-01';
+  }
+
+  // the guards: never the future, never fresher than MIN_KEEP_DAYS, never inside the cycle
+  const today = DateUtils.today();
+  const minKeep = DateUtils.today(-((CONFIG.ARCHIVE && CONFIG.ARCHIVE.MIN_KEEP_DAYS) || 30));
+  if (cutoff && (cutoff >= today || cutoff > minKeep))
+    return d.telegram.send(m.chat.id, I18n.t('archiveTooFresh', lang,
+      { d: DateUtils.shortDate(minKeep) }), { parse_mode: 'HTML' });
+  const rw = d.runway ? d.runway.getActive() : null;
+  if (cutoff && rw && cutoff > rw.start)
+    return d.telegram.send(m.chat.id, I18n.t('archiveInsideCycle', lang,
+      { start: DateUtils.shortDate(rw.start) }), { parse_mode: 'HTML' });
+
+  // the plan (pure): what moves, what stays, the ghost rows
+  const raw = d.txRepo.readAll();
+  const plan = planArchiveRows(raw, cutoff);
+  if (dry)
+    return d.telegram.send(m.chat.id, I18n.t('archiveStatus', lang, {
+      n: plan.move.length, keep: plan.keep.length, ghost: plan.ghost,
+      cutoff: DateUtils.shortDate(cutoff), perf: PerfMeter.line('dailySummary', lang) }),
+      { parse_mode: 'HTML' });
+  if (!plan.move.length)
+    return d.telegram.send(m.chat.id, I18n.t('archiveNothing', lang, {
+      cutoff: DateUtils.shortDate(cutoff), ghost: plan.ghost }), { parse_mode: 'HTML' });
+
+  // 📸 a full copy of the whole file first (the same guarantee the migrations take)
+  let snap = null;
+  try { snap = d.backup.snapshotSpreadsheet(); } catch (e) {}
+
+  // the move: rows keep their exact values (a void mirror shares its original's date,
+  // so the pair travels together), bottom-up so the numbers never shift
+  plan.move.forEach(function (r) { d.archiveRepo.appendArchived(r.row); });
+  d.txRepo.deleteRows(plan.move);
+
+  // 🧹 then the ghost trim: getLastRow() believing formatting is the slow-read trap
+  const ghost = d.txRepo.trimGhostRows();
+  try { d.backup.markDirty(); d.backup.syncTransactions(); } catch (e) {}
+
+  // ⏱ re-measure the digest's own read path honestly and record it where the doctor looks
+  let ms = null, liveNow = 0;
+  try {
+    const t0 = Date.now();
+    liveNow = d.txRepo.getAll().length;
+    d.finance.today();
+    ms = Date.now() - t0;
+    PerfMeter.record('dailySummary', ms, liveNow + ' tx');
+  } catch (e) {}
+
+  d.telegram.send(m.chat.id, I18n.t('archiveDone', lang, {
+    n: plan.move.length, from: DateUtils.shortDate(plan.oldest), to: DateUtils.shortDate(plan.newest),
+    keep: plan.keep.length, ghost: ghost,
+    ms: ms === null ? '-' : String(ms), snap: snap ? '✅' : '⚠️' }), { parse_mode: 'HTML' });
+  d.log.info('ARCHIVE', plan.move.length + ' rows before ' + cutoff +
+    ' archived (' + plan.keep.length + ' live, ' + ghost + ' ghosts trimmed)',
+    { updateId: m.message_id, lang: lang });
 }
 
 // 🗂️ earmark purpose → expense category: your personal dictionary first (v51), then the
