@@ -1,15 +1,24 @@
 // ═══════════════ Configuration ═══════════════
 // Layer: Config · runtime constants: tabs, categories, the local brain, transaction kinds, polling and retries
 const CONFIG = {
-  VERSION: 65,
+  VERSION: 66,
   BASE_CURRENCY: 'EGP',   // 💱 the base currency of the runway, the plan and the reports · the rest are separate ledgers
   MODEL: 'gemini-3.8-flash',
   SHEETS: {
     TX: 'Transactions', CATEGORIES: 'Categories', BUDGETS: 'Budgets',
     LOG: 'Log', PROMPTS: 'Prompts', DASHBOARD: 'Dashboard',
     RETRY: 'RetryQueue', RUNWAY: 'Runway', SNAPSHOTS: 'Snapshots',
+    INSTALLMENTS: 'Installments',
   },
   RUNWAY_HEADERS: ['Status', 'Start', 'End', 'Amount', 'Updated At'],
+  // 📅 v66: the monthly commitments · an append-only event log (add/close), the fold takes
+  //    the latest add per name · payments themselves are plain expenses, the tab holds the
+  //    schedule only · the tab self-creates on first use, like Snapshots (no migration)
+  INSTALLMENT_HEADERS: ['Date', 'Action', 'Name', 'Monthly', 'Months', 'Due Day', 'Note', 'Message ID'],
+  // 📅 v66: the commitments knobs · DUE_SOON_DAYS = the bell threshold on the board and digest
+  INSTALLMENTS: {
+    DUE_SOON_DAYS: 5
+  },
   // 🕯️ v61: the monthly seals · every /close appends a row, the audit trail stays forever
   //    (the same philosophy as the void ledger: history is written, never edited)
   SNAPSHOT_HEADERS: ['Month', 'Seal #', 'Closed At', 'Income', 'Spending',
@@ -237,6 +246,8 @@ const CONFIG = {
     { command: 'preauth',      description: '🅿️ حجز مسبق: /preauth فندق 5000' },
     { command: 'capture',      description: '💳 القبط: /capture فندق 4320' },
     { command: 'release',      description: '↩️ فك الحجز: /release فندق' },
+    { command: 'install',      description: '📅 قسط أو التزام: /install لابتوب 1500 8' },
+    { command: 'uninstall',    description: '✅ قفل التزام: /uninstall لابتوب' },
     { command: 'runway',       description: '✈️ العداد: /runway 2026-10-28 2026-11-30' },
     { command: 'salary',       description: '💼 سجّل المرتب وافتح الدورة: /salary 8400' },
     { command: 'last',         description: 'آخر ٥ حركات' },
@@ -288,7 +299,7 @@ const CONFIG = {
       zakat:         { label: '🕌 حاسبة الزكاة (/zakat)', def: true },
       investments:   { label: '💰 الاستثمار (لسه ما اتبنى)', def: false, soon: true },
       preauth:       { label: '🅿️ الحجز المسبق (/preauth)', def: true },
-      installments:  { label: '📅 الأقساط والالتزامات الشهرية (لسه ما اتبنى)', def: false, soon: true },
+      installments:  { label: '📅 الأقساط والالتزامات (/install)', def: true },
       credit_card:   { label: '💳 الكريديت والكاش باك (لسه ما اتبنى)', def: false, soon: true }
     }
   },

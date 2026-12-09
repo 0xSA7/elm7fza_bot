@@ -1,8 +1,11 @@
 // ═══════════════ Finance services ═══════════════
 // Layer: Domain · reports + runway math + the debt book + budget warnings
 class FinanceService {
-  constructor(txRepo, budgetRepo, langService, runwayRepo) {
+  // 📅 v66: installRepo (the commitments event log) is optional so every pre-v66 sandbox
+  //    and wiring keeps working unchanged; the board just reports an empty list without it
+  constructor(txRepo, budgetRepo, langService, runwayRepo, installRepo) {
     this.tx = txRepo; this.budgets = budgetRepo; this.i18n = langService; this.runway = runwayRepo || null;
+    this.inst = installRepo || null;
   }
   t(key, params) { return I18n.t(key, this.i18n.get(), params); }
 
@@ -501,6 +504,94 @@ class FinanceService {
     return '🅿️ <b>' + this.t('preauthTitle') + '</b>\n\n' + lines +
       (total >= 0.5 ? '\n\n' + this.t('preauthTotal', { v: TextUtils.fmt(total) }) : '') +
       '\n\n' + this.t('preauthHint');
+  }
+
+  // ═══ 📅 v66: the monthly commitments (flag: installments) ═══
+  // The schedule lives in its own append-only tab (InstallmentsRepository); the payments
+  // themselves are plain expenses the counter already burns; this layer only reads the
+  // fold and joins it with this month's expenses at display time.
+
+  // 💾 the writers · a re-add with the same name replaces (a new event row, the old stays)
+  addInstallment(name, monthly, months, dueDay, messageId) {
+    const was = this.installmentsBook().items.some(function (c) { return c.name === name; });
+    this.inst.recordAdd({ date: DateUtils.today(), name: name, monthly: monthly,
+                          months: months, dueDay: dueDay, messageId: messageId });
+    return was;
+  }
+
+  // 💾 the close · returns the closed commitment (with its remaining at close time), or null
+  closeInstallment(name, messageId) {
+    const key = normInstallName(name);
+    const hit = this.installmentsBook().items
+      .filter(function (c) { return normInstallName(c.name) === key; })[0] || null;
+    if (!hit) return null;
+    this.inst.recordClose(hit.name, messageId);
+    return hit;
+  }
+
+  // 🧮 the board data (the reply text and the digest line both build on it) · every open
+  //    commitment with its schedule, sorted by the nearest due, plus the totals · the
+  //    paid-this-month join reads this month's EGP expenses only
+  installmentsBook() {
+    const list = this.inst ? this.inst.current() : [];
+    const today = DateUtils.today();
+    const base = CONFIG.BASE_CURRENCY || 'EGP';
+    const monthExpenses = this.tx.getAll().filter(function (t) {
+      return t.kind === 'expense' && (t.currency || base) === base &&
+             t.date >= today.slice(0, 7) + '-01' && t.date <= today;
+    });
+    const items = list.map(function (c) {
+      const sched = installmentSchedule(c, today);
+      return Object.assign({}, c, sched, {
+        paidThisMonth: installmentPaidMatch(monthExpenses, c.name),
+        dueSoon: sched.daysToDue <= ((CONFIG.INSTALLMENTS && CONFIG.INSTALLMENTS.DUE_SOON_DAYS) || 5)
+      });
+    }).sort(function (a, b) { return a.daysToDue - b.daysToDue; });
+    let monthlyTotal = 0, remainingTotal = 0;
+    items.forEach(function (c) {
+      monthlyTotal += c.monthly;
+      if (c.remaining !== null) remainingTotal += c.remaining;
+    });
+    return { items: items, monthlyTotal: monthlyTotal, remainingTotal: remainingTotal,
+             monthStart: today.slice(0, 7) + '-01' };
+  }
+
+  // 🖨️ the /install board · every open commitment: the monthly amount, the months left,
+  //    the next due with its countdown, the paid-this-month mark, then the two totals
+  installmentsReport() {
+    const book = this.installmentsBook();
+    if (!book.items.length) return this.t('installEmpty');
+    const lines = book.items.map(c => {
+      const paid = c.paidThisMonth ? this.t('installPaid') : this.t('installDue');
+      const bell = c.dueSoon ? ' 🔔' : '';
+      const due = this.t('installDueLine', {
+        due: DateUtils.shortDate(c.nextDue),
+        d: c.daysToDue === 0 ? this.t('installDueToday') : this.t('installDueDays', { d: c.daysToDue }) });
+      if (c.monthsLeft === 0)                              // finite and all passed: only the close is left
+        return '• <b>' + TextUtils.esc(c.name) + '</b>: ' +
+          this.t('installDoneLine', { m: TextUtils.fmt(c.monthly) }) +
+          '\n    ' + this.t('installDoneHint', { name: TextUtils.esc(c.name) });
+      if (c.monthsLeft === null)                           // open-ended: every month until closed
+        return this.t('installLineOpen', { name: TextUtils.esc(c.name), m: TextUtils.fmt(c.monthly),
+                                           due: due, paid: paid, bell: bell });
+      return this.t('installLineFinite', {
+        name: TextUtils.esc(c.name), m: TextUtils.fmt(c.monthly),
+        left: c.monthsLeft, n: c.months, total: TextUtils.fmt(c.remaining),
+        due: due, paid: paid, bell: bell });
+    }).join('\n');
+    return '📅 <b>' + this.t('installTitle') + '</b>\n\n' + lines + '\n\n' +
+      this.t('installTotal', { m: TextUtils.fmt(book.monthlyTotal), left: TextUtils.fmt(book.remainingTotal) });
+  }
+
+  // 🌙 one compact line for the nightly digest · the monthly burden plus the nearest due
+  installmentsDigestLine() {
+    const book = this.installmentsBook();
+    if (!book.items.length) return '';
+    const first = book.items[0];
+    return this.t('digestInstall', {
+      m: TextUtils.fmt(book.monthlyTotal), n: book.items.length,
+      name: TextUtils.esc(first.name), due: DateUtils.shortDate(first.nextDue),
+      d: first.daysToDue, bell: first.dueSoon ? ' 🔔' : '' });
   }
 
   // 🔍 v64: the audit scan · the pure engine (auditFlagRows below the class) over the LIVE
@@ -1203,4 +1294,52 @@ function auditFlagRows(all, today, cfg) {
   const counts = { other: 0, amount: 0, date: 0, dup: 0 };
   byTx.forEach(function (f) { f.reasons.forEach(function (r) { counts[r] = (counts[r] || 0) + 1; }); });
   return { total: all.length, counts: counts, groups: list };
+}
+
+// ═══ 📅 v66: the commitments schedule (pure) ═══
+// installmentSchedule(c, todayIso): the calendar of ONE commitment, computed, never stored:
+//   due dates are monthly at dueDay, starting from the add month when its dueDay was still
+//   ahead, otherwise next month (a fresh installment starts NEXT month: the honest Egyptian
+//   reading of «شريته النهارده» is that the first payment is the month after). A due exactly
+//   TODAY is still open (daysToDue 0). months = 0 means an open-ended commitment (no end
+//   until /uninstall): monthsLeft and remaining are null, the calendar still tracks the dues.
+//   installmentPaidMatch(monthExpenses, name): the read-time join over this month's EGP expenses
+//   whose text mentions the commitment name. Zero sheet access, so /selftest exercises it dry.
+function normInstallName(s) {
+  return String(s || '')
+    .toLowerCase()
+    .replace(/[\u064B-\u0652\u0640]/g, '')     // diacritics + tatweel
+    .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+    .replace(/(\d+(?:[.,]\d+)?)(ج|جنيه|egp)/g, '$1 $2')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function installmentSchedule(c, todayIso) {
+  const today = String(todayIso || DateUtils.today());
+  const dueDay = Math.min(Math.max(1, Number(c.dueDay) || 1), 28);
+  const added = String(c.added || today);
+  // the first due: the add month when the dueDay was still ahead, else the next month
+  let firstDue = added.slice(0, 7) + '-' + ('0' + dueDay).slice(-2);
+  if (added > firstDue) firstDue = DateUtils.addMonthsIso(firstDue, 1);
+  // the dues that already passed (a due TODAY is open, not passed)
+  let passed = 0, due = firstDue;
+  while (due < today) { passed++; due = DateUtils.addMonthsIso(due, 1); }
+  const months = Number(c.months) || 0;
+  const monthsLeft = months > 0 ? Math.max(0, months - passed) : null;
+  return {
+    dueDay: dueDay, firstDue: firstDue, passed: passed, monthsLeft: monthsLeft,
+    nextDue: due,
+    daysToDue: Math.round((new Date(due) - new Date(today)) / 86400000),
+    remaining: monthsLeft === null ? null : monthsLeft * (Number(c.monthly) || 0)
+  };
+}
+
+function installmentPaidMatch(monthExpenses, name) {
+  const key = normInstallName(name);
+  if (!key) return false;
+  return (monthExpenses || []).some(function (t) {
+    return normInstallName([t.rawText, t.note, t.category].join(' ')).indexOf(key) !== -1;
+  });
 }

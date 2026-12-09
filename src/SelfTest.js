@@ -16,6 +16,7 @@
 //   guard  -> the truncation salvage (a cut AI reply never dies as «مش متأكد»)
 //   prompt -> the history prompt carries [date] tags and no chat metadata
 //   audit  -> the v64 review rules on pure in-memory rows (other/dup/date/amount)
+//   install-> the v66 commitment schedule and the paid-this-month join (pure)
 const SELFTEST_SAMPLES = [
   // ── dates ──
   { kind: 'dates', name: 'ميتا iOS من غير سنة والهيدر بيمشي على اللي بعده',
@@ -186,6 +187,42 @@ const SELFTEST_SAMPLES = [
       const scan = auditFlagRows([mk({ amount: 35 }), mk({ amount: 35 })], today);
       want(scan.counts.dup === 0 && scan.groups.length === 0,
         'dup=' + scan.counts.dup + ' groups=' + scan.groups.length);
+    } },
+
+  // ── install ──
+  { kind: 'install', name: 'الأقساط: الجدولة النقية · عدّ الشهور والقسط الجاي',
+    check: function () {
+      // 8 monthly payments started 2026-11-01, due day 5; today 2026-12-10:
+      // 11-05 and 12-05 passed -> 6 left, next 2027-01-05 (26 days), 9,000 remaining
+      const s = installmentSchedule({ added: '2026-11-01', monthly: 1500, months: 8, dueDay: 5 },
+                                    '2026-12-10');
+      want(s.passed === 2, 'passed=' + s.passed);
+      want(s.monthsLeft === 6, 'monthsLeft=' + s.monthsLeft);
+      want(s.nextDue === '2027-01-05', 'nextDue=' + s.nextDue);
+      want(s.remaining === 9000, 'remaining=' + s.remaining);
+      // a due exactly TODAY is still open, not passed
+      const d = installmentSchedule({ added: '2026-12-01', monthly: 550, months: 0, dueDay: 10 },
+                                    '2026-12-10');
+      want(d.passed === 0 && d.daysToDue === 0 && d.monthsLeft === null,
+        'passed=' + d.passed + ' days=' + d.daysToDue);
+      // bought today with due day 1: the first payment is NEXT month
+      const f = installmentSchedule({ added: '2026-12-10', monthly: 1000, months: 6, dueDay: 1 },
+                                    '2026-12-10');
+      want(f.nextDue === '2027-01-01' && f.monthsLeft === 6,
+        'first=' + f.nextDue + ' monthsLeft=' + f.monthsLeft);
+    } },
+  { kind: 'install', name: 'الأقساط: «دفعت قسط اللابتوب» بتتعرف من نص الصرف',
+    check: function () {
+      const rows = [
+        new Transaction({ date: DateUtils.today(), amount: 1500, kind: 'expense',
+          category: 'Electronics', rawText: 'دفعت قسط اللابتوب 1500' }),
+        new Transaction({ date: DateUtils.today(), amount: 300, kind: 'expense',
+          category: 'Food', rawText: 'اكل 300' })
+      ];
+      want(installmentPaidMatch(rows, 'لابتوب') === true, 'laptop payment not matched');
+      want(installmentPaidMatch(rows, 'انترنت') === false, 'internet matched wrongly');
+      // the definite article and the ta-marbuta never hide a match
+      want(installmentPaidMatch([rows[1]], 'ماكلة') === false, 'paid matched wrongly');
     } }
 ];
 

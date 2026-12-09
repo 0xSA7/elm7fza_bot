@@ -15,7 +15,7 @@ flowchart TB
         intelligence["IntelligenceService<br/>Free text, voice, photo, and edits"]
         gemini["GeminiClient<br/>Structured JSON"]
         repositories["Repositories"]
-        sheets["Google Sheets<br/>8 tabs: single source of truth"]
+        sheets["Google Sheets<br/>9 tabs: single source of truth"]
         telegram_client["TelegramClient<br/>Replies, runway line, reports"]
         backup["BackupService<br/>Drive: WalletBot DB, daily 4am sync"]
 
@@ -58,12 +58,12 @@ declaring its layer and its one responsibility:
 | IntelligenceService.js | Intelligence | extraction prompt + CORRECTION MODE for reply edits |
 | GeminiClient.js | Client | Gemini API wrapper: fallback models + the truncation guard (`salvageTruncatedJson`) |
 | TelegramClient.js | Client | Bot API wrapper (send returns the message id, so /audit cards can register as reply targets) |
-| FinanceService.js | Domain | reports, runway math, debt book, budget warnings, the v61 month figures (the /close seal numbers), the v62 simulations and zakat position (v65 adds `rowsCashDelta`, the pure per-kind cash mirror behind the free-text whatif), the v63 preauth book and report, the v64 audit scan/report/card (with `auditFlagRows`, the pure engine) |
+| FinanceService.js | Domain | reports, runway math, debt book, budget warnings, the v61 month figures (the /close seal numbers), the v62 simulations and zakat position (v65 adds `rowsCashDelta`, the pure per-kind cash mirror behind the free-text whatif), the v63 preauth book and report, the v64 audit scan/report/card (with `auditFlagRows`, the pure engine), the v66 installments board/writers/digest (with `installmentSchedule` + `installmentPaidMatch`, both pure) |
 | PlanService.js | Domain | v50 adaptive plan engine: cycle history, 8-step algorithm, health metrics |
 | BudgetService.js | Domain | v60 hybrid budget engine: the owner's ratio table (BUDGET_RATIOS property), the cycle/month window, zero-based allocation, per-envelope actuals (categories / repay_out / net earmarks), the debt avalanche (DEBT_RATES property) and the digest line |
 | Models.js | Domain | Transaction, ExtractionResult; AI category gate (closed list) |
 | DashboardService.js | Reports | builds the Dashboard tab with charts |
-| Repositories.js | Data | sheet access layer for all 9 tabs; live/raw reads; the void engine; the v61 SnapshotRepository (append-only monthly seals) |
+| Repositories.js | Data | sheet access layer for all 9 tabs; live/raw reads; the void engine; the v61 SnapshotRepository (append-only monthly seals); the v66 InstallmentsRepository (append-only add/close events, the fold takes the latest add per name) |
 | BackupService.js | Data | Drive folder backup: jsonl (full audit incl. voids), meta, log archives |
 | GitHubWatcher.js | Ops | deploy safety net: GitHub webhook (`?token=`), one-shot check after 20 min, fallback deploy with Drive snapshot, daily heartbeat |
 | PollingEngine.js | Engine | locked poll loop, offset ack, error triage |
@@ -232,11 +232,13 @@ reply to "كشف امي 200"  +  "كشف امي كان ب 600 مش 200"
 
 ## The data model
 
-Eight tabs, one row per transaction (source of truth is always the sheet):
+Nine tabs, one row per transaction (source of truth is always the sheet):
 
 ```
 Transactions: Date | Amount | Currency | Type | Category | Note | Original Message | Message ID | Created At | Source | Void Ref
 Runway:       Status | Start | End | Amount | Updated At
+Snapshots:    Month | Seal # | Closed At | Income | Spending | Debt Cash | Net | Saving % | Live Rows | Top Categories   (v61, append-only seals)
+Installments: Date | Action | Name | Monthly | Months | Due Day | Note | Message ID   (v66, append-only events: add/close; the fold takes the latest add per name)
 RetryQueue:   Update ID | Message JSON | Attempts | First Try At | Next Try At
 Log:          Timestamp | Level | Event | Status | Update ID | Lang | Details | Raw   (capped 2000 rows, trimmed to 1500)
 Prompts:      Key | Prompt          ← the AI prompt, editable live via /setprompt

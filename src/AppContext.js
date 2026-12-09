@@ -21,6 +21,8 @@ const AppContext = {
   runwayRepo()  { return this._cache.runway || (this._cache.runway = new RunwayRepository()); },
   // 🕯️ v61: the monthly seals (/close) · the audit trail of the official numbers
   snapshotRepo() { return this._cache.snaps || (this._cache.snaps = new SnapshotRepository()); },
+  // 📅 v66: the commitments schedule (/install) · append-only events, the fold takes the latest
+  installmentsRepo() { return this._cache.inst || (this._cache.inst = new InstallmentsRepository()); },
   promptRepo()   { return this._cache.prompts  || (this._cache.prompts  = new PromptRepository()); },
 
   telegram() { return this._cache.tg || (this._cache.tg = new TelegramClient(this.secrets().token, this.logRepo())); },
@@ -39,8 +41,11 @@ const AppContext = {
   brain()     { return this._cache.brain || (this._cache.brain = new IntentRouter(this.lang(), this.finance())); },
 
   finance() {
+    // 📅 v66: the installments repo rides in as the 5th dep (optional: every pre-v66 sandbox
+    //    and test keeps working; the board just reports an empty list without it)
     return this._cache.fin ||
-        (this._cache.fin = new FinanceService(this.txRepo(), this.budgetRepo(), this.lang(), this.runwayRepo()));
+        (this._cache.fin = new FinanceService(this.txRepo(), this.budgetRepo(), this.lang(),
+                                             this.runwayRepo(), this.installmentsRepo()));
   },
   plan() {
     // 🧮 v50: the adaptive plan · the §7 engine of the design plan

@@ -81,10 +81,13 @@ function dailySummary() {
   const anomaly = FeatureFlags.isEnabled('anomaly_alert') ? AppContext.finance().anomalyLine() : '';
   // 🧮 v60: the hybrid budget state, one compact line (flag: hybrid_budget)
   const hybrid = FeatureFlags.isEnabled('hybrid_budget') ? AppContext.budgetService().digestLine(lang) : '';
+  // 📅 v66: the commitments line · the monthly burden and the nearest due (flag: installments)
+  const inst = FeatureFlags.isEnabled('installments') ? AppContext.finance().installmentsDigestLine() : '';
   AppContext.telegram().send(AppContext.secrets().chatId,
     (lang === 'ar' ? '🌙 قبل ما تنام:\n\n' : '🌙 End of day:\n\n') + body +
     (anomaly ? '\n\n' + anomaly : '') +
-    (hybrid ? '\n\n' + hybrid : '') + PerfMeter.footer(lang));
+    (hybrid ? '\n\n' + hybrid : '') +
+    (inst ? '\n\n' + inst : '') + PerfMeter.footer(lang));
 }
 
 // 🗓️ v52: the weekly deep backup · the trigger calls it (Saturday 5am by default)
@@ -308,6 +311,26 @@ function doctor() {
       throw new Error('ربط كروت المراجعة بالريبلاي ناقص، شغّل آخر نسخة من الكود');
     if (!CONFIG.AUDIT || !CONFIG.AUDIT.SPIKE_X || !CONFIG.AUDIT.DUP_DAYS || !CONFIG.AUDIT.MAX_CARDS)
       throw new Error('إعدادات AUDIT ناقصة');
+  });
+  check('الأقساط: التاب والجدولة والأوامر والفلاق', function () {
+    // 📅 v66: the monthly commitments · the schedule lives in its own append-only tab,
+    //    the payments are plain expenses, the flag is real on /features
+    if (!CONFIG.SHEETS.INSTALLMENTS || !CONFIG.INSTALLMENT_HEADERS || !CONFIG.INSTALLMENTS)
+      throw new Error('إعدادات الأقساط ناقصة، شغّل آخر نسخة من الكود');
+    if (typeof InstallmentsRepository !== 'function' ||
+        typeof AppContext.installmentsRepo().current !== 'function')
+      throw new Error('مستودع الأقساط ناقص، شغّل آخر نسخة من الكود');
+    const map = AppContext.commands().map;
+    if (typeof map.install !== 'function' || typeof map.uninstall !== 'function' ||
+        typeof installCommand !== 'function' || typeof uninstallCommand !== 'function')
+      throw new Error('أوامر الأقساط ناقصة، شغّل آخر نسخة من الكود');
+    const f = AppContext.finance();
+    if (typeof f.installmentsBook !== 'function' || typeof f.installmentsReport !== 'function' ||
+        typeof f.addInstallment !== 'function' || typeof f.closeInstallment !== 'function' ||
+        typeof f.installmentsDigestLine !== 'function' || typeof installmentSchedule !== 'function')
+      throw new Error('محرك الأقساط ناقص، شغّل آخر نسخة من الكود');
+    if (CONFIG.FEATURES.OPTIONAL.installments.soon)
+      throw new Error('فيتشر الأقساط لسه معلّم قريب، راجع FEATURES');
   });
   check('الهستوري والباكاب الأسبوعي: أوامر v52', function () {
     // 📜🗓️ v52: design plan §8 (reports) + §6 (historical logging)

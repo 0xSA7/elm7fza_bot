@@ -609,6 +609,43 @@ with the current reality line (remainder, allowance, burn, days left).
   the EGP counter with an explicit note. Texts with no digit never reach the
   AI (an extraction needs an amount) — the usage board answers instead.
 
+## The installments and monthly commitments (v66)
+
+**`/install`** — the monthly obligations board and its writers. The schedule
+lives in its own append-only `Installments` tab (a `Date | Action | Name |
+Monthly | Months | Due Day | Note | Message ID` event log: an add, a close,
+and a re-add that replaces — the fold takes the latest add per name, the
+history stays forever like the snapshots and the void ledger). The PAYMENTS
+themselves stay plain expenses the counter already burns; the board only
+joins them by name at display time.
+
+- `/install لابتوب 1500 8` — a finite commitment: 1,500 EGP monthly × 8
+  (12,000 total). The reply names the first due date; bought today, the first
+  payment is next month (the honest Egyptian reading of a fresh installment).
+- `/install انترنت 550` — an open-ended commitment: every month until you
+  close it, no end count.
+- `/install موبايل 1000 6 5` — the last number is the due day each month
+  (1-28, clamped so the date exists in every month).
+- `/install` alone — the board: every open commitment with the monthly
+  amount, how many installments are left and the remaining total, the next
+  due date with its countdown (a bell when it is due within
+  `INSTALLMENTS.DUE_SOON_DAYS` = 5 days), and the ✅/⏳ paid-this-month
+  mark (matched from this month's EGP expense texts: «دفعت قسط اللابتوب»
+  marks the laptop as paid). The two totals close the board: the monthly
+  burden and the remaining on the finite ones. A finite commitment whose
+  months all passed asks for its close instead of counting forever.
+- `/uninstall لابتوب` — closed (paid off or cancelled): it leaves the
+  monthly total; the reply says what it was and what was still remaining at
+  close time. An unknown name is refused politely with the open list.
+- A second `/install` with the same name replaces the schedule (a new event
+  row on top of the old one — edits need no reply engine, and the audit trail
+  keeps both).
+- The nightly digest gains one line: the monthly total, the count, and the
+  nearest due with its countdown (`digestInstall`).
+- Deliberate scope: the schedule never touches the cash counter, the debt
+  book or zakat — a commitment is a calendar, not money that moved. The flag
+  is `installments` on `/features`; the tab self-creates on first use.
+
 **`/zakat`** — zakat al-mal on the sheet's own numbers plus your inputs:
 
 - `/zakat سعر 4200` sets the gold gram price (the one input without a
@@ -751,7 +788,9 @@ changes. Everything sits behind the `audit` flag on `/features`.
 | `/status` | system status: version, offset, queue |
 | `/debug` | deep diagnostic dump |
 | `/doctor` | 🩺 full self-check: heals triggers, menu, prompts; runs the security audit (secrets in Script Properties, no token shape in the Log tab, Sheet not shared publicly, doPost disabled or protected) and the regression samples; prints the measured sheet-read time (v53) |
-| `/selftest` | 🧪 the 19 regression samples on their own: date resolving, local brain, salary top-up, paste routing, model rules, truncation salvage, the history prompt · dry-run, zero tokens, nothing written (v53) |
+| `/selftest` | 🧪 the 23 regression samples on their own: date resolving, local brain, salary top-up, paste routing, model rules, truncation salvage, the history prompt · dry-run, zero tokens, nothing written (v53) |
+| `/install لابتوب 1500 8` | 📅 the installments board: finite or open-ended monthly commitments, the next due countdown, the paid-this-month mark, the totals (v66) |
+| `/uninstall لابتوب` | ✅ close a commitment: paid off or cancelled, it leaves the monthly total (v66) |
 | `/features` | 🎛️ list and toggle optional features (`/features anomaly_alert off`); core features stay on |
 | `/ping` | is the bot alive |
 | `/backup` | force a Drive sync + a full snapshot of every tab now |

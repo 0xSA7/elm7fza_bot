@@ -44,7 +44,7 @@ function auLinksClear() {
 const auMsg = { chat: { id: 1 }, message_id: 64999 };
 
 test('v64: التوصيل · الفيتشر والمنيو والأمر والمحرك والروابط', function () {
-  expect(CONFIG.VERSION).toBe(65);   // 🆕 v65
+  expect(CONFIG.VERSION).toBe(66);   // 🆕 v66
   expect(typeof CHANGELOG[64]).toBe('string');
   const map = AppContext.commands().map;
   expect(typeof map.audit).toBe('function');

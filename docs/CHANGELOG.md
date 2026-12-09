@@ -13,6 +13,68 @@ The same announcements users receive on Telegram live in `src/Changelog.js`
 
 ---
 
+## v66 · الأقساط والالتزامات الشهرية /install — 2026-12-10
+
+The roadmap's next item (the agreed order: installments, credit card,
+investment). The monthly obligations the owner carries — a laptop on 8
+payments, the internet bill, the gym — now have their own board, their own
+append-only tab, and one line in the nightly digest. +14 tests (420 total),
+menu 48.
+
+### 📅 The board and its writers (flag: `installments`)
+
+- **`/install لابتوب 1500 8`** — a finite commitment (1,500 × 8 = 12,000);
+  **`/install انترنت 550`** — an open-ended one (every month until closed);
+  **`/install موبايل 1000 6 5`** — the last number is the due day each month
+  (1-28, clamped so it exists in February too). The parser takes every word
+  before the first number as the name, so multi-word names work; Arabic
+  digits and thousands commas land as plain numbers.
+- **`/install` alone** is the board: every open commitment with its monthly
+  amount, the installments left and the remaining total, the next due with
+  its countdown (a 🔔 when due within `INSTALLMENTS.DUE_SOON_DAYS` = 5),
+  and the ✅/⏳ paid-this-month mark; the two totals close the board (the
+  monthly burden, the remaining on the finite ones). A finite commitment
+  whose months all passed asks for its close instead of counting forever.
+- **`/uninstall لابتوب`** closes one (paid off or cancelled): out of the
+  monthly total, with what it was and what was still remaining at close
+  time. An unknown name is refused with the open list.
+
+### 🧮 The design
+
+- **The schedule is an append-only event log**, not transaction rows: a new
+  `Installments` tab (`Date | Action | Name | Monthly | Months | Due Day |
+  Note | Message ID`), `InstallmentsRepository` reads the fold — the latest
+  add per name wins, a close takes the name out, nothing is ever edited or
+  deleted (the same philosophy as Snapshots and the void ledger). A second
+  `/install` with the same name is a replace: a new add event on top of the
+  old one, so edits need no reply engine and the audit trail keeps both.
+  The tab self-creates on first use (no migration); the daily/weekly Drive
+  snapshot covers it automatically (it copies the whole file).
+- **Payments are plain expenses.** The counter already burns «دفعت قسط
+  اللابتوب 1500» like any spend; the board only joins at display time:
+  `installmentPaidMatch` normalizes both sides (diacritics, alef forms,
+  ta-marbuta) and looks for the commitment name in this month's EGP expense
+  texts. No write path, no double counting.
+- **`installmentSchedule(c, todayIso)` is pure** (file scope, like
+  `auditFlagRows`): due dates are monthly at the due day, starting from the
+  add month when its due day was still ahead, otherwise next month — so a
+  fresh installment's first payment is NEXT month, the honest Egyptian
+  reading of buying it today; a due exactly today is still open; months = 0
+  is open-ended (null counts). `/selftest` exercises it with fixed dates
+  (+2 samples, 23 total).
+- **Deliberate scope**: the schedule never touches the cash counter, the
+  debt book or zakat — a commitment is a calendar, not money that moved
+  (whether remaining installments should count as zakat payables is the
+  owner's call, a future ask). The nightly digest gains one line
+  (`digestInstall`): the monthly total, the count, the nearest due.
+- **Backward compatible wiring**: `FinanceService` takes the repo as an
+  optional 5th constructor dep, so every pre-v66 sandbox and test keeps
+  working; without the repo the board is empty, never an error. The doctor
+  gained an installments wiring check (tab config, repo, registry, engine,
+  flag real).
+
+---
+
 ## v65 · المحاكاة بتفهم كلامك /whatif — 2026-12-10
 
 The 9/12 log fixes: the owner typed «/whatif اشتريت مساحة تخزين وماوس ب

@@ -45,7 +45,7 @@ on every push.
    “anyone with the link”.
 
 You do not need to create tabs by hand. The `setup()` function (Part D) creates
-all 8 tabs with the right headers, and seeds the default categories.
+all the tabs with the right headers, and seeds the default categories.
 
 ## Part B · put the code on Google
 
@@ -109,7 +109,7 @@ Nothing secret ever goes into the repo. The code reads them all at runtime via
 Run these once from the editor (pick the function, click Run, approve the
 permission prompts):
 
-1. `setup()` · creates the 8 tabs, headers, default categories, dashboard, and
+1. `setup()` · creates the base tabs, headers, default categories, dashboard, and
    formats the tabs (`tidySheets`, v52.1: bold frozen headers, column widths,
    date/number formats). On an **existing** sheet run `tidySheets` on its own.
 2. `installPolling()` · installs the 1-minute polling trigger, the 4am backup

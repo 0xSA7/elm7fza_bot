@@ -94,6 +94,8 @@ function registerCommands(registry) {
     .register('preauth',  (d, m, a) => preauthCommand(d, m, a))   // 🅿️ v63 (flag: preauth)
     .register('capture',  (d, m, a) => captureCommand(d, m, a))   // 💳 v63 (flag: preauth)
     .register('release',  (d, m, a) => releaseCommand(d, m, a))   // ↩️ v63 (flag: preauth)
+    .register('install',   (d, m, a) => installCommand(d, m, a))   // 📅 v66 (flag: installments)
+    .register('uninstall', (d, m, a) => uninstallCommand(d, m, a)) // ✅ v66 (flag: installments)
     .register('features', (d, m, a) => featuresCommand(d, m, a))   // 🎛️ v54
     .register('category', (d, m, a) => {
       const cat = (a || '').trim();
@@ -464,6 +466,102 @@ function releaseCommand(d, m, args) {
   d.backup.markDirty();
   d.log.info('PREAUTH_RELEASE', hit.purpose + ' released=' + rel + ' of ' + hit.bal,
              { updateId: m.message_id, lang: lang });
+}
+
+// ═══ 📅 v66: the installments family (flag: installments) ═══
+// The monthly obligations the owner carries: a laptop on 8 monthly payments, the internet
+// bill, the gym. The schedule lives in its own append-only tab; the PAYMENTS are plain
+// expenses the counter already burns, so /install only reads the fold and joins it with
+// this month's expenses at display time (the paid-this-month mark). Nothing here touches
+// the cash counter, the debt book or zakat: a commitment is a calendar, not money.
+//   «/install لابتوب 1500 8»   1,500/month x 8 (total 12,000) · the first due next month
+//   «/install انترنت 550»      an open-ended commitment: every month until closed
+//   «/install موبايل 1000 6 5» the last number = the due day each month (1-28)
+//   /install                  the board: every open commitment, the nearest due, the totals
+//   «/uninstall لابتوب»        closed (paid off or cancelled): out of the monthly total
+// A second /install with the same name replaces the schedule (a new event row; the old one
+// stays in the tab for review, the fold takes the latest), so edits need no reply engine.
+function installCommand(d, m, args) {
+  const lang = d.lang.get();
+  if (!FeatureFlags.isEnabled('installments'))
+    return d.telegram.send(m.chat.id, I18n.t('featureOff', lang), { parse_mode: 'HTML' });
+  if (!d.finance || !d.finance.inst)
+    return d.telegram.send(m.chat.id, I18n.t('featureOff', lang), { parse_mode: 'HTML' });
+
+  // the board: /install with no args
+  if (!String(args || '').trim())
+    return d.telegram.send(m.chat.id, d.finance.installmentsReport(), { parse_mode: 'HTML' });
+
+  const entry = parseInstallEntry(args);
+  if (!entry)
+    return d.telegram.send(m.chat.id, I18n.t('installUsage', lang), { parse_mode: 'HTML' });
+
+  const replaced = d.finance.addInstallment(entry.name, entry.monthly, entry.months,
+                                             entry.dueDay, m.message_id);
+  // the fresh calendar: the schedule of what was just saved (first due, the totals after)
+  const book = d.finance.installmentsBook();
+  const sched = installmentSchedule({ added: DateUtils.today(), dueDay: entry.dueDay },
+                                    DateUtils.today());
+  const text = I18n.t('installSet', lang, {
+    name: TextUtils.esc(entry.name), m: TextUtils.fmt(entry.monthly),
+    months: entry.months > 0 ? I18n.t('installMonthsNote', lang,
+      { n: entry.months, v: TextUtils.fmt(entry.monthly * entry.months) }) : '',
+    day: entry.dueDay, first: DateUtils.shortDate(sched.nextDue),
+    replaced: replaced ? I18n.t('installReplacedNote', lang) : '' }) + '\n\n' +
+    I18n.t('installTotal', lang, { m: TextUtils.fmt(book.monthlyTotal),
+                                   left: TextUtils.fmt(book.remainingTotal) });
+  d.telegram.send(m.chat.id, text, { parse_mode: 'HTML' });
+  d.log.info('INSTALL_CMD', entry.name + ' ' + entry.monthly + 'x' + entry.months +
+    ' day' + entry.dueDay + (replaced ? ' (replaced)' : ''),
+    { updateId: m.message_id, lang: lang });
+}
+
+// ✅ v66: the close · paid off or cancelled, the name leaves the monthly total · the polite
+//    refusal lists every open commitment when the name matches none of them
+function uninstallCommand(d, m, args) {
+  const lang = d.lang.get();
+  if (!FeatureFlags.isEnabled('installments'))
+    return d.telegram.send(m.chat.id, I18n.t('featureOff', lang), { parse_mode: 'HTML' });
+  if (!d.finance || !d.finance.inst)
+    return d.telegram.send(m.chat.id, I18n.t('featureOff', lang), { parse_mode: 'HTML' });
+  const name = String(args || '').trim();
+  if (!name)
+    return d.telegram.send(m.chat.id, I18n.t('installUsage', lang), { parse_mode: 'HTML' });
+
+  const hit = d.finance.closeInstallment(name, m.message_id);
+  if (!hit) {
+    const list = d.finance.installmentsBook().items.map(function (c) {
+      return '• ' + TextUtils.esc(c.name) + ': ' + TextUtils.fmt(c.monthly) + ' ج/شهر';
+    }).join('\n');
+    return d.telegram.send(m.chat.id, I18n.t('uninstallMissing', lang, {
+      name: TextUtils.esc(name), list: list || I18n.t('uninstallNoList', lang) }),
+      { parse_mode: 'HTML' });
+  }
+  const line = hit.monthsLeft === null
+    ? I18n.t('uninstallClosedOpen', lang, { m: TextUtils.fmt(hit.monthly) })
+    : I18n.t('uninstallClosedFinite', lang, {
+        m: TextUtils.fmt(hit.monthly), total: TextUtils.fmt(hit.remaining || 0) });
+  d.telegram.send(m.chat.id, I18n.t('uninstallDone', lang, {
+    name: TextUtils.esc(hit.name), line: line }), { parse_mode: 'HTML' });
+  d.log.info('UNINSTALL_CMD', hit.name, { updateId: m.message_id, lang: lang });
+}
+
+// 📅 name monthly [months] [dueDay] · the name is every word before the first number, so
+//    multi-word names work («مساحة تخزين 3000 4»); Arabic digits and thousands commas land
+//    as plain latin numbers, the due day clamps to 1-28 (a date that exists in every month)
+function parseInstallEntry(args) {
+  const latin = String(args || '').replace(/[٠-٩]/g, function (c) {
+    return String('٠١٢٣٤٥٦٧٨٩'.indexOf(c));
+  });
+  const tokens = latin.trim().split(/\s+/).filter(Boolean);
+  const firstNum = tokens.findIndex(function (tk) { return /^\d[\d,]*(?:\.\d+)?$/.test(tk); });
+  if (firstNum <= 0) return null;                 // no name, or a name with no numbers after
+  const name = tokens.slice(0, firstNum).join(' ').trim();
+  const nums = tokens.slice(firstNum).map(function (tk) { return Number(tk.replace(/,/g, '')); });
+  const monthly = nums[0], months = isFinite(nums[1]) ? Math.floor(nums[1]) : 0;
+  const dueDay = isFinite(nums[2]) ? Math.min(Math.max(1, Math.floor(nums[2])), 28) : 1;
+  if (!name || !isFinite(monthly) || monthly <= 0 || months < 0) return null;
+  return { name: name, monthly: monthly, months: months, dueDay: dueDay };
 }
 
 // 🗂️ earmark purpose → expense category: your personal dictionary first (v51), then the

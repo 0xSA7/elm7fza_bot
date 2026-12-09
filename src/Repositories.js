@@ -1,5 +1,5 @@
 // ═══════════════ Repositories ═══════════════
-// Layer: Data · the sheet access layer for all eight tabs
+// Layer: Data · the sheet access layer for all nine tabs (v66: +Installments)
 const TOKEN_SCRUB = /bot\d+:[A-Za-z0-9_-]{20,}/g;
 class SheetRepository {
   constructor(name, headers) { this.name = name; this.headers = headers; }
@@ -283,6 +283,49 @@ class SnapshotRepository extends SheetRepository {
     this.append([ym, n, new Date(), fig.income, fig.expense, fig.debtCash, fig.net,
                  fig.savingPct === null ? '' : fig.savingPct, fig.rows, fig.top || '']);
     return { month: ym, seal: n };
+  }
+}
+
+// 📅 v66: the monthly commitments · /install and /uninstall append events to this tab, the
+//    sheet is never edited (the same philosophy as Snapshots and the void ledger): a close
+//    is a row, a replace is a new add row on top of the old one, and the fold below takes
+//    the latest add per name. Payments themselves are plain expenses in the Transactions
+//    tab (the counter already burns them); this tab holds the schedule only.
+class InstallmentsRepository extends SheetRepository {
+  constructor() { super(CONFIG.SHEETS.INSTALLMENTS, CONFIG.INSTALLMENT_HEADERS); }
+
+  _parse(r) {
+    return { date: DateUtils.normalizeIso(DateUtils.normalizeCell(r[0])),
+             action: String(r[1] || '').trim(),
+             name: String(r[2] || '').trim(),
+             monthly: Number(r[3]) || 0,
+             months: Number(r[4]) || 0,
+             dueDay: Number(r[5]) || 1,
+             note: String(r[6] || ''), messageId: String(r[7] || '') };
+  }
+
+  events() { return this.readAll().map(r => this._parse(r)); }
+
+  // the fold: latest add per name wins (a re-add replaces), a close takes the name out
+  current() {
+    const by = {};
+    this.events().forEach(e => {
+      if (!e.name) return;
+      if (e.action === 'add')
+        by[e.name] = { name: e.name, monthly: e.monthly, months: e.months,
+                       dueDay: e.dueDay, added: e.date, note: e.note,
+                       messageId: e.messageId };
+      else if (e.action === 'close' && by[e.name]) by[e.name].closed = true;
+    });
+    return Object.keys(by).map(k => by[k]).filter(c => !c.closed);
+  }
+
+  // 💾 the append-only writers · a replace is just a new add row (the old one stays for review)
+  recordAdd(c) {
+    this.append([c.date, 'add', c.name, c.monthly, c.months, c.dueDay, c.note || '', c.messageId || '']);
+  }
+  recordClose(name, messageId) {
+    this.append([DateUtils.today(), 'close', String(name || '').trim(), 0, 0, 1, '', messageId || '']);
   }
 }
 

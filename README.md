@@ -5,7 +5,7 @@
 > chat, thinks with Gemini, keeps its books in Google Sheets, and runs for $0/month
 > on Google Apps Script.
 
-**Bot:** @elm7fza_bot · **Stack:** Google Apps Script + Google Sheets + Gemini + Telegram Bot API + GitHub Actions · **Tests:** 406, all green · **Released versions:** 65 · **License:** MIT
+**Bot:** @elm7fza_bot · **Stack:** Google Apps Script + Google Sheets + Gemini + Telegram Bot API + GitHub Actions · **Tests:** 420, all green · **Released versions:** 66 · **License:** MIT
 
 **بالمصري، لو مش حابب تقرا الإنجليزي:** ده بوت محاسبة شخصية بتكلمه بالعامية
 المصرية زي ما بتتكلم مع صاحبك: «صرفت ٣٥ مواصلات»، «استلفت ٥٠٠ من أمي»،
@@ -53,9 +53,10 @@ piece works, and how to build your own from zero.
 | Zakat | `/zakat` (v62): zakat al-mal on the sheet's numbers — cash (the cash-honest counter with earmarks back in) + gold (grams × your gram price) + other assets + what people owe you − what you owe; nisab = 85 g × price, due = 2.5% above it; inputs live in Script Properties, `/zakat reset` clears them |
 | PreAuth | `/preauth فندق 5000` (v63): a merchant's hold on your card — the available cash drops the moment the hold lands, nothing is spent yet; `/capture فندق 4320` settles the real bill (the hold is released in full, the expense lands in its category, the difference returns by itself), `/release فندق` cancels the hold entirely (or partially with an amount); `/preauth` alone is the board of open holds with their ages and the reserved total; the zakat base puts an open hold back inside your cash |
 | Audit | `/audit` (v64): the review of suspicious entries, pure statistics zero AI — «Other» categories needing review, amounts far above their category's median, distant dates (future / a lone stray older than the ledger / a year typo) and duplicates from another message within 2 days; each suspicious group arrives as its own card, and a reply to the card fixes it with the same reply-edit engine (or «امسح» cancels it); flag-gated (`audit`) |
+| Installments | `/install لابتوب 1500 8` (v66): the monthly obligations board — the schedule lives in its own append-only Installments tab (add/close events, the fold takes the latest add per name), payments stay plain expenses and the board matches them by name for the paid-this-month mark; finite or open-ended commitments (`/install انترنت 550`), a due day each month, the nearest due countdown with a bell, the monthly total and the remaining total, the finished ones ask for `/uninstall`; the nightly digest gains one commitments line; flag-gated (`installments`) |
 | Reliability | Global poll lock, ack-before-process, write-ahead retry queue (12h), dedup by update id |
 | Backups | Every change syncs a compressed JSONL to Drive; a full copy of the whole spreadsheet (all tabs) lands daily (last 30 kept) **and weekly** (last 12 weeks kept, `weeklyBackup` trigger); `/export` gives you CSV anytime |
-| Ops | `/doctor` self-heals triggers and menus, runs a security audit (secrets, logs, Drive sharing, web app) and the regression samples, and prints the measured sheet-read time; `/selftest` runs the 21 samples on its own (dry-run, zero tokens); `/features` toggles optional features on and off (core features are welded on; upcoming ones sit on the switchboard until they exist); `/status`, `/debug` |
+| Ops | `/doctor` self-heals triggers and menus, runs a security audit (secrets, logs, Drive sharing, web app) and the regression samples, and prints the measured sheet-read time; `/selftest` runs the 23 samples on its own (dry-run, zero tokens); `/features` toggles optional features on and off (core features are welded on; upcoming ones sit on the switchboard until they exist); `/status`, `/debug` |
 | Deploy | One command: tests, version bump, commit, push, CI ships to Google and reports on Telegram |
 | Watcher | GitHub webhook + one-shot check: if Actions never ran or failed after green tests, GAS deploys the code itself (snapshot first); daily heartbeat alerts once per undeployed commit |
 
@@ -67,7 +68,7 @@ piece works, and how to build your own from zero.
 | [docs/USAGE.md](docs/USAGE.md) | The full user manual with Egyptian Arabic examples for every command, including the WhatsApp-history import |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Every file, the message lifecycle, idempotency design, data model, runway math, the history date resolver |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | deploy.sh gates, the GitHub Actions pipeline, secrets, rollback, the backup-and-restore runbook (two scenarios, the drill) |
-| [docs/TESTING.md](docs/TESTING.md) | The vm-based test harness, the 406 tests, how to add your own, how to add a /selftest sample |
+| [docs/TESTING.md](docs/TESTING.md) | The vm-based test harness, the 420 tests, how to add your own, how to add a /selftest sample |
 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | The full engineering record, version by version |
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model, what is secret and where it lives, going-public checklist |
 
@@ -90,7 +91,7 @@ elm7fza_bot/
 │   ├── TelegramClient.js      Bot API wrapper
 │   ├── PollingEngine.js       locked poll loop, offset ack, error triage
 │   ├── RetryQueue.js          write-ahead retry sheet (12h, 60s interval)
-│   ├── Repositories.js        sheet access layer for all 8 tabs
+│   ├── Repositories.js        sheet access layer for all 9 tabs
 │   ├── BackupService.js       Drive backups: jsonl sync, daily snapshots, weekly deep snapshots
 │   ├── DashboardService.js    builds the Dashboard sheet with charts (5 blocks)
 │   ├── Core.js                kernel: errors, date/text utils, dedup, notifier
@@ -122,7 +123,7 @@ single responsibility.
 | Fact | Value |
 | --- | --- |
 | Source files | 25 JavaScript modules + appsscript.json in src/ (Apps Script V8, flat on GAS) |
-| Storage | Google Sheets, 8 tabs: Transactions, Categories, Budgets, Log, Prompts, Dashboard, RetryQueue, Runway |
+| Storage | Google Sheets, 9 tabs: Transactions, Categories, Budgets, Log, Prompts, Dashboard, RetryQueue, Runway, Snapshots (v61), Installments (v66) |
 | AI model | gemini-3.8-flash (temperature 0.2, fallbacks: gemini-flash-latest, gemini-3.5-flash; output budget 8192 tokens, 16384 on the truncation retry, cut replies salvaged) |
 | Polling | 1-minute time trigger, 20s long-poll hot session, capped at 50s per run |
 | Retry budget | 12 hours, 60s between attempts, 5 per cycle |
@@ -165,6 +166,7 @@ single responsibility.
 | v63 | The pre-authorization family: `/preauth فندق 5000` (a merchant hold reserves the money, available drops now), `/capture فندق 4320` (the real bill is recorded, the difference returns), `/release فندق` (cancelled holds return everything); zakat counts an open hold as yours; the loan funding badge is no longer stripped on the normal save path |
 | v64 | The review: `/audit` lines up suspicious entries («Other» needing review, abnormal amounts vs the category median, distant dates, duplicates), one card per group, fixed by replying to the card; the send path returns message ids so cards become reply targets; flag-gated (`audit`) |
 | v65 | The whatif fixes from the 9/12 log: free text («/whatif اشتريت مساحة تخزين وماوس ب 5000ج») now simulates through the same local-then-AI recording path (dry, zero writes, the heard rows listed first, `rowsCashDelta` mirroring the cash-honest counter per kind, loans and foreign currencies outside by design with notes), and the doubled minus on negative shock cards («لو --5,000 ج») is fixed |
+| v66 | The monthly commitments: `/install لابتوب 1500 8` (finite) or `/install انترنت 550` (open-ended) with a due day, `/uninstall لابتوب` closes; an append-only Installments tab (add/close events, latest add per name wins), payments are plain expenses matched by name for the paid-this-month mark, the board shows months left, remaining total, the nearest due with a bell, and the monthly/remaining totals; the nightly digest gains a commitments line; the flag is real on /features |
 
 ## Quick start
 
