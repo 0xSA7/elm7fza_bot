@@ -52,13 +52,13 @@ declaring its layer and its one responsibility:
 | App.js | Entry | entry points: `pollUpdates`, `doPost`, `setup`, `doctor` (wiring + security audit + self-test + perf), `dailySummary`, `weeklyBackup` |
 | Migrations.js | Entry · one-time | old-data migrations, run manually from the editor |
 | AppContext.js | Composition | composition root: lazy singletons, `secrets()` |
-| Router.js | Routing | message gateway + reply-to-edit engine + cancellation (void) replies + the v64 reply-root resolver (a recorded message or an /audit card) |
-| Commands.js | Routing | the 61 registered handlers (55 on the menu) + status/debug + manual debt entry + /hints + the /import and /history parsers + `looksLikeHistoryPaste` + the v63 preauth/capture/release family + the v64 /audit board and cards + the v67 card/cardpay/cashback + invest/sell/value + /archive families |
+| Router.js | Routing | message gateway + reply-to-edit engine + cancellation (void) replies + the v64 reply-root resolver (a recorded message, a card or — v69 — a talking board card through the new board branch) + the v69 debt-board reply engine (`handleDebtBoardReply`: a real write or one precise ask) |
+| Commands.js | Routing | the 64 registered handlers (56 on the menu) + the v69 position card (/status) and system report (/system) + the tolerant v69 debt-entry parser + manual debt entry + /hints + the /import and /history parsers + `looksLikeHistoryPaste` + the v63 preauth/capture/release family + the v64 /audit board and cards + the v67 card/cardpay/cashback + invest/sell/value + /archive families + the v69 card-linked save sites (`sendGroupCard`) |
 | IntentRouter.js | Intelligence | the local brain: quick parse, zero AI calls |
-| IntelligenceService.js | Intelligence | extraction prompt + CORRECTION MODE for reply edits |
+| IntelligenceService.js | Intelligence | extraction prompt (v69 adds the honesty rule: a debt-settling sentence returns rows, never a bare acknowledgment) + CORRECTION MODE (v69 adds the kind-change rule: «دي أمانة مش سلفة» changes the kind) for reply edits |
 | GeminiClient.js | Client | Gemini API wrapper: fallback models + the truncation guard (`salvageTruncatedJson`) |
 | TelegramClient.js | Client | Bot API wrapper (send returns the message id, so /audit cards can register as reply targets) |
-| FinanceService.js | Domain | reports, runway math, debt book, budget warnings, the v61 month figures (the /close seal numbers), the v62 simulations and zakat position (v65 adds `rowsCashDelta`, the pure per-kind cash mirror behind the free-text whatif), the v63 preauth book and report, the v64 audit scan/report/card (with `auditFlagRows`, the pure engine), the v66 installments board/writers/digest (with `installmentSchedule` + `installmentPaidMatch`, both pure), the v67 card book/report/digest (with `cardOpenRows` + `settleCardRows`, pure) and the investments board (with `planArchiveRows` pure beside them) |
+| FinanceService.js | Domain | reports, runway math, debt book, budget warnings, the v61 month figures (the /close seal numbers), the v62 simulations and zakat position (v65 adds `rowsCashDelta`, the pure per-kind cash mirror behind the free-text whatif), the v63 preauth book and report, the v64 audit scan/report/card (with `auditFlagRows`, the pure engine), the v66 installments board/writers/digest (with `installmentSchedule` + `installmentPaidMatch`, both pure), the v67 card book/report/digest (with `cardOpenRows` + `settleCardRows`, pure) and the investments board (with `planArchiveRows` pure beside them), the v69 position card (`positionReport`) and the talking-board engines (`normBoardText`, `parseDebtBoardReply`, `resolveBoardPerson`, `resolveNameInList`, `boardOpenRows`, all pure) |
 | PlanService.js | Domain | v50 adaptive plan engine: cycle history, 8-step algorithm, health metrics |
 | BudgetService.js | Domain | v60 hybrid budget engine: the owner's ratio table (BUDGET_RATIOS property), the cycle/month window, zero-based allocation, per-envelope actuals (categories / repay_out / net earmarks), the debt avalanche (DEBT_RATES property) and the digest line |
 | Models.js | Domain | Transaction, ExtractionResult; AI category gate (closed list) |
@@ -68,7 +68,7 @@ declaring its layer and its one responsibility:
 | GitHubWatcher.js | Ops | deploy safety net: GitHub webhook (`?token=`), one-shot check after 20 min, fallback deploy with Drive snapshot, daily heartbeat |
 | PollingEngine.js | Engine | locked poll loop, offset ack, error triage |
 | RetryQueue.js | Reliability | write-ahead reservation + retries up to 12h |
-| Core.js | Kernel | errors, date/text utils, language, dedup, version notice, personal dictionaries (hints/aliases), category gate, FeatureFlags (v68: `resolve()` maps command names and Arabic labels to internal keys, plus the `AUDIT_ACKED` «عادي» registry) |
+| Core.js | Kernel | errors, date/text utils, language, dedup, version notice, personal dictionaries (hints/aliases), category gate, FeatureFlags (v68: `resolve()` maps command names and Arabic labels to internal keys, plus the `AUDIT_ACKED` «عادي» registry; v69: the `BOARD_LINKS` registry behind the talking board) |
 | Config.js | Config | runtime constants: sheets, categories, intents, kinds |
 | Strings.js | Presentation | STR, MESSAGES, KEYBOARD, BUTTONS, I18n: every sentence |
 | Changelog.js | Presentation | per-version welcome messages |
@@ -272,6 +272,31 @@ group's rows for any reason. The blessing is stale the moment the data changes
 — `clearAuditAck` rides both `applyEdit` and `applyVoidReply`. The ack check
 itself is strict: the WHOLE reply text must be the word (never just the first
 word, never with digits), so a real correction can never be swallowed.
+
+**The talking board (v69):** the `/debts` card is not a group, so it never
+fits `AUDIT_LINKS` (which maps a card to a group's root id). Boards carry
+their own registry: `saveBoardLink(botMid, 'debts')` writes `BOARD_LINKS`
+(Script Properties JSON, pruned to `BOARD.LINKS_MAX=30`) and `routeText`
+checks it **before** the group resolution — a reply on a board card enters
+`handleDebtBoardReply` instead of the edit engine. The pure engines live in
+FinanceService.js (`normBoardText`, `parseDebtBoardReply`,
+`resolveBoardPerson`, `boardOpenRows`) so `/selftest` exercises them dry. The
+contract is the 12/12 incident's lesson: a board reply either performs a
+**real write** (`repaid`/`collected`/`settled`/`tohold` = collected and left
+as a hold, `repay_in` + `hold_in` so the counter stays honest/`void` through
+the same void engine as «امسح») or asks **one precise question** (unknown
+name with the list, two-sided person, amount above the balance, wrong
+currency, «لسه» = a promise is not a movement). The write itself is one
+recording message (dedup by message id, retry-safe) and its confirmation
+card is a reply target like every card.
+
+**The confirmation cards are reply targets (v69):** the ✅ save card, the ♻️
+edit card, the ❌ cancellation card and every family command's card
+register through `saveAuditLink(cardMid, rootMid)` — the same registry the
+audit cards use, because they ARE groups. The owner answers the card in
+front of him; the dispatcher resolves the card id to the group's root and
+the normal edit engine takes over (fix, «امسح», «عادي» or a recording
+command replacing the group).
 
 ### Transaction kinds (the debt book)
 

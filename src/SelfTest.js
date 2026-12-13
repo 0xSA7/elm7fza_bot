@@ -381,6 +381,113 @@ const SELFTEST_SAMPLES = [
       want(cb.assets[0].cost === -1000, 'closed cost=' + cb.assets[0].cost);    // sold above cost: +1000 realized
       const p = parseAssetEntry('مساحة ذهب 8000');
       want(p && p.name === 'مساحة ذهب' && p.amount === 8000, 'parse=' + JSON.stringify(p));
+    } },
+
+  // ── v69: the tolerant debt parser · the 12/12 log's usage errors ──
+  { kind: 'debtargs', name: 'الديون: الفورمات المتسامح · جنيهات وعملات والمبلغ في أي مكان',
+    check: function () {
+      const a = parseDebtEntry('عبدالرحمن ٥٠٠ج');
+      want(a && a.name === 'عبدالرحمن' && a.amount === 500, 'ج suffix=' + JSON.stringify(a));
+      const b = parseDebtEntry('عبدالرحمن 500 EGP');
+      want(b && b.amount === 500, 'EGP suffix=' + JSON.stringify(b));
+      const c = parseDebtEntry('500 جنيه لعبدالرحمن');
+      want(c && c.amount === 500 && c.name === 'لعبدالرحمن', 'unit word + attached ل=' + JSON.stringify(c));
+      const d = parseDebtEntry('500 عبدالرحمن 2026-12-12');
+      want(d && d.amount === 500 && d.name === 'عبدالرحمن' && d.date === '2026-12-12',
+        'amount-first + trailing date=' + JSON.stringify(d));
+      const e = parseDebtEntry('عبدالرحمن 1,500.75');
+      want(e && e.amount === 1500.75, 'decimals=' + JSON.stringify(e));
+      const f = parseDebtEntry('عبدالرحمن ج٥٠٠');
+      want(f && f.amount === 500, 'ج prefix=' + JSON.stringify(f));
+      want(parseDebtEntry('عبدالرحمن') === null, 'no amount recorded wrongly');
+      want(parseDebtEntry('500') === null, 'no name recorded wrongly');
+    } },
+  { kind: 'debtargs', name: 'الديون: كلام اللوحة · السداد والتحصيل والتقفيل والأمانة والوعد',
+    check: function () {
+      let p = parseDebtBoardReply('سددت عبدالرحمن ٥٠٠ج');
+      want(p.action === 'repaid' && p.person === 'عبدالرحمن' && p.amount === 500,
+        'repaid=' + JSON.stringify(p));
+      p = parseDebtBoardReply('جمعت منه ٣٠٠');
+      want(p.action === 'collected' && p.person === '' && p.amount === 300,
+        'collected no-name=' + JSON.stringify(p));
+      p = parseDebtBoardReply('عبدالرحمن ملهوش حاجة عندي');
+      want(p.action === 'settled' && p.person === 'عبدالرحمن' && p.amount === null,
+        'settled=' + JSON.stringify(p));
+      p = parseDebtBoardReply('سابها عندي أمانة لعبدالرحمن');
+      want(p.action === 'tohold' && p.amount === null, 'tohold=' + JSON.stringify(p));
+      want(resolveBoardPerson({ owed: {}, due: { 'عبدالرحمن': { EGP: 300 } } }, p.person).person === 'عبدالرحمن',
+        'attached ل resolution failed: ' + JSON.stringify(p));
+      p = parseDebtBoardReply('امسح عبدالرحمن خلاص كان غلط');
+      want(p.action === 'void' && p.person === 'عبدالرحمن', 'void=' + JSON.stringify(p));
+      p = parseDebtBoardReply('سددت له نص الحساب');
+      want(p.action === 'repaid' && p.amount === 'half', 'half=' + JSON.stringify(p));
+      p = parseDebtBoardReply('لسه ما سددتش له');
+      want(p.action === 'unknown', 'a promise recorded wrongly: ' + JSON.stringify(p));
+      p = parseDebtBoardReply('شكراً على المتابعة');
+      want(p.action === 'unknown', 'small talk parsed wrongly');
+      // the resolve step: unique containment only, never a coin toss
+      const book = { owed: { 'عبدالرحمن': { EGP: 500 }, 'احمد سمير': { EGP: 100 } }, due: { 'احمد علي': { EGP: 50 } } };
+      want(resolveBoardPerson(book, 'عبد الرحمن').person === 'عبدالرحمن', 'normalization match failed');
+      want(resolveBoardPerson(book, 'احمد').ambiguous === true, 'ambiguity missed');
+      want(resolveBoardPerson(book, 'محمود').person === null, 'unknown forced a match');
+    } },
+  { kind: 'board', name: 'اللوحة: أعمار الديون · أقدم فلوس لسه مفتوحة',
+    check: function () {
+      const open = boardOpenRows([
+        new Transaction({ date: '2026-10-01', kind: 'loan_in', category: 'عبدالرحمن', amount: 500, messageId: 1 }),
+        new Transaction({ date: '2026-11-10', kind: 'repay_out', category: 'عبدالرحمن', amount: 200, messageId: 2 }),
+        new Transaction({ date: '2026-12-05', kind: 'loan_in', category: 'عبدالرحمن', amount: 300, messageId: 3 }),
+        new Transaction({ date: '2026-12-01', kind: 'hold_in', category: 'حسن', amount: 100, messageId: 4 })
+      ]);
+      want(open.owed['عبدالرحمن'] && open.owed['عبدالرحمن'].bal.EGP === 600,
+        'balance=' + JSON.stringify(open.owed['عبدالرحمن']));
+      want(open.owed['عبدالرحمن'].since === '2026-10-01',
+        'since=' + open.owed['عبدالرحمن'].since);   // FIFO: the 200 returned the oldest money
+      want(open.due['حسن'] === undefined && open.owed['حسن'] === undefined,
+        'a hold leaked into the debt board');
+      // the settled-only person never appears
+      const settled = boardOpenRows([
+        new Transaction({ date: '2026-10-01', kind: 'loan_out', category: 'سالم', amount: 100, messageId: 5 }),
+        new Transaction({ date: '2026-10-02', kind: 'repay_in', category: 'سالم', amount: 100, messageId: 6 })
+      ]);
+      want(settled.due['سالم'] === undefined, 'a settled account stayed open');
+    } },
+  { kind: 'board', name: 'اللوحة: سجل الروابط · الكارت بيقفل والتقليم شغال',
+    check: function () {
+      PropertiesService.getScriptProperties().deleteProperty('BOARD_LINKS');
+      __resetBoardLinksCache();
+      want(saveBoardLink(9001, 'debts') === true, 'save failed');
+      want(saveBoardLink(9002, 'debts') === true, 'second save failed');
+      want(resolveBoardLink(9001) === 'debts', 'resolve failed');
+      want(resolveBoardLink(8888) === null, 'unknown card resolved');
+      // the cap prunes the OLDEST (a stale board card stops being a reply target)
+      const cap = (CONFIG.BOARD && CONFIG.BOARD.LINKS_MAX) || 30;
+      for (let i = 0; i < cap; i++) saveBoardLink(10000 + i, 'debts');
+      want(resolveBoardLink(9001) === null, 'the oldest link survived the cap');
+      want(resolveBoardLink(10000 + cap - 1) === 'debts', 'the newest link was pruned');
+      __resetBoardLinksCache();
+    } },
+  { kind: 'status', name: 'الكارت: مركزك كله · الدورة والمحجوز والديون',
+    check: function () {
+      const today = DateUtils.today();
+      const fin = new FinanceService({
+        getAll: function () {
+          return [
+            new Transaction({ date: today, kind: 'income', category: 'Salary', amount: 8000, messageId: 1 }),
+            new Transaction({ date: today, kind: 'expense', category: 'Food', amount: 1000, messageId: 2 }),
+            new Transaction({ date: today, kind: 'hold_in', category: 'حسن', amount: 500, messageId: 3 }),
+            new Transaction({ date: today, kind: 'loan_in', category: 'عبدالرحمن', amount: 400, messageId: 4 }),
+            new Transaction({ date: today, kind: 'loan_out', category: 'سالم', amount: 250, messageId: 5 })
+          ];
+        }
+      }, null, AppContext.lang(), { getActive: function () { return { start: today, end: DateUtils.today(20) }; } });
+      const card = fin.positionReport();
+      want(card.indexOf('6,250') !== -1, 'available=' + card);   // 8000 - 1000 spent - 250 lent out - 500 held
+      want(card.indexOf('عبدالرحمن') === -1, 'the card must show totals, not a name list');
+      want(card.indexOf('اللي عليا') !== -1 && card.indexOf('اللي ليا') !== -1, 'sides missing');
+      const noCycle = new FinanceService({ getAll: function () { return []; } },
+        null, AppContext.lang(), null).positionReport();
+      want(noCycle.indexOf('مفيش دورة') !== -1, 'no-cycle hint missing');
     } }
 ];
 

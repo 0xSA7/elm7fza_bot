@@ -433,6 +433,8 @@ class FinanceService {
         PropertiesService.getScriptProperties().getProperty('DEBT_RATES') || '')) || {};
     } catch (e) {}
     if (Object.keys(avaRates).length) text += '\n\n⚔️ ' + this.t('debtsAvaHint');
+    // 💬 v69: the board talks back · a REPLY on this card is a real write or a precise ask
+    text += '\n\n' + this.t('boardHint');
     return text;
   }
 
@@ -502,6 +504,90 @@ class FinanceService {
     let text = '💰 <b>' + this.t('envTitle') + '</b>\n\n';
     if (holdsLines) text += this.t('holdsTitle') + '\n' + holdsLines + '\n\n';
     if (markLines) text += this.t('marksTitle') + '\n' + markLines;
+    return text;
+  }
+
+  // ═══ 📊 v69: the position card (/status) · every pocket on one card ═══
+  // The old /status was the system report; the owner asked for a POSITION: what do I have,
+  // what is reserved, who owes me, whom do I owe, what is coming. One card, honest numbers
+  // from the same engines every report already uses (the runway counter, the debt book, the
+  // holds book, the card bill, the asset fold, the commitments fold). Boards that are empty
+  // or flag-off simply leave no line (a card with everything is noise, a card with what
+  // matters is the point).
+  positionReport() {
+    const base = CONFIG.BASE_CURRENCY || 'EGP';
+    const fmt = function (v) { return TextUtils.fmt(v); };
+    let text = this.t('statusTitle') + '\n\n';
+
+    // ✈️ the cycle: available, allowance, days left
+    const st = this.runwayStatus();
+    if (!st) text += this.t('statusNoCycle') + '\n';
+    else text += this.t('statusCycle', {
+      v: fmt(st.remaining), daily: fmt(st.allowed), n: st.daysLeft, icon: st.icon }) + '\n';
+
+    // ✋ reserved: the pockets the counter already excluded (holds, earmarks, preauths, card)
+    if (st) {
+      const holds = Math.max(0, st.holdNet || 0), marks = Math.max(0, st.markNet || 0),
+            pre = Math.max(0, st.preauthNet || 0), card = Math.max(0, st.cardNet || 0);
+      const reserved = holds + marks + pre + card;
+      if (reserved >= 0.5) text += this.t('statusReserved', {
+        v: fmt(reserved), holds: fmt(holds), marks: fmt(marks), pre: fmt(pre), card: fmt(card) }) + '\n';
+    }
+
+    // 💳 the debts book (per side, every currency on its own line)
+    const book = this.debtBook();
+    const sideLine = function (obj, key) {
+      const per = {};
+      Object.keys(obj).forEach(function (p) {
+        Object.keys(obj[p]).forEach(function (c) {
+          if (obj[p][c] >= 0.5) per[c] = (per[c] || 0) + obj[p][c];
+        });
+      });
+      const s = Object.keys(per).map(function (c) { return fmt(per[c]) + ' ' + c; }).join(' + ');
+      return s ? this.t(key, { v: s }) : null;
+    }.bind(this);
+    const owedLine = sideLine(book.owed, 'statusOwed');
+    const dueLine = sideLine(book.due, 'statusDue');
+    if (owedLine || dueLine) text += (owedLine || '') + (owedLine && dueLine ? '\n' : '') +
+      (dueLine || '') + '\n' + this.t('statusBoardHint') + '\n';
+
+    // 🤝 holds with me (earmarks already showed inside reserved)
+    const hb = this.holdsBook();
+    let holdTotal = 0;
+    Object.keys(hb.holds).forEach(function (p) {
+      Object.keys(hb.holds[p]).forEach(function (c) {
+        if (hb.holds[p][c] >= 0.5 && c === base) holdTotal += hb.holds[p][c];
+      });
+    });
+    if (holdTotal >= 0.5) text += this.t('statusHolds', { v: fmt(holdTotal) + ' ' + base }) + '\n';
+
+    // 💳 the open card bill (flag: credit_card)
+    try {
+      if (FeatureFlags.isEnabled('credit_card')) {
+        const cb = this.cardBook();
+        if (cb.openEgp >= 0.5) text += this.t('statusCard', { v: fmt(cb.openEgp) }) + '\n';
+      }
+    } catch (e) {}
+
+    // 💰 the investments at cost and value (flag: investments)
+    try {
+      if (FeatureFlags.isEnabled('investments')) {
+        const ib = this.investBook(this.vals ? this.vals.latest() : {});
+        if (ib.assets.length) text += this.t('statusInvest', {
+          cost: fmt(ib.costTotal), v: fmt(ib.valueTotal),
+          pl: fmt(ib.valueTotal - ib.costTotal) }) + '\n';
+      }
+    } catch (e) {}
+
+    // 📅 the monthly commitments (flag: installments)
+    try {
+      if (FeatureFlags.isEnabled('installments')) {
+        const inst = this.installmentsBook();
+        if (inst.items.length && inst.monthlyTotal >= 0.5)
+          text += this.t('statusInstall', { m: fmt(inst.monthlyTotal) }) + '\n';
+      }
+    } catch (e) {}
+
     return text;
   }
 
@@ -1621,4 +1707,208 @@ function planArchiveRows(rawRows, cutoffIso) {
     } else keep.push({ rowIndex: i + 2, row: row });
   });
   return { move: move, keep: keep, ghost: ghost, oldest: oldest, newest: newest };
+}
+
+// ═══ 💬 v69: the debt board engines (pure) ═══
+// A REPLY on the /debts card is plain Egyptian: «سددت عبدالرحمن ٥٠٠», «جمعت منه ٣٠٠»,
+// «عبدالرحمن ملهوش حاجة عندي», «سابها عندي أمانة», «امسح عبدالرحمن». The 12/12 incident
+// (the same sentence answered with a lip-service «تمام» while nothing was written) is the
+// reason these engines exist: every board reply becomes a REAL write or a precise question,
+// never a silent nod. All three are pure (zero sheet access), so /selftest and the tests
+// exercise them dry.
+
+// normalization for board talk: Arabic digits to Latin, diacritics/tatweel out, alef/ya/
+// ta-marbuta unified, punctuation to spaces, whitespace collapsed
+function normBoardText(s) {
+  return String(s || '')
+    .replace(/[٠-٩]/g, function (c) { return String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)); })
+    .toLowerCase()
+    .replace(/[\u064B-\u0652\u0640]/g, '')
+    .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// the action verbs of the board, checked in priority order (a void word wins over a repay
+// word: «امسح» is never a settlement, and «سابها أمانة» is never a plain collection)
+const BOARD_ACTIONS = [
+  { action: 'void',      words: ['امسح', 'امسحي', 'احذف', 'احذفي', 'الغي', 'اسحب', 'كان غلط', 'غلطان',
+                                 'cancel', 'delete'] },
+  { action: 'tohold',    words: ['امانه', 'سابها', 'سيبها', 'خليها امانه', 'hold'] },
+  { action: 'collected', words: ['جمعت', 'استردت', 'قبضت', 'جاني', 'جالي', 'وصلني', 'ردالي', 'رد لي',
+                                 'رجعالي', 'رجع لي', 'اخدت من', 'خدت من', 'collected', 'got back'] },
+  { action: 'repaid',    words: ['سددت', 'سدد', 'دفعت', 'عوضت', 'اديت', 'رجعت ل', 'رجعتل',
+                                 'repaid', 'paid', 'sent to'] },
+  { action: 'settled',   words: ['مالوش حاجه', 'ملهوش حاجه', 'مالوش اي حاجه', 'ملهوش اي حاجه',
+                                 'مالوش نصيب', 'مفيش بيننا', 'مفيش حاجه بيننا', 'خلاص بيننا',
+                                 'تقفل', 'تسويه', 'بري', 'سامحني', 'تنينا', 'سويناها',
+                                 'settled', 'square', 'we are even'] }
+];
+
+// «لسه»/«بعدين» say it has NOT happened yet: the board refuses to record a future promise
+// (the honest answer is the precise ask, never a lip-service «تمام» and never a phantom write)
+const BOARD_NEGATION = ['لسه', 'لسسه', 'بعدين', 'not yet', 'later'];
+
+// filler words that carry direction/grammar but never identity or amount («علي» is a NAME,
+// so it never goes here - the pronoun forms «عليه/عليا» do)
+const BOARD_FILLER = ['عندي', 'عليا', 'عليه', 'عنده', 'له', 'لي', 'ليه', 'ل', 'من', 'منه', 'على', 'في',
+  'حاجه', 'اي', 'كل', 'كله', 'كلها', 'خلاص', 'بيننا', 'دلوقتي', 'النهارده', 'بالكامل', 'بالظبط',
+  'يا', 'بقي', 'سابها', 'سيبها', 'دي', 'ده', 'فلوس', 'فلوسي', 'حساب', 'الحساب'];
+
+// is this token an amount? «500» · «500ج» · «500egp» · «ج500» · «1,500» · «1.5» (all pure)
+function boardAmount(token) {
+  const m = String(token || '').match(/^(\d+(?:[.,]\d+)?)(?:ج|جنيه|جنيها|جنيهات|egp|le|pounds)?$/i) ||
+            String(token || '').match(/^(?:ج|egp|le|pounds)(\d+(?:[.,]\d+)?)$/i);
+  if (!m) return null;
+  const v = Number(String(m[1]).replace(',', '.'));
+  return (isFinite(v) && v > 0) ? v : null;
+}
+
+function isBoardUnit(token) {
+  return /^(ج|جنيه|جنيها|جنيهات|egp|le|pounds)$/i.test(String(token || ''));
+}
+
+// parseDebtBoardReply(text): the pure Egyptian parser of a board reply.
+//   { action: 'repaid'|'collected'|'settled'|'tohold'|'void'|'unknown',
+//     person: the raw name string typed ('' when absent), amount: number | null (full) | 'half' }
+// «نص/نصف» is an explicit half marker: the handler computes half the open balance.
+function parseDebtBoardReply(text) {
+  const t = normBoardText(text);
+  if (!t) return { action: 'unknown', person: '', amount: null };
+  // a promise is not a movement: «لسه»/«بعدين» never record anything (Arabic matches inside
+  // the word, the English ones must be whole tokens - «related» is not «later»)
+  const toks = t.split(' ');
+  if (BOARD_NEGATION.some(function (w) {
+        const n = normBoardText(w);
+        return /[\u0600-\u06FF]/.test(n) ? t.indexOf(n) !== -1 : toks.indexOf(n) !== -1;
+      }))
+    return { action: 'unknown', person: '', amount: null };
+  let action = 'unknown';
+  for (let i = 0; i < BOARD_ACTIONS.length; i++) {
+    if (BOARD_ACTIONS[i].words.some(function (w) { return t.indexOf(normBoardText(w)) !== -1; })) {
+      action = BOARD_ACTIONS[i].action;
+      break;
+    }
+  }
+  if (action === 'unknown') return { action: 'unknown', person: '', amount: null };
+
+  // tokens minus the matched action words, units, fillers, amounts and dates = the person
+  // a token carrying an action word inside («امسحها», «سددها», «جمعتها») is grammar, not a name
+  let tokens = t.split(' ').filter(Boolean);
+  const drop = {}, stems = [];
+  BOARD_ACTIONS.forEach(function (a) {
+    a.words.forEach(function (w) {
+      normBoardText(w).split(' ').forEach(function (x) {
+        drop[x] = true;
+        if (x.length >= 4) stems.push(x);
+      });
+    });
+  });
+  const name = [];
+  let amount = null;
+  for (let i = 0; i < tokens.length; i++) {
+    const tk = tokens[i];
+    if (drop[tk]) continue;
+    if (stems.some(function (s) { return tk.indexOf(s) !== -1; })) continue;
+    const a = boardAmount(tk);
+    if (a !== null) { if (amount === null) amount = a; continue; }
+    if (isBoardUnit(tk)) continue;
+    if (tk === 'نص' || tk === 'نصف') { if (amount === null) amount = 'half'; continue; }
+    if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(tk)) continue;   // a date rides along silently
+    if (BOARD_FILLER.indexOf(tk) !== -1) continue;
+    name.push(tk);
+  }
+  return { action: action, person: name.join(' ').trim(), amount: amount };
+}
+
+// resolveNameInList(names, raw): one name, one truth - exact/canonical first, then a unique
+//   containment both ways (space-insensitive: «عبد الرحمن» = «عبدالرحمن»). Zero hits or two
+//   hits return null: the board never flips a coin.
+function resolveNameInList(names, raw) {
+  const want = normBoardText(raw);
+  if (!want || !names || !names.length) return null;
+  const uniq = names.filter(function (p, i, a) { return a.indexOf(p) === i; });
+  const canon = canonicalPerson(String(raw || '').trim());
+  if (uniq.indexOf(canon) !== -1) return canon;
+  const ws = want.replace(/\s/g, '');
+  const hits = uniq.filter(function (n) {
+    const nn = normBoardText(n);
+    const ns = nn.replace(/\s/g, '');
+    return nn === want || ns === ws ||
+           (want.length >= 3 && ns.indexOf(ws) !== -1) ||
+           (nn.length >= 3 && ws.indexOf(ns) !== -1);
+  });
+  return hits.length === 1 ? hits[0] : null;
+}
+
+// resolveBoardPerson(book, raw): match a typed name against the debt book honestly.
+//   exact/canonical first, then a containment both ways (unique only: two hits are ambiguous,
+//   never a coin toss). Returns { person, ambiguous } - person null with ambiguous=false
+//   means «unknown name», null with ambiguous=true means «the reply must say which one».
+function resolveBoardPerson(book, raw) {
+  const want = normBoardText(raw);
+  if (!want) return { person: null, ambiguous: false };
+  const names = Object.keys((book && book.owed) || {}).concat(Object.keys((book && book.due) || {}))
+    .filter(function (p, i, arr) { return arr.indexOf(p) === i; });
+  const hit = resolveNameInList(names, raw);
+  if (hit) return { person: hit, ambiguous: false };
+  const ws = want.replace(/\s/g, '');
+  const hits = names.filter(function (n) {
+    const nn = normBoardText(n);
+    const ns = nn.replace(/\s/g, '');
+    return nn === want || ns === ws ||
+           (want.length >= 3 && ns.indexOf(ws) !== -1) ||
+           (nn.length >= 3 && ws.indexOf(ns) !== -1);
+  });
+  if (hits.length > 1) return { person: null, ambiguous: true };
+  return { person: null, ambiguous: false };
+}
+
+// boardOpenRows(all): the open debt book with ages - per person per side the live net balance
+//   per currency plus «since»: the oldest date whose money is still inside the open balance
+//   (the same FIFO walk the statement uses: the newest rows net out first, the open money
+//   belongs to the oldest surviving row). Pure, so /selftest exercises it dry.
+function boardOpenRows(all) {
+  const sides = {
+    owed: { plus: ['loan_in', 'loan_in_off'], minus: ['repay_out'] },
+    due:  { plus: ['loan_out', 'loan_out_off'], minus: ['repay_in'] }
+  };
+  const byPerson = { owed: {}, due: {} };
+  (all || []).forEach(function (t) {
+    Object.keys(sides).forEach(function (side) {
+      const kinds = sides[side];
+      if (kinds.plus.indexOf(t.kind) === -1 && kinds.minus.indexOf(t.kind) === -1) return;
+      const per = byPerson[side][t.category] = byPerson[side][t.category] || [];
+      per.push({
+        date: t.date,
+        cur: t.currency || 'EGP',
+        rel: kinds.plus.indexOf(t.kind) !== -1 ? t.amount : -t.amount
+      });
+    });
+  });
+  const out = { owed: {}, due: {} };
+  Object.keys(byPerson).forEach(function (side) {
+    Object.keys(byPerson[side]).forEach(function (person) {
+      const rows = byPerson[side][person].sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+      const bal = {};
+      rows.forEach(function (r) { bal[r.cur] = (bal[r.cur] || 0) + r.rel; });
+      const open = Object.keys(bal).some(function (c) { return bal[c] >= 0.5; });
+      if (!open) return;
+      let since = null;
+      // per base-currency net: the oldest row still carrying the open balance (the FIFO walk
+      // the statement uses: repayments return the oldest money first, so the open money
+      // belongs to the oldest surviving row - walk from the newest until the tail nets to bal)
+      const cur = Object.keys(bal).filter(function (c) { return bal[c] >= 0.5; })[0];
+      const relRows = rows.filter(function (r) { return r.cur === cur; });
+      let acc = 0;
+      for (let i = relRows.length - 1; i >= 0; i--) {
+        acc += relRows[i].rel;
+        if (relRows[i].rel > 0 && Math.abs(acc - bal[cur]) < 0.01) { since = relRows[i].date; break; }
+      }
+      if (!since) since = relRows[0].date;
+      out[side][person] = { bal: bal, since: since };
+    });
+  });
+  return out;
 }

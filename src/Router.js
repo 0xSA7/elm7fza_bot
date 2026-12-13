@@ -110,8 +110,13 @@ class UpdateDispatcher {
 
   // ♻️ text path: a reply to one of your recorded messages = edit/cancel, not a new addition
   //    🔍 v64: a reply to an /audit card is the same thing · the card is linked to the group
+  //    💬 v69: a reply to a BOARD card (/debts) is the board handler - plain Egyptian becomes
+  //    a real write or a precise question, never a lip-service nod
   routeText(msg) {
     if (msg.reply_to_message) {
+      const board = (typeof resolveBoardLink === 'function') ?
+        resolveBoardLink(msg.reply_to_message.message_id) : null;
+      if (board) return this.handleBoardReply(msg, board);
       const root = this.resolveReplyRoot(msg.reply_to_message.message_id);
       if (root && this.deps.txRepo.findByMessageId(root).length)
         return this.handleEditReply(msg, root);
@@ -282,7 +287,9 @@ class UpdateDispatcher {
     if (linked.warning) text += '\n' + linked.warning;
     if (learned) text += '\n' + learned;
     // v53.3: no trailing runway line after an edit (owner request)
-    this.deps.telegram.send(msg.chat.id, text, { parse_mode: 'HTML' });
+    // 💬 v69: the edit card is itself a reply target (another fix by replying on it)
+    const cardMid = this.deps.telegram.send(msg.chat.id, text, { parse_mode: 'HTML' });
+    if (cardMid && typeof saveAuditLink === 'function') saveAuditLink(cardMid, String(rootMid));
     this.deps.log.info('TX_EDIT',
       linked.rows.concat(linked.extra).map(t => t.category + '=' + t.amount).join(', '),
       { updateId: rootMid, lang: lang });
@@ -305,8 +312,10 @@ class UpdateDispatcher {
     }
     this.deps.log.info('AUDIT_ACK',
       originals.length + ' صفوف اتبركت (عادي)', { updateId: Number(rootMid), lang: lang });
-    this.deps.telegram.send(msg.chat.id,
+    // 💬 v69: the ack card is itself a reply target (a fix on it revives the group)
+    const ackMid = this.deps.telegram.send(msg.chat.id,
       I18n.t('auditAcked', lang, { n: originals.length }), { parse_mode: 'HTML' });
+    if (ackMid && typeof saveAuditLink === 'function') saveAuditLink(ackMid, String(rootMid));
     return true;
   }
 
@@ -333,7 +342,9 @@ class UpdateDispatcher {
       originals.map(o => o.tx.displayLine(lang)).join('\n') + '\n' +
       I18n.t('voidNote', lang);
     // v53.3: no trailing runway line after a cancellation (owner request)
-    this.deps.telegram.send(msg.chat.id, text, { parse_mode: 'HTML' });
+    // 💬 v69: the void card is itself a reply target (a fix on it revives the group)
+    const cardMid = this.deps.telegram.send(msg.chat.id, text, { parse_mode: 'HTML' });
+    if (cardMid && typeof saveAuditLink === 'function') saveAuditLink(cardMid, String(rootMid));
     this.deps.log.info('TX_VOID',
       originals.length + ' صف اتلغى (الأصل + صف الإلغاء في الشيت)',
       { updateId: rootMid, lang: lang });
@@ -345,6 +356,233 @@ class UpdateDispatcher {
   // 💵 the Amount column in the Runway sheet = actual received cash after every change
   refreshRunwayAmount() {
     try { this.deps.runway.refreshAmount(this.deps.txRepo); } catch (e) {}
+  }
+
+  // ═══ 💬 v69: the board replies · plain Egyptian on a board card becomes real bookkeeping ═══
+  // The dispatcher of board replies: today the /debts card is the only board, and its replies
+  // reach the debt-book engine below. The contract (the 12/12 incident's lesson): every board
+  // reply either WRITES rows or ASKS one precise question - a silent «تمام» is impossible.
+  handleBoardReply(msg, boardType) {
+    if (boardType === 'debts') return this.handleDebtBoardReply(msg);
+    return this.handleText(msg);   // an unknown board type degrades to the normal path
+  }
+
+  handleDebtBoardReply(msg) {
+    const d = this.deps, lang = d.lang.get();
+    const HTML = { parse_mode: 'HTML' };
+    const fmt = function (v) { return TextUtils.fmt(v); };
+    const parsed = parseDebtBoardReply(msg.text);
+
+    // 🤔 nothing understood → the precise usage card, never a nod
+    if (parsed.action === 'unknown') {
+      d.log.info('BOARD_REPLY', 'unparsed: ' + String(msg.text).slice(0, 40),
+        { updateId: msg.message_id, lang: lang });
+      return d.telegram.send(msg.chat.id, I18n.t('boardUnknown', lang), HTML);
+    }
+
+    // 🔎 the person: typed name resolved against the live book, or the only open name when
+    //    the reply carries no name at all (one debtor in the book is not ambiguity)
+    const book = d.finance.debtBook();
+    const openNames = Object.keys(book.owed).concat(Object.keys(book.due))
+      .filter(function (p, i, a) { return a.indexOf(p) === i; });
+    let person = null;
+    if (parsed.person) {
+      const hit = resolveBoardPerson(book, parsed.person);
+      person = hit.person;
+      // 🧹 a person whose whole history was just voided is no longer in the live book:
+      // the void action still recognizes him from the raw ledger (boardVoidNone answers,
+      // not «who?» - you cannot ask «who?» about someone you cancelled a minute ago)
+      if (!person && parsed.action === 'void') {
+        const rawNames = [];
+        d.txRepo.getAllRaw().forEach(function (t) {
+          if (t.kind !== 'void' && ['loan_in', 'loan_in_off', 'repay_out', 'loan_out',
+              'loan_out_off', 'repay_in'].indexOf(t.kind) !== -1 && t.category)
+            rawNames.push(t.category);
+        });
+        person = resolveNameInList(rawNames, parsed.person);
+      }
+      if (!person) {
+        d.log.info('BOARD_REPLY', 'name not resolved: ' + parsed.person,
+          { updateId: msg.message_id, lang: lang });
+        return d.telegram.send(msg.chat.id, I18n.t('boardAskWho', lang, {
+          raw: TextUtils.esc(parsed.person),
+          list: openNames.map(function (p) { return '• ' + TextUtils.esc(p); }).join('\n') ||
+                '• (الدفتر فاضي)' }), HTML);
+      }
+    } else {
+      // no name typed: the only OPEN person on the relevant side is the obvious one
+      // (one open debtor in the book is not ambiguity - two are, and the reply asks)
+      const openPool = Object.keys(parsed.action === 'collected' || parsed.action === 'tohold' ? book.due : book.owed)
+        .filter(function (p) {
+          const bal = (parsed.action === 'collected' || parsed.action === 'tohold' ?
+            book.due : book.owed)[p] || {};
+          return Object.keys(bal).some(function (c) { return bal[c] >= 0.5; });
+        });
+      if (openPool.length === 1) person = openPool[0];
+      if (!person) {
+        d.log.info('BOARD_REPLY', 'no name and no single candidate', { updateId: msg.message_id, lang: lang });
+        return d.telegram.send(msg.chat.id, I18n.t('boardAskWho', lang, {
+          raw: parsed.action,
+          list: openNames.map(function (p) { return '• ' + TextUtils.esc(p); }).join('\n') ||
+                '• (الدفتر فاضي)' }), HTML);
+      }
+    }
+
+    // 💳 the open balances of that person, per side and currency
+    const owed = book.owed[person] || {};
+    const due = book.due[person] || {};
+    const hasOwed = Object.keys(owed).some(function (c) { return owed[c] >= 0.5; });
+    const hasDue = Object.keys(due).some(function (c) { return due[c] >= 0.5; });
+    const base = CONFIG.BASE_CURRENCY || 'EGP';
+    const curLine = function (bal) {
+      return Object.keys(bal).filter(function (c) { return bal[c] >= 0.5; })
+        .map(function (c) { return fmt(bal[c]) + ' ' + c; }).join(' + ');
+    };
+
+    // 🔒 a board reply is a recording message: it never records twice (a queue retry)
+    if (d.txRepo.existsByMessageId(msg.message_id)) {
+      d.log.info('TX_DUP_SKIP', 'board reply ' + msg.message_id + ' متسجلة قبل كده',
+        { updateId: msg.message_id });
+      return;
+    }
+
+    // the amount of the reply for a side: an explicit number (EGP), «half», or the full balance
+    // (per currency, each currency whole). An amount above the balance or in the wrong
+    // currency is a precise ask, never a wrong write.
+    const amountFor = function (bal, askBigKey, askCurKey) {
+      if (parsed.amount === null || parsed.amount === 'half') {
+        const rows = Object.keys(bal).filter(function (c) { return bal[c] >= 0.5; })
+          .map(function (c) {
+            const v = parsed.amount === 'half' ? Math.round(bal[c] / 2 * 100) / 100 : bal[c];
+            return { cur: c, v: v };
+          });
+        return { rows: rows, full: parsed.amount === null };
+      }
+      const num = Number(parsed.amount);
+      if ((bal[base] || 0) >= 0.5) {
+        if (num <= bal[base] + 0.5)
+          return { rows: [{ cur: base, v: num }], full: num >= bal[base] - 0.5 };
+        return { ask: I18n.t(askBigKey, lang, { name: TextUtils.esc(person), bal: fmt(bal[base]) }) };
+      }
+      const other = Object.keys(bal).filter(function (c) { return bal[c] >= 0.5; })[0];
+      return { ask: I18n.t(askCurKey, lang,
+        { name: TextUtils.esc(person), cur: other || base }) };
+    };
+
+    let rows = [], cardText = '';
+
+    if (parsed.action === 'repaid') {
+      if (!hasOwed)
+        return d.telegram.send(msg.chat.id, hasDue
+          ? I18n.t('boardWrongSide', lang, { name: TextUtils.esc(person), due: curLine(due), v: fmt(due[base] || 0) })
+          : I18n.t('boardNoBalance', lang, { name: TextUtils.esc(person) }), HTML);
+      const plan = amountFor(owed, 'boardAskBig', 'boardAskCur');
+      if (plan.ask) return d.telegram.send(msg.chat.id, plan.ask, HTML);
+      rows = plan.rows.map(function (r) {
+        return new Transaction({ date: DateUtils.today(), amount: r.v, kind: 'repay_out',
+          category: person, currency: r.cur, rawText: msg.text, messageId: msg.message_id });
+      });
+      cardText = I18n.t(plan.full ? 'boardRepaidFull' : 'boardRepaid', lang, {
+        v: fmt(plan.rows.reduce(function (s, r) { return s + r.v; }, 0)),
+        name: TextUtils.esc(person),
+        rest: fmt(Math.max(0, (owed[base] || 0) - (plan.rows.filter(function (r) { return r.cur === base; })[0] || { v: 0 }).v)) });
+    }
+
+    else if (parsed.action === 'collected') {
+      if (!hasDue)
+        return d.telegram.send(msg.chat.id, hasOwed
+          ? I18n.t('boardAskSide', lang, { name: TextUtils.esc(person), owed: curLine(owed), due: curLine(due) })
+          : I18n.t('boardNoBalance', lang, { name: TextUtils.esc(person) }), HTML);
+      const plan = amountFor(due, 'boardAskBigDue', 'boardAskCur');
+      if (plan.ask) return d.telegram.send(msg.chat.id, plan.ask, HTML);
+      rows = plan.rows.map(function (r) {
+        return new Transaction({ date: DateUtils.today(), amount: r.v, kind: 'repay_in',
+          category: person, currency: r.cur, rawText: msg.text, messageId: msg.message_id });
+      });
+      cardText = I18n.t(plan.full ? 'boardCollectedFull' : 'boardCollected', lang, {
+        v: fmt(plan.rows.reduce(function (s, r) { return s + r.v; }, 0)),
+        name: TextUtils.esc(person),
+        rest: fmt(Math.max(0, (due[base] || 0) - (plan.rows.filter(function (r) { return r.cur === base; })[0] || { v: 0 }).v)) });
+    }
+
+    else if (parsed.action === 'settled') {
+      if (hasOwed && hasDue)
+        return d.telegram.send(msg.chat.id, I18n.t('boardAskSide', lang, {
+          name: TextUtils.esc(person), owed: curLine(owed), due: curLine(due) }), HTML);
+      if (!hasOwed && !hasDue)
+        return d.telegram.send(msg.chat.id, I18n.t('boardNoBalance', lang, { name: TextUtils.esc(person) }), HTML);
+      const side = hasOwed ? owed : due;
+      const kind = hasOwed ? 'repay_out' : 'repay_in';
+      rows = Object.keys(side).filter(function (c) { return side[c] >= 0.5; })
+        .map(function (c) {
+          return new Transaction({ date: DateUtils.today(), amount: side[c], kind: kind,
+            category: person, currency: c, rawText: msg.text, messageId: msg.message_id });
+        });
+      cardText = I18n.t('boardSettled', lang, { name: TextUtils.esc(person), v: curLine(side),
+        side: I18n.t(hasOwed ? 'boardSettledOwe' : 'boardSettledDue', lang) });
+    }
+
+    else if (parsed.action === 'tohold') {
+      if (!hasDue)
+        return d.telegram.send(msg.chat.id, hasOwed
+          ? I18n.t('boardToholdAsk', lang)
+          : I18n.t('boardNoBalance', lang, { name: TextUtils.esc(person) }), HTML);
+      const plan = amountFor(due, 'boardAskBigDue', 'boardAskCur');
+      if (plan.ask) return d.telegram.send(msg.chat.id, plan.ask, HTML);
+      // the honest conversion: collected AND left with you as a hold - the counter sees the
+      // money return (repay_in) and immediately reserve it (hold_in), the due book closes
+      plan.rows.forEach(function (r) {
+        rows.push(new Transaction({ date: DateUtils.today(), amount: r.v, kind: 'repay_in',
+          category: person, currency: r.cur, rawText: msg.text, messageId: msg.message_id }));
+        rows.push(new Transaction({ date: DateUtils.today(), amount: r.v, kind: 'hold_in',
+          category: person, currency: r.cur, rawText: msg.text, messageId: msg.message_id }));
+      });
+      cardText = I18n.t('boardTohold', lang, { name: TextUtils.esc(person),
+        v: fmt(plan.rows.reduce(function (s, r) { return s + r.v; }, 0)) });
+    }
+
+    else if (parsed.action === 'void') {
+      // the whole live debt history of that person: every group carrying one of his debt
+      // rows is cancelled through the same void engine as «امسح» on a group (the group
+      // reference keeps its atomicity, the originals stay in the sheet, money returns)
+      const DEBT_KINDS = ['loan_in', 'loan_in_off', 'repay_out', 'loan_out', 'loan_out_off', 'repay_in'];
+      const mids = {};
+      d.txRepo.getAll().forEach(function (t) {
+        if (DEBT_KINDS.indexOf(t.kind) !== -1 && t.category === person && t.messageId)
+          mids[String(t.messageId)] = true;
+      });
+      const roots = Object.keys(mids);
+      if (!roots.length)
+        return d.telegram.send(msg.chat.id, I18n.t('boardVoidNone', lang, { name: TextUtils.esc(person) }), HTML);
+      let nRows = 0;
+      roots.forEach(function (mid) {
+        const originals = d.txRepo.findByMessageId(mid);
+        if (!originals.length) return;
+        nRows += originals.length;
+        d.txRepo.voidGroup(originals, mid, msg.message_id);
+      });
+      if (!nRows)
+        return d.telegram.send(msg.chat.id, I18n.t('boardVoidNone', lang, { name: TextUtils.esc(person) }), HTML);
+      cardText = I18n.t('boardVoid', lang, { name: TextUtils.esc(person), n: nRows, g: roots.length });
+      d.log.info('BOARD_VOID', person + ' · ' + nRows + ' rows across ' + roots.length + ' groups',
+        { updateId: msg.message_id, lang: lang });
+      d.telegram.send(msg.chat.id, cardText, HTML);
+      d.backup.markDirty();
+      this.refreshRunwayAmount();
+      return;
+    }
+
+    if (!rows.length)   // an action with nothing to write (defensive: the asks caught it above)
+      return d.telegram.send(msg.chat.id, I18n.t('boardUnknown', lang), HTML);
+
+    // ✍️ the write: one recording message, its confirmation card is itself a reply target
+    const saveText = d.finance.save(rows);
+    sendGroupCard(d, msg, saveText + '\n' + cardText, msg.message_id);
+    d.log.info('BOARD_REPLY', parsed.action + ' · ' + person + ' · ' +
+      rows.map(function (t) { return t.kind + '=' + t.amount + t.currency; }).join(', '),
+      { updateId: msg.message_id, lang: lang });
+    d.backup.markDirty();
+    this.refreshRunwayAmount();
   }
 
   // 🛡️ will this message go to the AI? (voice/photo/text the local brain does not understand)
@@ -399,7 +637,9 @@ class UpdateDispatcher {
     }
     if (extraNote) text += '\n\n' + extraNote;
     // ✨ v51: the save reply is HTML-formatted (bold amounts and a clear runway line)
-    this.deps.telegram.send(msg.chat.id, text, { parse_mode: 'HTML' });
+    // 💬 v69: the save card is itself a reply target (fix or «امسح» right on the card)
+    const cardMid = this.deps.telegram.send(msg.chat.id, text, { parse_mode: 'HTML' });
+    if (cardMid && typeof saveAuditLink === 'function') saveAuditLink(cardMid, String(mid));
     this.deps.log.info('TX_SAVED',
       result.transactions.map(t => t.category + '=' + t.amount).join(', '),
       { updateId: msg.message_id, lang: this.deps.lang.get() });

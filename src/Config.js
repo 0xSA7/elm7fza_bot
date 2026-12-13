@@ -1,7 +1,7 @@
 // ═══════════════ Configuration ═══════════════
 // Layer: Config · runtime constants: tabs, categories, the local brain, transaction kinds, polling and retries
 const CONFIG = {
-  VERSION: 68,
+  VERSION: 69,
   BASE_CURRENCY: 'EGP',   // 💱 the base currency of the runway, the plan and the reports · the rest are separate ledgers
   MODEL: 'gemini-3.8-flash',
   SHEETS: {
@@ -220,6 +220,11 @@ const CONFIG = {
   //    tenth (2.5%) of the zakatable base once it reaches the nisab (hawl noted in the reply)
   ZAKAT: { NISAB_GRAMS: 85, RATE_PCT: 2.5 },
 
+  // 🔍 v69: the board reply links · the /debts card registers itself as a reply target,
+  //    pruned to the newest LINKS_MAX boards (an old board card stops being a target)
+  BOARD: {
+    LINKS_MAX: 30
+  },
   // 🔍 v64: the review rules of /audit (the Sheet-correction ask) · pure statistics, zero AI:
   //    «غيره» with a review mark, an amount far above its category's median, a distant date
   //    (future / before the ledger began / a year typo) and a duplicate of another group.
@@ -297,7 +302,8 @@ const CONFIG = {
     { command: 'statement',    description: '📄 كشف حساب: /statement اسم' },
     { command: 'report',       description: '📊 الشهر ده مقابل اللي فات' },
     { command: 'close',        description: '🕯️ اقفل الشهر: /close أو /close 2026-11' },
-    { command: 'status',       description: 'حالة النظام' },
+    { command: 'status',       description: '📊 كل حاجة في كارت: فلوسي وديوني وأماناتي' },
+    { command: 'system',       description: '⚙️ حالة النظام والأرقام' },
     { command: 'repaid',       description: 'سددت دين: /repaid اسم 200' },
     { command: 'spend',        description: '💰 صرف من مخصص: /spend موبايل 3000' },
     { command: 'backup',       description: 'مزامنة الداتابيز 💾' },
@@ -339,6 +345,7 @@ const CONFIG = {
       whatif:        { label: '🧪 المحاكاة (/whatif)', def: true },
       zakat:         { label: '🕌 حاسبة الزكاة (/zakat)', def: true },
       investments:   { label: '💰 الاستثمار (/invest)', def: true },
+      status_board:  { label: '📊 كارت الحالة الكامل (/status)', def: true },
       preauth:       { label: '🅿️ الحجز المسبق (/preauth)', def: true },
       installments:  { label: '📅 الأقساط والالتزامات (/install)', def: true },
       credit_card:   { label: '💳 الكريديت والكاش باك (/card)', def: true }

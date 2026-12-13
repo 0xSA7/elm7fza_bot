@@ -85,6 +85,13 @@ both.
 cancelled group answers «دي ملغاة خلاص» and writes nothing. Editing a
 cancelled group revives it (and removes its stale cancellation rows with it).
 
+**v69: the bot's own cards are reply targets too.** The ✅ save card, the
+♻️ edit card, the ❌ cancellation card — replying to any of them reaches the
+same engine as replying to your original message. The card in front of you is
+the one you answer; no scrolling for the old message. A recording command
+replied onto a card (`/lent عبدالرحمن ٧٠٠`) replaces the group, «امسح»
+cancels it, a free-text fix edits it.
+
 If the correction is unclear, the bot says so and touches nothing (safe
 default: never guess with money).
 
@@ -149,6 +156,14 @@ Deterministic commands, no AI, optional date at the end:
 /borrowedold اسم 500              دين قديم (من قبل التتبع)
 ```
 
+**v69: the parser is tolerant now.** The amount may sit anywhere in the
+sentence and carry a unit — «/repaid عبدالرحمن ٥٠٠ج», «/lent 500 EGP
+لعبدالرحمن», «/borrowed اسم ١٬٥٠٠» all record. The date token is honored
+wherever it sits, a leading من/ل before the name is dropped, and the name
+itself resolves against every live book: «/repaid عبد 200» records عبدالرحمن
+when he is the only match (two matches are never a coin toss — the typed name
+stays exactly as you wrote it).
+
 In free text these work too: «سددت 500 لحسن» is parsed and applied to the
 existing balance. `/debts` prints both books:
 
@@ -185,6 +200,59 @@ exact spelling. Nothing about your actual friends ever lands in the repo.
 Debts keep their currency (v47): borrow 28.66 USD from someone who also
 lent you EGP and `/debts` shows «2,150 EGP + 28.66 USD» side by side, never
 mixed into one number and never converted.
+
+### The talking board (v69)
+
+The `/debts` card is not a printout anymore — it listens. **Reply on the
+card itself, in plain Egyptian:**
+
+```
+سددت عبدالرحمن ٥٠٠        → a repay_out of 500, the reply says what's still owed
+جمعت منه ٣٠٠              → a repay_in of 300
+سددت له نص الحساب         → half the balance, computed exactly
+عبدالرحمن ملهوش حاجة عندي  → the whole account settles (every currency whole)
+سابها عندي أمانة           → what he owed you becomes a hold with you
+                             (repay_in + hold_in: the counter stays honest)
+امسح عبدالرحمن            → his whole live history cancels through the void
+                             engine, the money returns everywhere
+```
+
+Every reply is a **real write or ONE precise question** — never a silent
+«تمام» (that is the 12/12 incident this version fixes):
+
+- a name that is not in the book → the ask, with the names on record listed
+- «مالوش عليك حاجة» while he owes you → the ask: did you mean «جمعت منه»?
+- a two-sided person (you owe him AND he owes you) with «خلاص بيننا» → the
+  ask: which side are you settling?
+- an amount above the balance → the ask with the real number
+- a number in pounds while the balance is in dollars → the ask with the
+  currency
+- «لسه ما سددتش له» → a promise is not a movement; nothing records, the hint
+  card answers
+
+The reply's own confirmation card is a reply target too, so the fix is one
+reply away.
+
+### The position card (v69)
+
+`/status` is now the position: what do I have, what is reserved, who owes me,
+whom do I owe, what is coming —
+
+```
+📊 كارت المركز · كل حاجة في مكان واحد
+
+✈️ المتاح في الدورة: 6,250 ج · السماح 297ج/يوم · فاضل 21 يوم
+✋ محجوز: 500 ج (أمانات 500 · مخصصات 0 · حجوزات 0 · كارت 0)
+🟠 اللي عليا: 400 EGP
+🔵 اللي ليا: 250 EGP
+💳 فاتورة كارت مفتوحة: 3,500 ج
+💰 استثمارات: تكلفة 5,000 ج · القيمة دلوقتي 5,800 ج
+📅 التزامات شهرية: 2,050 ج
+```
+
+Empty boards leave no line, and the card shows totals (names live in
+`/debts`). The old system report moved to `/system`; flag-gated
+(`status_board`).
 
 ## Holds and earmarks (أمانات ومخصصات) (v47)
 
@@ -848,7 +916,7 @@ last 30 days and archive after that.
 | Command | What it does |
 | --- | --- |
 | `/runway [start] [end]` | full report (with reserved money + spending plan), or set the counter |
-| `/debts` | the debt book, each currency on its own line |
+| `/debts` | the debt book, each currency on its own line — and a talking board (v69): reply on the card in plain Egyptian («سددت فلان ٥٠٠», «فلان ملهوش حاجة عندي», «امسح فلان») and the book updates |
 | `/holds` | 🤝 holds & earmarks book |
 | `/hold اسم 500` | someone left money with you (not a loan, not income) |
 | `/unhold اسم 200` | you handed held money back |
@@ -877,10 +945,11 @@ last 30 days and archive after that.
 
 | Command | What it does |
 | --- | --- |
-| `/status` | system status: version, offset, queue |
+| `/status` | 📊 the position card (v69): cycle available + allowance, the reserved breakdown (holds/earmarks/preauths/card), both debt sides, the open card bill, investments at cost and value, the monthly commitments — totals only, names live in `/debts` · flag-gated (`status_board`) |
+| `/system` | ⚙️ the system report: version, model, counts (the old /status, moved in v69) |
 | `/debug` | deep diagnostic dump |
 | `/doctor` | 🩺 full self-check: heals triggers, menu, prompts; runs the security audit (secrets in Script Properties, no token shape in the Log tab, Sheet not shared publicly, doPost disabled or protected) and the regression samples; prints the measured sheet-read time (v53) |
-| `/selftest` | 🧪 the 23 regression samples on their own: date resolving, local brain, salary top-up, paste routing, model rules, truncation salvage, the history prompt · dry-run, zero tokens, nothing written (v53) |
+| `/selftest` | 🧪 the 37 regression samples on their own: date resolving, local brain, salary top-up, paste routing, model rules, truncation salvage, the history prompt, the archive/card/invest engines, the tolerant debt parser, the board talk, the links registry, the position card · dry-run, zero tokens, nothing written (v53) |
 | `/install لابتوب 1500 8` | 📅 the installments board: finite or open-ended monthly commitments, the next due countdown, the paid-this-month mark, the totals (v66) |
 | `/uninstall لابتوب` | ✅ close a commitment: paid off or cancelled, it leaves the monthly total (v66) |
 | `/features` | 🎛️ list and toggle optional features (`/features anomaly_alert off`); core features stay on |

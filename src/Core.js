@@ -207,6 +207,8 @@ const FeatureFlags = {
   ALIASES: {
     'invest': 'investments', 'investment': 'investments', 'استثمار': 'investments',
     'card': 'credit_card', 'credit': 'credit_card', 'cashback': 'credit_card', 'كريديت': 'credit_card',
+    'status': 'status_board', 'position': 'status_board',
+    'حالة': 'status_board', 'حاله': 'status_board',   // «الحالة» works too: resolve() strips the leading «ال»
     'install': 'installments', 'installment': 'installments', 'installments': 'installments',
       'اقساط': 'installments', 'التزامات': 'installments',
     'preauth': 'preauth', 'pre': 'preauth', 'حجز': 'preauth',
@@ -360,6 +362,58 @@ function saveAuditLink(botMid, rootMid) {
 function resolveAuditLink(botMid) {
   const hit = auditLinksMap()[String(botMid)];
   return hit ? hit.mid : null;
+}
+
+// ═══ 🔍 v69: the board reply-links registry ═══
+// The boards are not groups, so they never fit the AUDIT_LINKS registry (which maps a card
+// to a group's root message id). A board card - the /debts book for now - carries its own
+// registry: the card's bot message id → the board's type. A REPLY to the board card enters
+// the board handler (person + action in plain Egyptian), so the 12/12 incident
+// («عبدالرحمن ملهوش حاجة عندي» answered with a lip-service «تمام» while nothing was
+// written) can never repeat: a board reply either performs a real write or asks a precise question.
+// Stored in Script Properties as JSON, pruned to the newest BOARD.LINKS_MAX entries.
+// 💬 v69: the SAVE/EDIT/VOID confirmation cards ride the AUDIT_LINKS registry instead
+// (saveAuditLink), because they ARE groups: a reply to the bot's own confirmation card
+// reaches the same edit engine as a reply to the original message - the owner answers
+// on the card in front of him, never on a scroll hunt.
+let _boardLinksCache = { raw: null, map: null };
+function __resetBoardLinksCache() { _boardLinksCache = { raw: null, map: null }; }
+function boardLinksMap() {
+  if (_boardLinksCache.raw !== null) return _boardLinksCache.map;
+  let raw = '';
+  try {
+    raw = String(PropertiesService.getScriptProperties().getProperty('BOARD_LINKS') || '');
+  } catch (e) { raw = ''; }
+  const parsed = raw ? TextUtils.safeJson(raw) : {};
+  const map = {};
+  Object.keys(parsed || {}).forEach(function (k) {
+    const v = parsed[k];
+    if (v && typeof v === 'object' && v.type) map[String(k)] = { type: String(v.type), at: Number(v.at) || 0 };
+  });
+  _boardLinksCache.raw = raw;
+  _boardLinksCache.map = map;
+  return map;
+}
+function saveBoardLink(botMid, type) {
+  if (!botMid || !type) return false;
+  const cap = (CONFIG.BOARD && CONFIG.BOARD.LINKS_MAX) || 30;
+  const map = boardLinksMap();
+  map[String(botMid)] = { type: String(type), at: new Date().getTime() };
+  const keys = Object.keys(map);
+  if (keys.length > cap) {
+    keys.sort(function (a, b) { return map[a].at - map[b].at; })
+        .slice(0, keys.length - cap)
+        .forEach(function (k) { delete map[k]; });
+  }
+  try {
+    PropertiesService.getScriptProperties().setProperty('BOARD_LINKS', JSON.stringify(map));
+    __resetBoardLinksCache();
+  } catch (e) { return false; }
+  return true;
+}
+function resolveBoardLink(botMid) {
+  const hit = boardLinksMap()[String(botMid)];
+  return hit ? hit.type : null;
 }
 
 // ═══ 👌 v68: the audit ack registry ═══

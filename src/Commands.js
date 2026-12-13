@@ -69,7 +69,7 @@ function registerCommands(registry) {
       try { d.runway.refreshAmount(d.txRepo); } catch (e) {}   // 💵 Amount = actual received cash, not zero
       send(d, m, '✈️ ' + I18n.t('runwaySet', lang, { end: DateUtils.shortDate(end) }));
     })
-    .register('debts',  (d, m) => send(d, m, d.finance.debtsReport(), HTML))
+    .register('debts',  (d, m) => debtsBoardCommand(d, m))   // 💬 v69: the card registers itself as a reply target
     .register('cycle',   (d, m) => send(d, m, d.finance.cycleReport(), HTML))
     .register('salary',  (d, m, a) => salaryCommand(d, m, a))
     .register('import',  (d, m, a) => importCommand(d, m, a))
@@ -142,7 +142,10 @@ function registerCommands(registry) {
         '🧹 Cleanup: ' + clean.removed + ' old files\n' +
         '📁 Drive: ' + s.files + ' files · ' + s.sizeKB + ' KB total');
     })
-    .register('status', (d, m) => send(d, m, statusReport(d), HTML))
+    .register('status', (d, m) => send(d, m,                    // 📊 v69: the position card (flag: status_board)
+      FeatureFlags.isEnabled('status_board')
+        ? d.finance.positionReport() : statusReport(d), HTML))
+    .register('system', (d, m) => send(d, m, statusReport(d), HTML))   // ⚙️ v69: the old /status moved here
     .register('debug',  (d, m) => send(d, m, debugReport(d), HTML))
     .register('doctor', (d, m) => doctor())   // 🩺 the comprehensive check became a Telegram command
     .register('selftest', (d, m) => selfTestCommand(d, m))   // 🧪 v53: the regression samples, dry-run
@@ -184,7 +187,7 @@ function registerCommands(registry) {
 }
 
 function statusReport(d) {
-  // ❌ v51: the counter shows live and cancelled · the audit record exists and is kept
+  // ⚙️ v69: this is the SYSTEM report now (/system) - /status became the position card
   const live = d.txRepo.getAll().length;
   const raw = (typeof d.txRepo.getAllRaw === 'function') ? d.txRepo.getAllRaw().length : live;
   const voided = raw - live;
@@ -197,6 +200,20 @@ function statusReport(d) {
     '📂 Log entries: ' + d.log.count() + '\n' +
     '💾 Drive DB: ' + (function () { const s = d.backup.stats(); return s.files + ' files, ' + s.sizeKB + ' KB'; })() + '\n' +
     '🕒 Timezone: ' + DateUtils.tz;
+}
+
+// ═══ 💬 v69: the talking debt board ═══
+// /debts sends the book card, and the card REGISTERS itself in the board-links registry
+// (BOARD_LINKS in Script Properties): a reply on the card enters the board handler instead
+// of the normal text path. The 12/12 incident - «عبدالرحمن ملهوش حاجة عندي» answered with a
+// lip-service «تمام» while nothing was written - is exactly what this kills: every board
+// reply performs a real write (a repayment, a collection, a settlement, a hold, a void) or
+// asks one precise question. Never a nod.
+function debtsBoardCommand(d, m) {
+  const cardMid = d.telegram.send(m.chat.id, d.finance.debtsReport(), { parse_mode: 'HTML' });
+  if (cardMid && typeof saveBoardLink === 'function') saveBoardLink(cardMid, 'debts');
+  d.log.info('DEBTS_BOARD', 'card ' + cardMid + ' registered as a reply target',
+    { updateId: m.message_id, lang: d.lang.get() });
 }
 
 function debugReport(d) {
@@ -310,10 +327,17 @@ function recordDebt(d, m, args, kind) {
     d.log.info('TX_DUP_SKIP', 'debt cmd message ' + m.message_id + ' متسجلة قبل كده', { updateId: m.message_id });
     return;
   }
+  // 🔎 v69: the person resolves against the live books · a typed «عبد» with «عبدالرحمن» in
+  //    the book records the canonical name (unique containment), and a typed new name stays as typed
+  if (built.transactions[0].kind.indexOf('loan') !== -1 ||
+      built.transactions[0].kind.indexOf('repay') !== -1 ||
+      built.transactions[0].kind.indexOf('hold') !== -1)
+    built.transactions[0].category = resolveDebtArgPerson(d, built.transactions[0].category);
   const entry = { name: built.transactions[0].category, amount: built.transactions[0].amount,
                   date: built.transactions[0].date };
   // ✨ v51: HTML save reply (bold amounts and a formatted runway line)
-  d.telegram.send(m.chat.id, d.finance.save(built.transactions), { parse_mode: 'HTML' });
+  // 💬 v69: the save card is itself a reply target (fix or «امسح» right on the card)
+  sendGroupCard(d, m, d.finance.save(built.transactions), m.message_id);
   d.backup.markDirty();
   d.log.info('DEBT_CMD', kind + ' | ' + entry.name + '=' + entry.amount + ' | ' + entry.date,
              { updateId: m.message_id, lang: d.lang.get() });
@@ -335,7 +359,8 @@ function spendCommand(d, m, args) {
 
   const tx = built.transactions[0];
   // 💰 linking happens inside save: an earmark_out row is generated up to the envelope balance
-  d.telegram.send(m.chat.id, d.finance.save([tx]), { parse_mode: 'HTML' });
+  // 💬 v69: the save card is itself a reply target
+  sendGroupCard(d, m, d.finance.save([tx]), m.message_id);
   d.backup.markDirty();
   d.log.info('SPEND_CMD', tx.note + '=' + tx.amount + ' | ' + tx.date,
              { updateId: m.message_id, lang: d.lang.get() });
@@ -372,8 +397,9 @@ function preauthCommand(d, m, args) {
   }
 
   const tx = built.transactions[0];
-  d.telegram.send(m.chat.id, d.finance.save([tx]) + '\n' +
-    I18n.t('preauthSetNote', lang, { purpose: TextUtils.esc(tx.category) }), { parse_mode: 'HTML' });
+  // 💬 v69: the save card is itself a reply target
+  sendGroupCard(d, m, d.finance.save([tx]) + '\n' +
+    I18n.t('preauthSetNote', lang, { purpose: TextUtils.esc(tx.category) }), m.message_id);
   d.backup.markDirty();
   d.log.info('PREAUTH_CMD', 'hold ' + tx.category + '=' + tx.amount + ' | ' + tx.date,
              { updateId: m.message_id, lang: lang });
@@ -445,7 +471,8 @@ function captureCommand(d, m, args) {
   let text = d.finance.save([expense, release]);
   if (amount > hit.bal + 0.5)
     text += '\n' + I18n.t('preauthOver', lang, { bal: TextUtils.fmt(hit.bal), diff: TextUtils.fmt(amount - hit.bal) });
-  d.telegram.send(m.chat.id, text, { parse_mode: 'HTML' });
+  // 💬 v69: the settlement card is itself a reply target
+  sendGroupCard(d, m, text, m.message_id);
   d.backup.markDirty();
   d.log.info('PREAUTH_CAPTURE', hit.purpose + ' held=' + hit.bal + ' captured=' + amount,
              { updateId: m.message_id, lang: lang });
@@ -475,12 +502,13 @@ function releaseCommand(d, m, args) {
     date: entry.date, amount: rel, kind: 'preauth_out',
     category: hit.purpose, rawText: m.text, messageId: m.message_id
   });
-  d.telegram.send(m.chat.id, d.finance.save([tx]) + '\n' +
+  // 💬 v69: the release card is itself a reply target
+  sendGroupCard(d, m, d.finance.save([tx]) + '\n' +
     (rel >= hit.bal - 0.5
       ? I18n.t('preauthReleased', lang, { purpose: TextUtils.esc(hit.purpose), v: TextUtils.fmt(rel) })
       : I18n.t('preauthReleasedPart', lang,
           { purpose: TextUtils.esc(hit.purpose), v: TextUtils.fmt(rel), rest: TextUtils.fmt(hit.bal - rel) })),
-    { parse_mode: 'HTML' });
+    m.message_id);
   d.backup.markDirty();
   d.log.info('PREAUTH_RELEASE', hit.purpose + ' released=' + rel + ' of ' + hit.bal,
              { updateId: m.message_id, lang: lang });
@@ -612,9 +640,10 @@ function cardCommand(d, m, args) {
   }
 
   const tx = built.transactions[0];
-  d.telegram.send(m.chat.id, d.finance.save([tx]) + '\n' +
+  // 💬 v69: the save card is itself a reply target
+  sendGroupCard(d, m, d.finance.save([tx]) + '\n' +
     I18n.t('cardSetNote', lang, { purpose: TextUtils.esc(tx.category), v: TextUtils.fmt(tx.amount) }),
-    { parse_mode: 'HTML' });
+    m.message_id);
   d.backup.markDirty();
   d.log.info('CARD_CMD', 'purchase ' + tx.category + '=' + tx.amount + ' | ' + tx.date,
              { updateId: m.message_id, lang: lang });
@@ -675,7 +704,8 @@ function cardpayCommand(d, m, args) {
     n: plan.settle.length, v: TextUtils.fmt(plan.paid), rest: TextUtils.fmt(book.openEgp - plan.paid) });
   if (plan.over !== null && plan.over !== undefined)
     text += '\n' + I18n.t('cardOver', lang, { diff: TextUtils.fmt(plan.over) });
-  d.telegram.send(m.chat.id, text, { parse_mode: 'HTML' });
+  // 💬 v69: the settlement card is itself a reply target
+  sendGroupCard(d, m, text, m.message_id);
   d.backup.markDirty();
   d.log.info('CARD_PAY', plan.settle.length + ' purchases settled for ' + plan.paid +
     (plan.left.length ? ' (' + plan.left.length + ' still open)' : ''),
@@ -708,8 +738,9 @@ function cashbackCommand(d, m, args) {
     category: 'Cashback', note: note, currency: CONFIG.BASE_CURRENCY || 'EGP',
     rawText: m.text, messageId: m.message_id
   });
-  d.telegram.send(m.chat.id, d.finance.save([tx]) + '\n' +
-    I18n.t('cashbackNote', lang, { v: TextUtils.fmt(amount) }), { parse_mode: 'HTML' });
+  // 💬 v69: the save card is itself a reply target
+  sendGroupCard(d, m, d.finance.save([tx]) + '\n' +
+    I18n.t('cashbackNote', lang, { v: TextUtils.fmt(amount) }), m.message_id);
   d.backup.markDirty();
   d.log.info('CARD_CASHBACK', amount + (note ? ' (' + note + ')' : ''),
              { updateId: m.message_id, lang: lang });
@@ -743,9 +774,10 @@ function investCommand(d, m, args) {
   }
 
   const tx = built.transactions[0];
-  d.telegram.send(m.chat.id, d.finance.save([tx]) + '\n' +
+  // 💬 v69: the save card is itself a reply target
+  sendGroupCard(d, m, d.finance.save([tx]) + '\n' +
     I18n.t('investSetNote', lang, { name: TextUtils.esc(tx.category), v: TextUtils.fmt(tx.amount) }),
-    { parse_mode: 'HTML' });
+    m.message_id);
   d.backup.markDirty();
   d.log.info('INVEST_CMD', tx.category + ' +' + tx.amount, { updateId: m.message_id, lang: lang });
 }
@@ -767,9 +799,10 @@ function sellCommand(d, m, args) {
   }
 
   const tx = built.transactions[0];
-  d.telegram.send(m.chat.id, d.finance.save([tx]) + '\n' +
+  // 💬 v69: the save card is itself a reply target
+  sendGroupCard(d, m, d.finance.save([tx]) + '\n' +
     I18n.t('sellNote', lang, { name: TextUtils.esc(tx.category), v: TextUtils.fmt(tx.amount) }),
-    { parse_mode: 'HTML' });
+    m.message_id);
   d.backup.markDirty();
   d.log.info('INVEST_SELL', tx.category + ' -' + tx.amount, { updateId: m.message_id, lang: lang });
 }
@@ -1096,22 +1129,73 @@ function adaptivePlanCommand(d, m, salaryArg) {
   return d.telegram.send(m.chat.id, text, { parse_mode: 'HTML' });
 }
 
+// ═══ ♻️ v69: the tolerant debt-entry parser · the 12/12 log: «/repaid عبدالرحمن ٥٠٠ج» came
+//    back as a usage error because the strict parser only accepted a bare number after the
+//    name. The Egyptian reality is richer: the amount may sit anywhere in the sentence and
+//    carry a unit («ج» · «جنيه» · EGP · LE · «ج500»), the date token is honored wherever it sits,
+//    and a leading direction word («من»/«ل») before the name is dropped. Returns null only when
+//    there is no amount or no name at all (the usage card, never a wrong guess).
 function parseDebtEntry(args) {
-  const latin = String(args || '').replace(/[٠-٩]/g, function (c) {
-    return String('٠١٢٣٤٥٦٧٨٩'.indexOf(c));
-  });
-  const tokens = latin.trim().split(/\s+/).filter(String);
+  const latin = String(args || '')
+    .replace(/[٠-٩]/g, function (c) { return String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)); })
+    .replace(/\u066C/g, ',')                              // the Arabic thousands separator
+    .replace(/(\d),(?=\d{3}\b)/g, '$1');                  // «1,500» → «1500» (thousands stay)
+  const tokens = latin.trim().split(/\s+/).filter(Boolean);
   if (tokens.length < 2) return null;
-  let name = [], amount = null, date = null;
+  const UNIT = '^(?:ج|جنيه|جنيها|جنيهات|egp|le)$';
+  const NUM = '^(\\d+(?:[.,]\\d+)?)(?:ج|جنيه|جنيها|جنيهات|egp|le)?$';
+  const NUM_REV = '^(?:ج|egp|le)(\\d+(?:[.,]\\d+)?)$';
+  let amount = null, date = null, seenName = false;
+  const name = [];
   for (let i = 0; i < tokens.length; i++) {
     const tk = tokens[i];
-    if (amount === null && /^\d+([.,]\d+)?$/.test(tk)) { amount = Number(tk.replace(',', '.')); continue; }
-    if (amount !== null && /^\d{4}-\d{1,2}-\d{1,2}$/.test(tk)) { date = DateUtils.normalizeIso(tk); continue; }
-    if (amount === null) name.push(tk);
-    else return null;
+    if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(tk) && date === null) { date = DateUtils.normalizeIso(tk); continue; }
+    const m = new RegExp(NUM, 'i').exec(tk) || new RegExp(NUM_REV, 'i').exec(tk);
+    if (m && amount === null) {
+      amount = Number(String(m[1]).replace(',', '.'));
+      if (new RegExp(UNIT, 'i').test(tokens[i + 1] || '')) i++;   // «500 جنيه» - the unit is one breath
+      continue;
+    }
+    if (amount !== null && new RegExp(UNIT, 'i').test(tk)) continue;
+    // a leading direction word («من»/«ل») before the name is grammar, not identity
+    if (!seenName && (tk === 'من' || tk === 'ل' || tk === 'لـ' || tk === 'الى' || tk === 'إلى')) continue;
+    if (tk) { name.push(tk); seenName = true; }
   }
-  if (!name.length || amount === null || amount <= 0) return null;
-  return { name: name.join(' '), amount: amount, date: date || DateUtils.today() };
+  let person = name.join(' ').trim();
+  if (!person || amount === null || !isFinite(amount) || amount <= 0) return null;
+  return { name: person, amount: amount, date: date || DateUtils.today() };
+}
+
+// 🔎 v69: the command-side person resolution · the typed name is matched against every live
+//    book (debts owed/due + holds), exact-first then a UNIQUE containment, and a leading
+//    direction prefix attached to the name («لعبدالرحمن») is tried stripped. Zero or two
+//    hits → the name stays exactly as typed: a fresh person is always legitimate for
+//    lent/borrowed, and an ambiguous name never gets a coin toss.
+function resolveDebtArgPerson(d, raw) {
+  const typed = String(raw || '').trim();
+  if (!typed) return typed;
+  const stripped = typed.replace(/^(?:من|ل)(?=\S{3,})/, '').trim();
+  let names = [];
+  try {
+    const db = d.finance.debtBook();
+    names = names.concat(Object.keys(db.owed), Object.keys(db.due));
+    const hb = d.finance.holdsBook();
+    names = names.concat(Object.keys(hb.holds));
+  } catch (e) {}
+  const hit = resolveNameInList(names, typed) ||
+              (stripped !== typed ? resolveNameInList(names, stripped) : null);
+  return hit || typed;
+}
+
+// 💬 v69: send a card that is itself a reply target · the bot's confirmation cards register in
+//    the AUDIT_LINKS registry (card id → the group's root id), so replying on the card edits
+//    or cancels the same group - the owner answers the card in front of him instead of
+//    scrolling for his own message. Returns the card's message id (or null).
+function sendGroupCard(d, m, text, rootMid) {
+  const cardMid = d.telegram.send(m.chat.id, text, { parse_mode: 'HTML' });
+  if (cardMid && rootMid && typeof saveAuditLink === 'function')
+    saveAuditLink(cardMid, String(rootMid));   // a reply to the card = a reply to the group
+  return cardMid;
 }
 
 // ═══ 💼 v48: salary and the salary cycle · day and amount vary, the cycle opens from the pay date ═══

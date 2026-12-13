@@ -402,6 +402,34 @@ function doctor() {
     if (CONFIG.FEATURES.OPTIONAL.investments.soon)
       throw new Error('فيتشر الاستثمار لسه معلّم قريب، راجع FEATURES');
   });
+  check('اللوحة والكارت: الرد على كروت البوت بيكتب فعلاً', function () {
+    // 💬 v69: the talking board · a reply on the /debts card writes rows or asks precisely,
+    //    and every save/edit/void card is itself a reply target - the 12/12 incident's fix
+    if (!CONFIG.BOARD || !CONFIG.BOARD.LINKS_MAX)
+      throw new Error('إعدادات BOARD ناقصة، شغّل آخر نسخة من الكود');
+    if (typeof saveBoardLink !== 'function' || typeof resolveBoardLink !== 'function' ||
+        typeof __resetBoardLinksCache !== 'function' || typeof boardLinksMap !== 'function')
+      throw new Error('سجل روابط اللوحة ناقص، شغّل آخر نسخة من الكود');
+    const map = AppContext.commands().map;
+    if (typeof map.debts !== 'function' || typeof debtsBoardCommand !== 'function' ||
+        typeof map.status !== 'function' || typeof map.system !== 'function')
+      throw new Error('أوامر اللوحة والكارت ناقصة، شغّل آخر نسخة من الكود');
+    const f = AppContext.finance();
+    if (typeof f.positionReport !== 'function' ||
+        typeof parseDebtBoardReply !== 'function' || typeof resolveBoardPerson !== 'function' ||
+        typeof boardOpenRows !== 'function' || typeof resolveNameInList !== 'function' ||
+        typeof normBoardText !== 'function')
+      throw new Error('محرك اللوحة ناقص، شغّل آخر نسخة من الكود');
+    if (typeof AppContext.dispatcher().handleDebtBoardReply !== 'function' ||
+        typeof sendGroupCard !== 'function' || typeof resolveDebtArgPerson !== 'function')
+      throw new Error('مقبض ردود اللوحة أو كروت التسجيل ناقص، شغّل آخر نسخة من الكود');
+    if (AppContext.ai().buildPrompt('test').indexOf('honesty') === -1)
+      throw new Error('قواعد v69 (honesty) مش في البرومبت، شغّل migrateToV69');
+    if (CONFIG.FEATURES.OPTIONAL.status_board.soon)
+      throw new Error('فيتشر كارت الحالة لسه معلّم قريب، راجع FEATURES');
+    if (typeof migrateToV69 !== 'function')
+      throw new Error('الميجرشن ناقصة، شغّل آخر نسخة من الكود');
+  });
   check('الهستوري والباكاب الأسبوعي: أوامر v52', function () {
     // 📜🗓️ v52: design plan §8 (reports) + §6 (historical logging)
     if (typeof resolveHistoryDates !== 'function' ||

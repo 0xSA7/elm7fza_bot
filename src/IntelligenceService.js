@@ -21,6 +21,10 @@ class IntelligenceService {
       'Return ONLY JSON: {"is_transaction":true,"transactions":[{"amount":0,"currency":"EGP","kind":"expense","category":"","date":"YYYY-MM-DD","note":"","source":""}],"runway_until":null,"reply":""}\n' +
       'kind: expense=صرفت/شريت/دفعت | income=money he keeps (كسبت/مرتب/هدية kept) | loan_in=سلفة he must repay (parents\' money=loan_in unless explicitly هدية he keeps) | repay_out=he repaid debt (سددت/رجعت لبويا) | loan_out=he lent someone (سلفت) | repay_in=he was repaid (ردوا له)\n' +
       'holdkinds: hold_in=someone LEFT money WITH him to keep (ساب عندي/امانة/وديعة: NOT his money, NOT a loan; handing it back later is hold_out, never a repayment) | hold_out=he handed held money back to its owner (سلمت/رجعت الامانة لصاحبها) | earmark=he sets aside HIS OWN money for a specific purpose (خصصت ١٠٠٠ للموبايل) | earmark_out=he released an earmark back to spendable (فكيت تخصيص الموبايل)\n' +
+      // 💬 v69: the 12/12 incident - a debt-settling sentence answered «تمام» while nothing was
+      //    recorded. The honesty rule: a movement-bearing message returns rows or ONE precise
+      //    question, never a silent nod
+      'honesty: a message that settles, hands back or changes an ALREADY-KNOWN debt or hold (X ملهوش حاجة عندي / خلاص سددت له / سابها عندي أمانة / رجعت له كل الفلوس) is a TRANSACTION: return the matching rows (repay_out/repay_in/hold_in/hold_out) with is_transaction=true, NEVER a bare acknowledgment. When the exact amount or side is genuinely unclear, reply=ONE short precise question (كم بالظبط؟ لمن ده؟) and transactions=[]. NEVER reply «تمام/تم» alone while recording nothing.\n' +
       'holdcategory: hold kinds→the person\'s name as written | earmark kinds→the purpose word as written (موبايل، العيادة). These never count as income, debt, or spending\n' +
       // 💳 v68 / 💰 v69: the card and investment kinds · STRICT on purpose: a debit purchase is
       //    a normal expense, and a gift of gold is Gifts - only the explicit words below qualify
@@ -156,6 +160,8 @@ class IntelligenceService {
       'Original message he replied to: "' + String(originalText).slice(0, 400) + '"\n' +
       'Rows currently recorded from it (kind | category | amount currency | date | note | source):\n' + rowsStr + '\n' +
       'Rules: "transactions" must be the COMPLETE corrected list of ALL items of that original message; keep every unchanged item exactly as recorded (same kind/category/amount/date/note/source), apply his fix, keep each original date unless his reply explicitly gives a new date, keep each original source field exactly as recorded, and set is_transaction=true.\n' +
+      // 💬 v69: the kind itself may be what was wrong (the 12/12 log: «دي أمانة مش سلفة»)
+      'Kind change: when his fix says the KIND itself was wrong (دي أمانة مش سلفة → hold_in, ده مرتب مش سلفة → income, دي رجعت فلوس مش صرف → repay_in/hold_out), change that item\'s kind to the correct one from the kind rules above, keeping its name/amount/date.\n' +
       'If his reply asks to DELETE/CANCEL the rows (امسح/احذف/الغي/شيلها even inside a long free sentence), return {"is_transaction":true,"delete":true,"transactions":[],"reply":"short confirmation"} and nothing will be recorded.\n' +
       'If his reply is clearly NOT a correction of these rows, return is_transaction=false with a short reply in his language.';
     const parsed = this.gemini.generate([{ text: prompt }], { context: '[Correction]' });

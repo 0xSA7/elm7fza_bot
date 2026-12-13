@@ -471,6 +471,32 @@ function migrateToV67() {
   return cleared;
 }
 
+// 💬 v69: one-time prompt reset · the honesty rules (a debt-settling sentence is a
+//    transaction, never a bare «تمام») and the kind-change correction rule live in the
+//    template, but the Prompts tab still carries the old stored prompt. Clearing the row
+//    makes the next message regenerate it with the new rules - the same v51/v67 move.
+//    /doctor's board check watches for the 'honesty' marker and names this function.
+function migrateToV69() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const pr = ss.getSheetByName('Prompts');
+  let cleared = false;
+  if (pr && pr.getLastRow() >= 2) {
+    const data = pr.getRange(2, 1, pr.getLastRow() - 1, 2).getValues();
+    for (let i = 0; i < data.length; i++) {
+      if (String(data[i][0]).trim() === CONFIG.PROMPT_KEY) { pr.deleteRow(i + 2); cleared = true; break; }
+    }
+  }
+  AppContext.logRepo().info('MIGRATION', 'v69: prompt cleared for the honesty + kind-change rules');
+  Logger.log('V69 done: البرومبت هيتجدد مع أول رسالة ✅');
+  AppContext.telegram().send(AppContext.secrets().chatId,
+    '💬 <b>v69 جاهزة</b>\n' +
+    'البرومبت اتفرغ عشان يتجدد بقواعد الأمانة (حركة الديون بترجع صفوف مش «تمام»)\n' +
+    'لوحة الديون: /debts · رد على الكارت بالعربي والدفتر يتحدث\n' +
+    'كارت المركز: /status · حالة النظام بقت /system',
+    { parse_mode: 'HTML' });
+  return cleared;
+}
+
 // 🔐 v53.1: one-time scrub of bot tokens that already sit in the Log tab. The v53 audit
 //    found rows older than TOKEN_SCRUB (POLL errors carried the full getUpdates URL).
 //    Rewrites every matching cell in place with the same scrub the logger applies now,

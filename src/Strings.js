@@ -270,6 +270,40 @@ const STR = {
   investHint:    { ar: '💡 الزكاة: سجّل قيمة الدهب في /zakat سعر وقيمة والأصول في /zakat أصول · متكررش القيمة في الاتنين', en: '💡 Zakat: gold goes to /zakat price and grams, other assets to /zakat assets · never record a value in both places' },
   valueSet:      { ar: '📈 قيمة <b>{name}</b> اتسجلت: <b>{v}</b> ج · آخر قيمة هي اللي بتتحسب في اللوحة', en: '📈 <b>{name}</b> recorded at <b>{v}</b> · the latest value is what the board counts' },
   valuePl:       { ar: '📊 الربح/الخسارة على التكلفة: <b>{pl}</b> ج ({pct}%)', en: '📊 P/L on cost: <b>{pl}</b> ({pct}%)' },
+  // 📊 v69: the position card (/status) · one card with everything
+  statusTitle:   { ar: '📊 <b>كارت المركز</b> · كل حاجة في مكان واحد', en: '📊 <b>Position card</b> · everything in one place' },
+  statusCycle:   { ar: '✈️ المتاح في الدورة: <b>{v}</b> ج · السماح {daily}ج/يوم · فاضل {n} يوم {icon}', en: '✈️ Available this cycle: <b>{v}</b> · allowance {daily}/day · {n} days left {icon}' },
+  statusNoCycle: { ar: '⏳ مفيش دورة شغالة · سجّل المرتب: <code>/salary 8400</code>', en: '⏳ No active cycle · record your salary: <code>/salary 8400</code>' },
+  statusReserved:{ ar: '✋ محجوز: <b>{v}</b> ج (أمانات {holds} · مخصصات {marks} · حجوزات {pre} · كارت {card})', en: '✋ Reserved: <b>{v}</b> (holds {holds} · earmarks {marks} · preauths {pre} · card {card})' },
+  statusOwed:    { ar: '🟠 اللي عليا: <b>{v}</b>', en: '🟠 I owe: <b>{v}</b>' },
+  statusDue:     { ar: '🔵 اللي ليا: <b>{v}</b>', en: '🔵 Owed to me: <b>{v}</b>' },
+  statusHolds:   { ar: '🤝 أمانات معايا: <b>{v}</b>', en: '🤝 Holding for others: <b>{v}</b>' },
+  statusCard:    { ar: '💳 فاتورة كارت مفتوحة: <b>{v}</b> ج', en: '💳 Open card bill: <b>{v}</b>' },
+  statusInvest:  { ar: '💰 استثمارات: تكلفة <b>{cost}</b> ج · القيمة دلوقتي <b>{v}</b> ج · الصافي {pl} ج', en: '💰 Investments: cost <b>{cost}</b> · value now <b>{v}</b> · net {pl}' },
+  statusInstall: { ar: '📅 التزامات شهرية: <b>{m}</b> ج', en: '📅 Monthly commitments: <b>{m}</b>' },
+  statusBoardHint: { ar: '💡 اللي عليا واللي ليا بيتقفلوا من دفتر الديون: /debts (رد على كارته بالعربي)', en: '💡 The owed/owed-to-me books close from /debts (reply to its card in plain Arabic)' },
+  // 💬 v69: the talking debt board · a reply on the /debts card is a real write or a precise ask
+  boardHint:     { ar: '💡 <b>رد على الكارت ده مباشرة</b> والدفتر يتحدث:\n«سددت عبدالرحمن ٥٠٠» · «جمعت منه ٣٠٠»\n«عبدالرحمن ملهوش حاجة عندي» · تقفل الحساب\n«سابها عندي أمانة» · اللي ليك بقت أمانة معاك\n«امسح عبدالرحمن» · كان غلط كله من الأول', en: '💡 <b>Reply to this card</b> and the book updates:\n"repaid Abdelrahman 500" · "collected 300 from him"\n"Abdelrahman owes me nothing" · settle the account\n"he left it with me as a hold"\n"cancel Abdelrahman" · it was all a mistake' },
+  boardUnknown:  { ar: '🤔 مفتمتش قصدك إيه من الرد ده. اللي بفهمه على اللوحة:\n«سددت فلان ٥٠٠» · «جمعت منه ٣٠٠» · «فلان ملهوش حاجة عندي» · «سابها عندي أمانة» · «امسح فلان»', en: '🤔 I did not get that reply. The board understands:\n"repaid X 500" · "collected 300 from him" · "X owes me nothing" · "he left it as a hold" · "cancel X"' },
+  boardAskWho:   { ar: '🤔 «{raw}» مش واضح مين قصدك. الأسماء في الدفتر:\n{list}\n\nاكتب الاسم زي ما هو فوق، أو سجّلها بأمر: <code>/repaid الاسم المبلغ</code>', en: '🤔 "{raw}" is not clear who you mean. Names in the book:\n{list}\n\nUse the exact spelling above, or record it with a command: <code>/repaid name amount</code>' },
+  boardAskCur:   { ar: '🤔 رصيد {name} معاك في {cur} مش جنيه · اكتب المبلغ بعملته أو قفل الحساب كله: «{name} ملهوش حاجة عندي»', en: '🤔 {name}\'s balance with you is in {cur}, not pounds · give the amount in its currency or settle the whole account: "{name} owes me nothing"' },
+  boardAskBig:   { ar: '🤔 اللي عليك لـ{name} {bal} بس · اكتب رقم مظبوط أو قفل الحساب كله: «{name} ملهوش حاجة عندي»', en: '🤔 You owe {name} only {bal} · give the exact number or settle the whole account: "{name} owes me nothing"' },
+  boardAskBigDue: { ar: '🤔 اللي عندك لـ{name} {bal} بس · اكتب رقم مظبوط أو قفل الحساب كله: «{name} ملهوش حاجة عندي»', en: '🤔 {name} owes you only {bal} · give the exact number or settle the whole account: "{name} owes me nothing"' },
+  boardAskSide:  { ar: '🤔 مع «{name}» الموضوع من الاتنين: عليك {owed} وعندك له {due}\nتقصد سددت له ولا جمعت منه؟ اكتب: «سددت {name} ...» أو «جمعت من {name} ...»', en: '🤔 With {name} it cuts both ways: you owe {owed}, he owes you {due}\nDid you repay him or collect from him? Say: "repaid {name} …" or "collected from {name} …"' },
+  boardNoBalance:{ ar: '👌 {name}: مفيش بينكم أي رصيد مفتوح أصلاً · الدفتر نضيف', en: '👌 {name}: no open balance between you at all · the book is clean' },
+  boardWrongSide:{ ar: '🤔 {name} مالوش عليك حاجة · اللي عندك له {due}\nلو جبت فلوسك منه اكتب: «جمعت من {name} {v}»، ولو فعلاً سددت له حاجة جديدة سجّلها: <code>/borrowed {name} المبلغ</code> الأول', en: '🤔 You owe {name} nothing · he owes you {due}\nIf you got your money back: "collected from {name} {v}". If you really borrowed fresh money: <code>/borrowed {name} amount</code> first' },
+  boardRepaid:   { ar: '✅ اتسجل سداد <b>{v}</b> ج لـ{name} · اللي فاضل عليك {rest}', en: '✅ Repaid <b>{v}</b> to {name} · still owing {rest}' },
+  boardRepaidFull: { ar: '✅ اتسجل سداد <b>{v}</b> ج لـ{name} · خلاص مفيش حاجة عليك له 🎉', en: '✅ Repaid <b>{v}</b> to {name} · you owe him nothing anymore 🎉' },
+  boardCollected: { ar: '✅ اتسجل تحصيل <b>{v}</b> ج من {name} · اللي فاضل عندك له {rest}', en: '✅ Collected <b>{v}</b> from {name} · still owed {rest}' },
+  boardCollectedFull: { ar: '✅ اتسجل تحصيل <b>{v}</b> ج من {name} · خلاص جبت كل اللي ليك 🎉', en: '✅ Collected <b>{v}</b> from {name} · everything owed to you is in 🎉' },
+  boardSettled:  { ar: '🤝 اتقفل الحساب مع {name}: {v} ({side}) · مفيش بينكم حاجة دلوقتي', en: '🤝 The account with {name} is closed: {v} ({side}) · nothing between you now' },
+  boardSettledOwe: { ar: 'اللي كان عليك', en: 'what you owed' },
+  boardSettledDue: { ar: 'اللي كان ليك', en: 'what you were owed' },
+  boardTohold:   { ar: '🤝 اتسجلت أمانة <b>{v}</b> ج لـ{name} · جمعت فلوسك وسابها عندك · الدفتر اتحدث', en: '🤝 A hold of <b>{v}</b> for {name} is recorded · you collected and he left it with you · the book updated' },
+  boardToholdAsk:{ ar: '🤔 اللي عليا مش بيتحول لأمانة بالرد ده · دي تعديل نوع الحركة نفسها:\nرد على رسالة السلفة الأصلية واكتب «دي أمانة مش سلفة» وهي تتصلح', en: '🤔 What you OWE cannot become a hold through this reply · that is a kind change:\nreply to the original loan message with "this was a hold, not a loan" and it gets fixed' },
+  boardVoid:     { ar: '❌ كل حركات {name} في الدفتر اتلغت ({n} حركة في {g} رسالة) · الفلوس رجعت لكل حساب والأصل بيفضل في السجل', en: '❌ Every {name} entry in the book is cancelled ({n} rows across {g} messages) · money returned everywhere; the originals stay in the log' },
+  boardVoidNone: { ar: '👌 مفيش حركات دين حية لـ{name} أصلاً', en: '👌 No live debt entries for {name} at all' },
+  boardSettleAsk:{ ar: '🤔 كام بالظبط؟ اكتب الرقم: «سددت {name} ٥٠٠»\n(لو الحساب كله: «{name} ملهوش حاجة عندي»)', en: '🤔 How much exactly? "repaid {name} 500"\n(the whole account: "{name} owes me nothing")' },
   // 🗄️ v67: the annual archive (/archive)
   archiveUsage:  { ar: '🗄️ <b>الأرشفة السنوية</b> · السنين المقفولة بتطلع من تاب المعاملات (القراءة بتبقى خفيفة) وبتسكن في تاب Archive بنفس الصفوف بالظبط: مفيش حاجة بيتمسح\n\n<code>/archive</code> · اقفل كل اللي قبل 1 يناير السنة دي\n<code>/archive 2026-06-01</code> · اقفل اللي قبل التاريخ ده\n<code>/archive status</code> · الأرقام بس من غير حركة', en: '🗄️ <b>The yearly archive</b> · sealed years leave the live Transactions tab (fast reads) and move verbatim to the Archive tab: nothing is ever deleted\n\n<code>/archive</code> · seal everything before January 1\n<code>/archive 2026-06-01</code> · everything before that date\n<code>/archive status</code> · the numbers only, nothing moves' },
   archiveUnavailable: { ar: '⚠️ الأرشيف مش متوصل دلوقتي · شغّل آخر نسخة من الكود وابعت /doctor', en: '⚠️ The archive is not wired · push the latest code and send /doctor' },
@@ -392,8 +426,9 @@ const MESSAGES = {
         '/history · 📜 لزق هيستوري واتساب قديم زي ما هو (التواريخ بتفك لوحدها)\n' +
         '/dashboard · لوحة التحليلات 📊\n/last · آخر ٥ حركات\n/undo · إلغاء آخر معاملة (الفلوس بترجع)\n' +
         '/search كلمة · بحث\n/export · CSV\n/backup · مزامنة الداتابيز 💾\n' +
-        '/status و /debug · حالة النظام\n/lang ar|en · اللغة\n\n' +
-        '♻️ <b>عدّل أي حركة:</b> اعمل Reply على رسالتك القديمة واكتب التصحيح\n«كشف امي كان ب ٦٠٠ مش ٢٠٠» أو «امسح» لو عايز تلغيها (الفلوس بترجع والأصل بيفضل في السجل)\n\n' +
+        '/status · 📊 كارت مركزك: فلوسك وديونك وأماناتك\n/system و /debug · حالة النظام\n/lang ar|en · اللغة\n\n' +
+        '♻️ <b>عدّل أي حركة:</b> اعمل Reply على رسالتك القديمة واكتب التصحيح\n«كشف امي كان ب ٦٠٠ مش ٢٠٠» أو «امسح» لو عايز تلغيها (الفلوس بترجع والأصل بيفضل في السجل)\n' +
+        '💬 والرد على <b>كروت البوت نفسها</b> (✅ التسجيل والتعديل والإلغاء) بيعدل نفس الحركة، وكارت /debts بيفهم الكلام: رد عليه «سددت فلان ٥٠٠» أو «فلان ملهوش حاجة عندي» والدفتر يتحدث\n\n' +
         'ابعتلي مصاريفك بأي لغة، وسلفك وسدادك كمان:\n"استلفت ٥٠٠ من صاحبي" · "سددت ١٠٠٠ لبويا" · "سلفت عمي ٢٠٠"'+
         '💳 تسجيل يدوي دقيق (بدون AI):\n/lent صاحبي 200 [2026-08-28] · سلفت لحد\n/borrowed اسم 500 · استلفت\n/repaid اسم 200 · سددت دين\n/collected اسم 200 · استردت سلفة\n'+
         '🔷 سلفة قديمة من فلوس خارج التتبع: /lentold صاحبي 200 2026-08-28\n🔶 دين قديم عليك: /borrowedold اسم 500\n\n' +
@@ -409,8 +444,9 @@ const MESSAGES = {
         '/history · 📜 paste an old WhatsApp log as-is (dates resolve themselves)\n' +
         '/dashboard · analytics 📊\n/last · last 5\n/undo · cancel the last one (money returns)\n' +
         '/search word · search\n/export · CSV\n/backup · sync DB 💾\n' +
-        '/status & /debug · system\n/lang ar|en · language\n\n' +
-        '♻️ <b>Edit any entry:</b> Reply to your own old message with the fix\n"doctor was 600 not 200" or "delete" to cancel it (money returns; the original stays in the log)\n\n' +
+        '/status · 📊 position card: money, debts, holds\n/system & /debug · system\n/lang ar|en · language\n\n' +
+        '♻️ <b>Edit any entry:</b> Reply to your own old message with the fix\n"doctor was 600 not 200" or "delete" to cancel it (money returns; the original stays in the log)\n' +
+        '💬 Replying to <b>the bot\'s own cards</b> (the ✅/♻️/❌ confirmations) edits the same entry, and the /debts card understands plain talk: reply "repaid X 500" or "X owes me nothing" and the book updates\n\n' +
         'Send expenses in any language, loans too:\n"borrowed 500 from a friend" · "repaid dad 1000"'+
         '💳 Manual debt entry (no AI):\n/lent John 200 [2026-08-28]\n/borrowed John 500\n/repaid John 200\n/collected John 200\n\n' +
         '🤝 Holds & earmarks (never in your daily budget):\n/hold John 500 · someone left money with you\n/unhold John 200 · handed it back\n/aside phone 1000 · reserved your own money\n/unaside phone 300 · released it\n/holds · the full book\n\n' +
