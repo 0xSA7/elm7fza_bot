@@ -43,6 +43,9 @@ const STR = {
   ofBudget:     { ar: 'من ميزانية', en: 'of budget' },
   searchUsage:  { ar: 'اكتب كلمة للبحث، مثال: /search موبايل', en: 'Type a word to search, e.g. /search phone' },
   searchResults:{ ar: 'نتائج البحث', en: 'Search results' },
+  // 💰 v70: totals by kind - a mixed total summed income with holds (the 14/12 incident)
+  searchByKind: { ar: 'الإجمالي بالنوع (كل نوع لوحده · أنواع مختلفة مش بيتجمعوا):', en: 'Totals by kind (each on its own · different kinds never sum)' },
+  searchMore:   { ar: 'حركة أقدم (شوف الكل: /search المصطلح في الشيت)', en: 'older rows (see the sheet for everything)' },
   noResults:    { ar: 'مفيش أي نتائج بكلمة', en: 'No results for' },
   total:        { ar: 'الإجمالي', en: 'Total' },
   last5:        { ar: 'آخر ٥ حركات', en: 'Last 5 transactions' },
@@ -88,6 +91,8 @@ const STR = {
   statementTitle: { ar: 'كشف حساب: {name} (آخر 15 حركة)', en: 'Account statement: {name} (last 15)' },
   statementOwe:   { ar: 'اللي عليا: {v}', en: 'I owe: {v}' },
   statementDue:   { ar: 'اللي ليا: {v}', en: 'Owed to me: {v}' },
+  // 🤝 v70: the statement's hold balance finally rides (the filter only knew debts)
+  statementHolds: { ar: 'أمانات معاك ليها: {v}', en: 'Holds with you for her/him: {v}' },
   statementAgeOwe:{ ar: 'أقدم جزء غير مسدد عمرو {d} يوم', en: 'the oldest unreturned portion is {d} days old' },
   statementAgeDue:{ ar: 'أقدم جزء محصلش عمرو {d} يوم', en: 'the oldest uncollected portion is {d} days old' },
   statementHint:  { ar: '♻️ أي حركة تعدّل بالريبلاي زي أي حركة تانية', en: '♻️ every movement is reply-editable like any other' },
@@ -210,6 +215,15 @@ const STR = {
   holdsTitle:   { ar: '🤝 أمانات (فلوس معايا مش بتاعتي):', en: '🤝 Holding for others:' },
   marksTitle:   { ar: '✋ مخصصات (فلوسي محجوزة لغرض):', en: '✋ Earmarked (mine, reserved):' },
   holdsNone:    { ar: 'مفيش أمانات ولا مخصصات مسجلة 🎉', en: 'No holds or earmarks 🎉' },
+  // 🤝 v70: the per-person hold LEDGER (the 14/12 incident · «امتى خدت كل امانة وليه؟»)
+  holdsCount1:  { ar: 'أمانة واحدة', en: 'one hold' },
+  holdsCount2:  { ar: 'أمانتين', en: 'two holds' },
+  holdsCountN:  { ar: '{n} أمانات', en: '{n} holds' },
+  holdsSince:   { ar: 'أقدمها من {d}', en: 'oldest since {d}' },
+  holdsLedgerTitle: { ar: 'سجل أمانات {name} · كل حركة بتاريخها وسببها', en: '{name}\'s hold ledger · every movement with its date and reason' },
+  holdsLedgerOpen: { ar: '💵 الرصيد دلوقتي معاك ليها: <b>{v}</b>', en: '💵 The balance you hold now: <b>{v}</b>' },
+  holdsLedgerClosed: { ar: '👌 مفيش أمانة مفتوحة ليها دلوقتي · رجعت كلها', en: '👌 No open holds left · all returned' },
+  holdsAskWho:  { ar: '🤔 «{raw}» مش موجودة في دفتر الأمانات. اللي معايا أمانات ليه/ليها:\n{list}\n\nاكتب الاسم زي ما هو فوق · أو سجّل بالأمر: <code>/hold الاسم المبلغ</code>', en: '🤔 "{raw}" is not in the holds book. Holds I keep:\n{list}\n\nUse the exact spelling above · or record it: <code>/hold name amount</code>' },
   asideCmdUsage:{ ar: '⚠️ الصيغة: {cmd} <الغرض> <المبلغ>\nمثال: <code>{cmd} موبايل 1000</code>', en: '⚠️ Usage: {cmd} <purpose> <amount>\nExample: <code>{cmd} phone 1000</code>' },
   // 💰 v49: funding · the source of every expense
   spendUsage:   { ar: '⚠️ الصيغة: <code>/spend <الغرض> <المبلغ> [التاريخ]</code>\nمثال: <code>/spend موبايل 3000</code>\nالمبلغ بيطلع من مظروف المخصص مش من عداد المرتب، والغرض لازم يكون ليه مخصص (/aside).', en: '⚠️ Usage: <code>/spend <purpose> <amount> [date]</code>\nThe amount leaves the earmark envelope, not the salary counter.' },
@@ -282,6 +296,8 @@ const STR = {
   statusInvest:  { ar: '💰 استثمارات: تكلفة <b>{cost}</b> ج · القيمة دلوقتي <b>{v}</b> ج · الصافي {pl} ج', en: '💰 Investments: cost <b>{cost}</b> · value now <b>{v}</b> · net {pl}' },
   statusInstall: { ar: '📅 التزامات شهرية: <b>{m}</b> ج', en: '📅 Monthly commitments: <b>{m}</b>' },
   statusBoardHint: { ar: '💡 اللي عليا واللي ليا بيتقفلوا من دفتر الديون: /debts (رد على كارته بالعربي)', en: '💡 The owed/owed-to-me books close from /debts (reply to its card in plain Arabic)' },
+  // 🤝 v70: the /status holds line points at the ledger (names and dates live in /holds <name>)
+  statusHoldsHint: { ar: '💡 الأمانات: أساميها وسجلها (امتى وليه؟) من دفتر الأمانات: /holds الاسم', en: '💡 Holds: names and ledger (when and why?) from /holds name' },
   // 💬 v69: the talking debt board · a reply on the /debts card is a real write or a precise ask
   boardHint:     { ar: '💡 <b>رد على الكارت ده مباشرة</b> والدفتر يتحدث:\n«سددت عبدالرحمن ٥٠٠» · «جمعت منه ٣٠٠»\n«عبدالرحمن ملهوش حاجة عندي» · تقفل الحساب\n«سابها عندي أمانة» · اللي ليك بقت أمانة معاك\n«امسح عبدالرحمن» · كان غلط كله من الأول', en: '💡 <b>Reply to this card</b> and the book updates:\n"repaid Abdelrahman 500" · "collected 300 from him"\n"Abdelrahman owes me nothing" · settle the account\n"he left it with me as a hold"\n"cancel Abdelrahman" · it was all a mistake' },
   boardUnknown:  { ar: '🤔 مفتمتش قصدك إيه من الرد ده. اللي بفهمه على اللوحة:\n«سددت فلان ٥٠٠» · «جمعت منه ٣٠٠» · «فلان ملهوش حاجة عندي» · «سابها عندي أمانة» · «امسح فلان»', en: '🤔 I did not get that reply. The board understands:\n"repaid X 500" · "collected 300 from him" · "X owes me nothing" · "he left it as a hold" · "cancel X"' },
@@ -304,6 +320,18 @@ const STR = {
   boardVoid:     { ar: '❌ كل حركات {name} في الدفتر اتلغت ({n} حركة في {g} رسالة) · الفلوس رجعت لكل حساب والأصل بيفضل في السجل', en: '❌ Every {name} entry in the book is cancelled ({n} rows across {g} messages) · money returned everywhere; the originals stay in the log' },
   boardVoidNone: { ar: '👌 مفيش حركات دين حية لـ{name} أصلاً', en: '👌 No live debt entries for {name} at all' },
   boardSettleAsk:{ ar: '🤔 كام بالظبط؟ اكتب الرقم: «سددت {name} ٥٠٠»\n(لو الحساب كله: «{name} ملهوش حاجة عندي»)', en: '🤔 How much exactly? "repaid {name} 500"\n(the whole account: "{name} owes me nothing")' },
+  // 🤝 v70: the talking HOLDS board · a reply on a /holds card is a real write or a precise ask
+  holdsBoardHint: { ar: '💡 <b>رد على الكارت ده مباشرة</b> والأمانات تتحدث:\n«سلمتها ٥٠٠» · رجّعت جزء من الأمانة\n«سلمتها» · رجعتها كلها (كل عملة كاملة)\n«سابت عندي كمان ٣٠٠» · أمانة جديدة\n«امسح تيتة» · الأمانة دي كانت غلط من الأول\nالسجل الكامل: <code>/holds الاسم</code>', en: '💡 <b>Reply to this card</b> and the holds update:\n"handed back 500" · returned part of the hold\n"handed it all back" · every currency whole\n"she left 300 more" · a new hold\n"cancel Teta" · it was all a mistake\nFull ledger: <code>/holds name</code>' },
+  holdsUnknown:  { ar: '🤔 مفتمتش قصدك إيه من الرد ده. اللي بفهمه على كارت الأمانات:\n«سلمتها ٥٠٠» · «سلمتها كلها» · «سابت عندي كمان ٣٠٠» · «امسح فلان»', en: '🤔 I did not get that reply. The holds card understands:\n"handed back 500" · "handed it all back" · "he left 300 more" · "cancel X"' },
+  holdsAskName: { ar: '🤔 مين صاحب الأمانة؟ اللي معايا أمانات ليه/ليها:\n{list}\n\nاكتب الاسم زي ما هو فوق، أو سجّلها بأمر: <code>/hold الاسم المبلغ</code>', en: '🤔 Whose hold is this? Holds I keep:\n{list}\n\nUse the exact spelling above, or record it: <code>/hold name amount</code>' },
+  holdsAskBig:   { ar: '🤔 الأمانة اللي معاك لـ{name} {bal} بس · اكتب رقم مظبوط أو سلمها كلها: «سلمتها»', en: '🤔 You hold only {bal} for {name} · give the exact number or hand it all back' },
+  holdsAskCur:   { ar: '🤔 أمانة {name} اللي معاك بالعملة التانية ({cur}) مش جنيه · اكتبها بعملتها أو سلمها كلها: «سلمتها»', en: '🤔 {name}\'s hold is in {cur}, not pounds · give it in its currency or hand it all back' },
+  holdsAskAmount:{ ar: '🤔 كام بالظبط؟ اكتب الرقم: «سابت عندي كمان ٣٠٠»\n(الأمر اليدوي: <code>/hold {name} المبلغ</code>)', en: '🤔 How much exactly? "he left 300 more"\n(manual: <code>/hold {name} amount</code>)' },
+  holdsGave:     { ar: '🤝 اتسجل تسليم أمانة <b>{v}</b> لـ{name} · اللي فاضل معاك ليها {rest}', en: '🤝 Handed <b>{v}</b> back to {name} · still holding {rest}' },
+  holdsGaveFull: { ar: '🤝 اتقفلت الأمانات مع {name}: <b>{v}</b> · مفيش معاك أمانة ليها دلوقتي', en: '🤝 The holds with {name} are closed: <b>{v}</b> · you hold nothing for her/him now' },
+  holdsTook:     { ar: '🤝 اتسجلت أمانة جديدة <b>{v}</b> لـ{name} · الرصيد معاك دلوقتي {rest}', en: '🤝 A new hold of <b>{v}</b> for {name} · you now hold {rest}' },
+  holdsVoidNone: { ar: '👌 مفيش أي صفوف أمانات لـ{name} في السجل أصلاً', en: '👌 No hold rows for {name} at all' },
+  holdsVoid:     { ar: '❌ صفوف أمانات {name} اتلغت ({n} حركة في {g} رسالة) · الفلوس رجعت والأصل بيفضل في السجل', en: '❌ {name}\'s hold rows are cancelled ({n} rows across {g} messages) · money returned; the originals stay in the log' },
   // 🗄️ v67: the annual archive (/archive)
   archiveUsage:  { ar: '🗄️ <b>الأرشفة السنوية</b> · السنين المقفولة بتطلع من تاب المعاملات (القراءة بتبقى خفيفة) وبتسكن في تاب Archive بنفس الصفوف بالظبط: مفيش حاجة بيتمسح\n\n<code>/archive</code> · اقفل كل اللي قبل 1 يناير السنة دي\n<code>/archive 2026-06-01</code> · اقفل اللي قبل التاريخ ده\n<code>/archive status</code> · الأرقام بس من غير حركة', en: '🗄️ <b>The yearly archive</b> · sealed years leave the live Transactions tab (fast reads) and move verbatim to the Archive tab: nothing is ever deleted\n\n<code>/archive</code> · seal everything before January 1\n<code>/archive 2026-06-01</code> · everything before that date\n<code>/archive status</code> · the numbers only, nothing moves' },
   archiveUnavailable: { ar: '⚠️ الأرشيف مش متوصل دلوقتي · شغّل آخر نسخة من الكود وابعت /doctor', en: '⚠️ The archive is not wired · push the latest code and send /doctor' },

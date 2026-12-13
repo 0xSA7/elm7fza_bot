@@ -497,6 +497,33 @@ function migrateToV69() {
   return cleared;
 }
 
+// 🤝 v70: one-time prompt reset · the holdquestions rule (a WHEN/WHY/WHO question about
+//    holds reads the Holds ledger from the Context instead of apologizing, and a debt
+//    settlement is never called a hold return) lives in the template, but the Prompts
+//    tab still carries the old stored prompt. Clearing the row makes the next message
+//    regenerate it with the new rules - the same v51/v67/v69 move.
+//    /doctor's board check watches for the 'holdquestions' marker and names this function.
+function migrateToV70() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const pr = ss.getSheetByName('Prompts');
+  let cleared = false;
+  if (pr && pr.getLastRow() >= 2) {
+    const data = pr.getRange(2, 1, pr.getLastRow() - 1, 2).getValues();
+    for (let i = 0; i < data.length; i++) {
+      if (String(data[i][0]).trim() === CONFIG.PROMPT_KEY) { pr.deleteRow(i + 2); cleared = true; break; }
+    }
+  }
+  AppContext.logRepo().info('MIGRATION', 'v70: prompt cleared for the holdquestions rules');
+  Logger.log('V70 done: البرومبت هيتجدد مع أول رسالة ✅');
+  AppContext.telegram().send(AppContext.secrets().chatId,
+    '🤝 <b>v70 جاهزة</b>\n' +
+    'الأمانة ليها سجل: سجل أمانات كل واحد بمواعيدها وأسبابها: /holds تيتة\n' +
+    'كارت الأمانات بيتكلم: رد عليه بـ«سلمتها ٥٠٠» أو «سابت عندي كمان ٣٠٠»\n' +
+    'والـ AI بقى شايف صفوف الأمانات نفسها مش الرقم بس',
+    { parse_mode: 'HTML' });
+  return cleared;
+}
+
 // 🔐 v53.1: one-time scrub of bot tokens that already sit in the Log tab. The v53 audit
 //    found rows older than TOKEN_SCRUB (POLL errors carried the full getUpdates URL).
 //    Rewrites every matching cell in place with the same scrub the logger applies now,

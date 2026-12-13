@@ -60,7 +60,7 @@ test('v66: التوصيل · التاب والريبو والعلم والأوا
   const menu = CONFIG.COMMAND_MENU.map(function (c) { return c.command; });
   expect(menu.indexOf('install')).not.toBe(-1);
   expect(menu.indexOf('uninstall')).not.toBe(-1);
-  expect(CONFIG.VERSION).toBe(69);
+  expect(CONFIG.VERSION).toBe(70);
   expect(typeof CHANGELOG[67]).toBe('string');
 });
 

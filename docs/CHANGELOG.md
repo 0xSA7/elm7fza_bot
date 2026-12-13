@@ -13,6 +13,137 @@ The same announcements users receive on Telegram live in `src/Changelog.js`
 
 ---
 
+## v70 · الأمانة ليها سجل — 2026-12-14
+
+The 14/12 incident (1 AM, minutes after v69 shipped): the owner asked
+«امتى خدت كل امانة وكل امانة كانت عمال اي؟» and the bot answered
+«البيانات المسجلة مش موضحة تاريخ استلامها أو سببها» — while EVERY hold
+row in the sheet carries its date and its reason («لعبد الرحمن» ·
+«جمعية»). The data was never missing; it had no door. Ten minutes later
+`/search تيتة` printed one mixed total — 7,720 = the three holds (5,000) +
+the settled عبدالرحمن debt (2,000) + income (100) + transport (120) + a
+returned loan (200) + a borrowed 100 — and the owner read «تيتة عندها 7».
+A fix release, one prompt migration, +18 tests (524 total), +4 selftest
+samples (41).
+
+### 🤝 /holds <name> — the per-person hold ledger
+
+- `holdsLedger(all, person)` (pure, `/selftest` exercises it dry): the
+  person's every hold_in/hold_out row oldest first, the live net per
+  currency, and the OPEN أمانات with FIFO aging — a return closes the
+  OLDEST أمانة first, a partial return shrinks it, so «3 أمانات» is
+  three movements with dates still open and «since» is the oldest of them.
+- `/holds تيتة` renders it: the rows (each with its date and reason as
+  written), the balance per currency, «3 أمانات · أقدمها من 11-27», and
+  the reply hint. An unknown name answers with the names on record
+  (`resolveHoldPerson`: exact/canonical, then a UNIQUE containment — two
+  hits ask, never a coin toss).
+
+### 💬 the talking holds board
+
+- The `/holds` card registers in `BOARD_LINKS` as `holds` (the person
+  ledger registers as `holds:<name>`, so a reply on it needs no name at
+  all) and `routeText`'s board branch dispatches to
+  `handleHoldsBoardReply`.
+- Plain Egyptian, parsed by `parseHoldsBoardReply` (the debt board's
+  sibling): «سلمتها ٥٠٠ج» a partial `hold_out` with the honest rest,
+  «سلمتها» the whole balance (every currency whole), «سلمت نصها» half,
+  «سابت عندي كمان ٣٠٠» a new `hold_in`, «امسح تيتة» voids ONLY the hold
+  rows through the same void engine (debts are the `/debts` board's
+  business), «لسه ما سلمتها» is a promise and never records.
+- Every ambiguity is ONE precise question: an unknown name gets the list,
+  a number above the balance gets the real number, an EGP number against
+  a USD-only hold gets the currency ask, a no-name reply with two open
+  holders asks which one. The recording reply dedups by message id and
+  its confirmation card is itself a reply target (the v69 contract).
+
+### 💰 /search — totals by kind, never a cross-kind sum
+
+- A single kind keeps the one total line. Mixed kinds get one line per
+  kind with the kind's own icon and label — an income can never be
+  summed with a hold again. More than 10 rows show «+n older».
+
+### 📄 /statement and the position card
+
+- Hold movements finally ride in `/statement <name>` with their own
+  «🤝 أمانات معاك ليها» balance line (the empty-state string always
+  promised «ديون أو أمانات» but the filter only knew debts).
+- The position card's holds line points at the ledger: «الأمانات: أساميها
+  وسجلها (امتى وليه؟) من دفتر الأمانات: /holds الاسم».
+
+### 🧠 the AI finally sees the rows
+
+- `compactContextForAi` gains the holds ledger (oldest first, capped at
+  12): `2026-11-27 تيتة +3,000 EGP (لعبد الرحمن)` — date, person, signed
+  amount, the reason as written.
+- The prompt's new `holdquestions` rule: WHEN/WHY/WHO questions about
+  holds are answered from those real rows, never «البيانات مش موضحة»
+  while the ledger is in the Context — and a debt settlement (سددت/قفلت
+  دين) is repay_out, NEVER called a «رد أمانة».
+
+### 🔧 shared board fixes + migration
+
+- «منها» joined the filler words and «نصها/نصفها» became half markers in
+  BOTH boards («جمعت منها ٣٠٠» and «خدت منها كمان» are grammar, «سددت له
+  نصها» used to leak them into the name).
+- `migrateToV70` clears the stored prompt (the v51/v67/v69 move); the
+  doctor's board check watches for the `holdquestions` marker, the holds
+  board wiring, and the statement's hold line.
+
+---
+
+## v69 · اللوحة اللي بتتكلم + كارت مركزك — 2026-12-14
+
+The 12/12 incident: the owner replied «عبدالرحمن ملهوش حاجة عندي» and the
+bot answered a lip-service «تمام» while nothing was written. v69 made that
+outcome impossible on three fronts, +44 tests (506 total), +5 selftest
+samples (37), menu 56. (This entry was back-filled in v70 - the v70 notes
+below follow the same record.)
+
+### 💬 the talking board (/debts)
+
+- The book card registers itself in a new `BOARD_LINKS` registry (Script
+  Properties JSON, pruned to `BOARD.LINKS_MAX=30`) and `routeText` checks
+  it before the group resolution, so a reply on the card enters
+  `handleDebtBoardReply` instead of the edit engine. The reply is plain
+  Egyptian, parsed by pure engines (`normBoardText`,
+  `parseDebtBoardReply`, `resolveBoardPerson`, `resolveNameInList`,
+  `boardOpenRows` - zero sheet access): «سددت عبدالرحمن ٥٠٠ج» writes a
+  `repay_out` and answers with the rest, «جمعت منه ٣٠٠» collects, «سددت له
+  نص الحساب» computes half, «عبدالرحمن ملهوش حاجة عندي» settles every
+  currency whole, «سابها عندي أمانة» converts what he owes you into a hold
+  (`repay_in` + `hold_in`, the counter stays honest), «امسح عبدالرحمن»
+  cancels his whole live history through the void engine.
+- Every ambiguous reply asks ONE precise question (unknown name with the
+  list, both sides, amount above the balance, wrong currency); «لسه» (a
+  promise) records nothing by design. Names resolve by unique containment
+  and two hits are never a coin toss. A board reply is a recording message:
+  deduped by message id, retry-safe, its own card a reply target.
+
+### 💬 the bot's own cards are reply targets
+
+- The save/edit/void/«عادي» cards and every family command's card register
+  through `saveAuditLink(cardMid, rootMid)`: the owner answers the card in
+  front of him - a fix edits the group, «امسح» cancels it, a recording
+  command replaces it, «عادي» blesses it.
+
+### ♻️ the tolerant debt parser
+
+- «/repaid عبدالرحمن ٥٠٠ج» came back as a usage error; now the amount may
+  sit anywhere with any unit (ج · جنيه · EGP · LE), the Arabic thousands
+  separator and decimals parse, the date token is honored wherever it
+  sits, a leading من/ل is dropped, and the person resolves against every
+  live book.
+
+### 📊 the position card
+
+- `/status` became «كارت المركز» (cycle available + allowance + days, the
+  reserved breakdown, both debt sides, the card bill, investments,
+  commitments; flag `status_board`) and the system report moved to
+  `/system`.
+
+---
+
 ## v68 · مراجعة بتفهم المعاد + سويتش بيتكلم لغتك — 2026-12-14
 
 The 12/9 log, line by line: the review board flagged 52 «مكرر» on a

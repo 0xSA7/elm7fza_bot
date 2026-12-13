@@ -270,6 +270,29 @@ own. Holds are never income, never debt; EGP holds and earmarks are
 subtracted from the runway's spendable money (visible in `/runway` as
 «✋ محجوز»).
 
+**The per-person hold ledger (v70).** The 14/12 incident: the owner asked
+«امتى خدت كل امانة وكل امانة كانت عمال اي؟» and the bot answered from the
+total alone («البيانات المسجلة مش موضحة») while every hold row in the
+sheet carries its date and reason. `/holds تيتة` is the fix — one person's
+full ledger: every hold movement with its date and reason («لعبد الرحمن» ·
+«جمعية»), the live balance per currency, and the open count with the oldest
+open date (FIFO: a return closes the oldest أمانة first). An unknown name
+asks with the names on record, never a guess.
+
+**The talking holds board (v70).** Like `/debts`, the `/holds` card is a
+reply target: «سلمتها ٥٠٠» hands part of the hold back (an explicit number,
+«نصها» for half, no number = the whole balance, every currency whole),
+«سابت عندي كمان ٣٠٠» records a fresh hold, «امسح تيتة» cancels the hold
+rows only (debts are the `/debts` board's business). A reply on a person's
+ledger card needs no name at all. Every ambiguous reply asks ONE precise
+question (unknown name, amount above the balance, wrong currency,
+«لسه ما سلمتها» is a promise, never recorded).
+
+**Ask the bot directly.** The AI sees the open holds ledger rows (date +
+person ± amount + reason) in its context, so «امتى خدت امانة تيتة؟» and
+«الأمانة دي كانت عمال اي؟» are answered from the real rows — and a debt
+settlement (سددت دين) is never called a «رد أمانة» again.
+
 ## The salary runway and the spending plan (v47)
 
 When income lands and no runway is active (or the old one expired), a fresh
@@ -573,7 +596,10 @@ needed — no schema changed.
 with them, the current balance per currency on each side, and the age of the oldest
 unreturned portion (the earliest movement from which today's balance still nets out).
 Family words unify automatically (`/statement ماما` = Mother). Every movement in the
-list is reply-editable like any other.
+list is reply-editable like any other. v70: hold movements finally ride too, with
+their own «🤝 أمانات معاك ليها» balance line — the empty-state string always said
+«مفيش أي حركة ديون أو أمانات» but the filter only knew debts (the 14/12 incident:
+`/statement تيتة` said «مفيش» while she had 5,000 EGP of open holds).
 
 **`/report`** — this month vs last month: totals with the percentage change, category
 by category (`this month ← last` with the delta), the top 5 single expenses of the
@@ -581,7 +607,11 @@ month, and your burn rate (month spend ÷ days elapsed).
 
 **`/search`** got two new modes: a number searches by exact amount
 (`/search 300`), and `d/m` or `d/m/yyyy` searches by day (`/search 30/11`). Words
-still search notes, categories and original messages.
+still search notes, categories and original messages. v70: totals are honest by
+kind — a single kind keeps one total, and mixed kinds get one line per kind with
+the kind's own label (an income can never be summed with a hold again; the 14/12
+incident's one mixed 7,720 total — three holds + a settled debt + income +
+transport — read as «she has 7»). More than 10 rows show «+n older».
 
 **Feature flags (`/features`)** — the owner's remote control. The list shows every
 optional feature with its state; `/features anomaly_alert off` toggles. Since
@@ -890,8 +920,8 @@ last 30 days and archive after that.
 | `/top` | highest spending items this month |
 | `/budget` | 🧮 the hybrid budget: every pound of the cycle's income allocated across the six envelopes, actual spending vs allocation, the avalanche order, and the reality line (v60) |
 | `/last` | last 5 transactions |
-| `/search كلمة\|300\|30/11` | search by word, exact amount, or day |
-| `/statement اسم` | 📄 one person's full account with the oldest unreturned portion's age |
+| `/search كلمة\|300\|30/11` | search by word, exact amount, or day (totals by kind, v70) |
+| `/statement اسم` | 📄 one person's full account: debts AND holds (v70) with the oldest unreturned portion's age |
 | `/report` | 📊 this month vs last month, top 5 items, burn rate |
 | `/close` | 🕯️ seal the month's official numbers into Snapshots; re-close diffs old → new, never blocks (v61) |
 | `/whatif +2000\|salary 30000\|day 300\|بالكلام` | 🧪 the simulation: a cash shock, a hypothetical salary, a chosen daily allowance, or a plain Egyptian sentence simulated dry (v62/v65) |
@@ -917,7 +947,7 @@ last 30 days and archive after that.
 | --- | --- |
 | `/runway [start] [end]` | full report (with reserved money + spending plan), or set the counter |
 | `/debts` | the debt book, each currency on its own line — and a talking board (v69): reply on the card in plain Egyptian («سددت فلان ٥٠٠», «فلان ملهوش حاجة عندي», «امسح فلان») and the book updates |
-| `/holds` | 🤝 holds & earmarks book |
+| `/holds [اسم]` | 🤝 holds & earmarks book · with a name: that person's hold ledger — every أمانة with its date and reason, and the card is a talking board (v70) |
 | `/hold اسم 500` | someone left money with you (not a loan, not income) |
 | `/unhold اسم 200` | you handed held money back |
 | `/aside غرض 1000` | earmark your own money for a purpose |

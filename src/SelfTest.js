@@ -488,6 +488,136 @@ const SELFTEST_SAMPLES = [
       const noCycle = new FinanceService({ getAll: function () { return []; } },
         null, AppContext.lang(), null).positionReport();
       want(noCycle.indexOf('مفيش دورة') !== -1, 'no-cycle hint missing');
+    } },
+
+  // ── 🤝 v70: the holds ledger · the 14/12 incident (the 5,000 read as «7» from a
+  //    mixed search total, and «امتى وليه؟» got a shrug while the rows had it all) ──
+  { kind: 'holds', name: 'الأمانات: السجل بالفيفو · ٣ أمانات بتواريخها والتسليم بيقفل الأقدم',
+    check: function () {
+      // the incident itself: 3 holds (27/11: 3,000 + 1,000 · 12/12: 1,000)
+      const led = holdsLedger([
+        new Transaction({ date: '2026-11-27', kind: 'hold_in', category: 'تيتة', amount: 3000,
+                         note: 'لعبد الرحمن', messageId: 1 }),
+        new Transaction({ date: '2026-11-27', kind: 'hold_in', category: 'تيتة', amount: 1000,
+                         note: 'جمعية معايا', messageId: 2 }),
+        new Transaction({ date: '2026-12-12', kind: 'hold_in', category: 'تيتة', amount: 1000,
+                         note: 'جمعية', messageId: 3 })
+      ], 'تيتة');
+      want(led.rows.length === 3, 'rows=' + led.rows.length);
+      want(led.net.EGP === 5000, 'net=' + JSON.stringify(led.net));
+      want(led.open.EGP && led.open.EGP.n === 3, 'open=' + JSON.stringify(led.open));
+      want(led.open.EGP.since === '2026-11-27', 'since=' + led.open.EGP.since);
+      // a 3,000 return closes the OLDEST hold first: two remain (the 1,000s)
+      const led2 = holdsLedger([
+        new Transaction({ date: '2026-11-27', kind: 'hold_in', category: 'تيتة', amount: 3000, messageId: 1 }),
+        new Transaction({ date: '2026-11-27', kind: 'hold_in', category: 'تيتة', amount: 1000, messageId: 2 }),
+        new Transaction({ date: '2026-12-12', kind: 'hold_in', category: 'تيتة', amount: 1000, messageId: 3 }),
+        new Transaction({ date: '2026-12-14', kind: 'hold_out', category: 'تيتة', amount: 3000, messageId: 4 })
+      ], 'تيتة');
+      want(led2.net.EGP === 2000 && led2.open.EGP.n === 2, 'after return=' + JSON.stringify(led2.open));
+      // a partial 500 return shrinks the oldest hold (3,000 → 2,500): still three open
+      const led3 = holdsLedger([
+        new Transaction({ date: '2026-11-27', kind: 'hold_in', category: 'تيتة', amount: 3000, messageId: 1 }),
+        new Transaction({ date: '2026-12-14', kind: 'hold_out', category: 'تيتة', amount: 500, messageId: 2 })
+      ], 'تيتة');
+      want(led3.net.EGP === 2500 && led3.open.EGP.n === 1, 'partial=' + JSON.stringify(led3.open));
+      // a closed hold leaves no open count (the 200 came back whole)
+      const led4 = holdsLedger([
+        new Transaction({ date: '2026-12-12', kind: 'hold_in', category: 'خالتو ايناس', amount: 200, messageId: 1 }),
+        new Transaction({ date: '2026-12-14', kind: 'hold_out', category: 'خالتو ايناس', amount: 200, messageId: 2 })
+      ], 'خالتو ايناس');
+      want(led4.net.EGP === 0 && led4.open.EGP === undefined, 'closed=' + JSON.stringify(led4.open));
+    } },
+  { kind: 'holds', name: 'الأمانات: كلام الكارت · سلمتها وكمان وامسح والوعد مش بيتسجل',
+    check: function () {
+      let p = parseHoldsBoardReply('سلمتها ٥٠٠ج');
+      want(p.action === 'gave' && p.amount === 500 && p.person === '', 'gave=' + JSON.stringify(p));
+      p = parseHoldsBoardReply('سلمتها كلها');
+      want(p.action === 'gave' && p.amount === null, 'gave full=' + JSON.stringify(p));
+      p = parseHoldsBoardReply('رجعت لتيتة ١٠٠٠');
+      // the raw parse keeps the attached «ل» (same as the debt board); resolution eats it
+      want(p.action === 'gave' && p.amount === 1000 &&
+           resolveHoldPerson({ holds: { 'تيتة': { EGP: 5000 } } }, p.person).person === 'تيتة',
+        'named=' + JSON.stringify(p));
+      p = parseHoldsBoardReply('تيتة سابت عندي كمان ٣٠٠');
+      // the parse normalizes («ة» folds to «ه» - the board's shared rule); resolution eats it
+      want(p.action === 'took' && p.amount === 300 &&
+           resolveHoldPerson({ holds: { 'تيتة': { EGP: 5000 } } }, p.person).person === 'تيتة',
+        'took=' + JSON.stringify(p));
+      p = parseHoldsBoardReply('امسح تيتة كان غلط');
+      want(p.action === 'void' && p.amount === null &&
+           resolveHoldPerson({ holds: { 'تيتة': { EGP: 5000 } } }, p.person).person === 'تيتة',
+        'void=' + JSON.stringify(p));
+      p = parseHoldsBoardReply('سلمت نصها');
+      want(p.action === 'gave' && p.amount === 'half', 'half=' + JSON.stringify(p));
+      p = parseHoldsBoardReply('لسه ما سلمتها');
+      want(p.action === 'unknown', 'a promise recorded wrongly: ' + JSON.stringify(p));
+      p = parseHoldsBoardReply('شكراً يا بوت');
+      want(p.action === 'unknown', 'small talk parsed wrongly');
+      // the name resolver: unique containment only, two hits ask
+      const hb = { holds: { 'تيتة': { EGP: 5000 }, 'خالتو ايناس': { EGP: 200 } } };
+      want(resolveHoldPerson(hb, 'تيتة').person === 'تيتة', 'exact match failed');
+      want(resolveHoldPerson(hb, 'خالتو').person === 'خالتو ايناس', 'containment failed');
+      want(resolveHoldPerson({ holds: { 'احمد سمير': { EGP: 1 }, 'احمد علي': { EGP: 1 } } }, 'احمد').ambiguous === true,
+        'ambiguity missed');
+      want(resolveHoldPerson(hb, 'محمود').person === null, 'unknown forced a match');
+    } },
+  { kind: 'holds', name: 'البحث: الإجمالي بالنوع · دخل مع أمانة عمره ما بيتجمعوا في ٧٧٢٠',
+    check: function () {
+      const fin = new FinanceService({ getAll: function () {
+        return [
+          new Transaction({ date: '2026-12-12', kind: 'income', category: 'Free Money', amount: 100,
+                           note: 'من تيتة', rawText: 'تيتة ادتني ١٠٠', messageId: 1 }),
+          new Transaction({ date: '2026-12-12', kind: 'hold_in', category: 'تيتة', amount: 1000,
+                           note: 'جمعية', rawText: 'تيتة جمعية', messageId: 2 }),
+          new Transaction({ date: '2026-12-12', kind: 'expense', category: 'Transport', amount: 40,
+                           note: 'مواصلات ل تيتة', rawText: 'مواصلات ل تيتة', messageId: 3 }),
+          new Transaction({ date: '2026-11-27', kind: 'hold_in', category: 'تيتة', amount: 3000,
+                           note: 'لعبد الرحمن', rawText: 'تيتة لعبد الرحمن', messageId: 4 }),
+          new Transaction({ date: '2026-11-27', kind: 'hold_in', category: 'تيتة', amount: 1000,
+                           note: 'جمعية معايا', rawText: 'تيتة جمعية معايا', messageId: 5 })
+        ];
+      } }, null, AppContext.lang(), null);
+      const mixed = fin.search('تيتة');
+      want(mixed.indexOf('الإجمالي بالنوع') !== -1, 'the by-kind header missing:\n' + mixed);
+      want(mixed.indexOf('الإجمالي:</b>') === -1, 'a cross-kind total still shows:\n' + mixed);
+      want(mixed.indexOf('5,000 EGP') !== -1, 'the holds line (5,000) missing:\n' + mixed);
+      want(mixed.indexOf('100 EGP') !== -1, 'the income line missing:\n' + mixed);
+      want(mixed.indexOf('40 EGP') !== -1, 'the transport line missing:\n' + mixed);
+      const single = fin.search('جمعية');
+      want(single.indexOf('الإجمالي بالنوع') === -1 && single.indexOf('2,000 EGP') !== -1,
+        'a single-kind search must keep one total:\n' + single);
+    } },
+  { kind: 'holds', name: 'كشف الحساب والسجل: تيتة عندها ٥٠٠٠ دلوقتي مش «مفيش»',
+    check: function () {
+      const rows = [
+        new Transaction({ date: '2026-11-27', kind: 'hold_in', category: 'تيتة', amount: 3000,
+                         note: 'لعبد الرحمن', messageId: 1 }),
+        new Transaction({ date: '2026-11-27', kind: 'hold_in', category: 'تيتة', amount: 1000,
+                         note: 'جمعية معايا', messageId: 2 }),
+        new Transaction({ date: '2026-12-12', kind: 'hold_in', category: 'تيتة', amount: 1000,
+                         note: 'جمعية', messageId: 3 })
+      ];
+      const fin = new FinanceService({ getAll: function () { return rows; } },
+        null, AppContext.lang(), null);
+      const st = String(fin.statementReport('تيتة'));
+      want(st.indexOf('5,000 EGP') !== -1 && st.indexOf('أمانات معاك ليها') !== -1,
+        'the holds balance line missing:\n' + st);
+      want(st.indexOf('2026-11-27') !== -1 && st.indexOf('لعبد الرحمن') !== -1,
+        'the hold rows with dates/reasons missing:\n' + st);
+      const led = fin.holdsLedgerReport('تيتة');
+      want(led.person === 'تيتة', 'person not resolved');
+      want(led.text.indexOf('3 أمانات') !== -1 && led.text.indexOf('أقدمها') !== -1,
+        'the count/since line missing:\n' + led.text);
+      want(led.text.indexOf('جمعية') !== -1 && led.text.indexOf('2026-12-12') !== -1,
+        'the reason and date missing from the ledger:\n' + led.text);
+      // the AI context finally SEES the rows (date + person + amount + reason)
+      const ctx = fin.compactContextForAi();
+      want(ctx.indexOf('Holds ledger') !== -1 && ctx.indexOf('2026-11-27 تيتة +3,000 EGP (لعبد الرحمن)') !== -1,
+        'the ledger not in the AI context:\n' + ctx);
+      // an unknown name asks precisely with the list, never a coin toss
+      const ask = fin.holdsLedgerReport('محمود');
+      want(ask.person === null && ask.text.indexOf('محمود') !== -1, 'the ask card is off:\n' + ask.text);
     } }
 ];
 

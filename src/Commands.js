@@ -177,7 +177,7 @@ function registerCommands(registry) {
     .register('unhold',      (d, m, a) => recordDebt(d, m, a, 'hold_out'))
     .register('aside',       (d, m, a) => recordDebt(d, m, a, 'earmark'))
     .register('unaside',     (d, m, a) => recordDebt(d, m, a, 'earmark_out'))
-    .register('holds',       (d, m) => send(d, m, d.finance.holdsReport(), HTML))
+    .register('holds',       (d, m, a) => holdsBoardCommand(d, m, a))   // 🤝 v70: the board + the per-person ledger
     .register('envelopes',   (d, m) => send(d, m, d.finance.envelopesReport(), HTML))
     .register('spend',       (d, m, a) => spendCommand(d, m, a))
     .register('plan',        (d, m, a) => planCommand(d, m, a))
@@ -213,6 +213,29 @@ function debtsBoardCommand(d, m) {
   const cardMid = d.telegram.send(m.chat.id, d.finance.debtsReport(), { parse_mode: 'HTML' });
   if (cardMid && typeof saveBoardLink === 'function') saveBoardLink(cardMid, 'debts');
   d.log.info('DEBTS_BOARD', 'card ' + cardMid + ' registered as a reply target',
+    { updateId: m.message_id, lang: d.lang.get() });
+}
+
+// ═══ 🤝 v70: the talking holds board ═══
+// The 14/12 incident: «امتى خدت كل امانة وكل امانة كانت عمال اي؟» answered from totals
+// alone («البيانات المسجلة مش موضحة») while every hold row in the sheet HAS its date and
+// reason. /holds <name> is that person's full LEDGER (every movement, date + reason), and
+// both cards register themselves as reply targets - the board card as 'holds', the person
+// ledger as 'holds:<person>' (a reply on it needs no name at all).
+function holdsBoardCommand(d, m, a) {
+  const args = String(a || '').trim();
+  if (args) {
+    const led = d.finance.holdsLedgerReport(args);
+    const cardMid = d.telegram.send(m.chat.id, led.text, { parse_mode: 'HTML' });
+    if (cardMid && typeof saveBoardLink === 'function')
+      saveBoardLink(cardMid, led.person ? 'holds:' + led.person : 'holds');
+    d.log.info('HOLDS_BOARD', 'ledger card ' + cardMid + ' for ' + (led.person || args) +
+      (led.person ? '' : ' (unresolved)'), { updateId: m.message_id, lang: d.lang.get() });
+    return;
+  }
+  const cardMid = d.telegram.send(m.chat.id, d.finance.holdsReport(), { parse_mode: 'HTML' });
+  if (cardMid && typeof saveBoardLink === 'function') saveBoardLink(cardMid, 'holds');
+  d.log.info('HOLDS_BOARD', 'board card ' + cardMid + ' registered as a reply target',
     { updateId: m.message_id, lang: d.lang.get() });
 }
 

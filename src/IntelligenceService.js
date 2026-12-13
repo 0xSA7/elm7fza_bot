@@ -25,6 +25,12 @@ class IntelligenceService {
       //    recorded. The honesty rule: a movement-bearing message returns rows or ONE precise
       //    question, never a silent nod
       'honesty: a message that settles, hands back or changes an ALREADY-KNOWN debt or hold (X ملهوش حاجة عندي / خلاص سددت له / سابها عندي أمانة / رجعت له كل الفلوس) is a TRANSACTION: return the matching rows (repay_out/repay_in/hold_in/hold_out) with is_transaction=true, NEVER a bare acknowledgment. When the exact amount or side is genuinely unclear, reply=ONE short precise question (كم بالظبط؟ لمن ده؟) and transactions=[]. NEVER reply «تمام/تم» alone while recording nothing.\n' +
+      // 🤝 v70: the 14/12 incident · «امتى خدت كل امانة وكل امانة كانت عمال اي؟» got a
+      //    shrug («البيانات المسجلة مش موضحة») because the AI saw ONE total, never the rows.
+      //    Now the Context carries the Holds ledger (date · person · amount · reason) and this
+      //    rule makes the AI READ it instead of apologizing. And the wording stays honest:
+      //    a debt settlement is never called a «رد أمانة».
+      'holdquestions: when he asks WHEN a hold was taken, WHY it is held or WHO it belongs to (امتى خدت امانة تيتة / الأمانة دي عمال اي / مين صاحبها), read the "Holds ledger" lines in the Context and answer with the REAL dates, amounts and reasons from them - NEVER say the data is unclear while the ledger is in the Context. A debt settlement (سددت/قفلت دين) is repay_out, NEVER «رد أمانة»; رجّع الأمانة = hold_out only.\n' +
       'holdcategory: hold kinds→the person\'s name as written | earmark kinds→the purpose word as written (موبايل، العيادة). These never count as income, debt, or spending\n' +
       // 💳 v68 / 💰 v69: the card and investment kinds · STRICT on purpose: a debit purchase is
       //    a normal expense, and a gift of gold is Gifts - only the explicit words below qualify

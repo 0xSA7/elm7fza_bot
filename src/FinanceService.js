@@ -460,14 +460,77 @@ class FinanceService {
       const lines = Object.keys(obj)
         .map(p => ({ p: p, bal: obj[p] }))
         .filter(x => Object.keys(x.bal).some(c => x.bal[c] >= 0.5))
-        .map(x => '• ' + TextUtils.esc(x.p) + ': ' + this.curLine(x.bal))
+        .map(x => '• ' + TextUtils.esc(x.p) + ': ' + this.curLine(x.bal) +
+                  this.openCountNote(x.p))
         .join('\n');
       return lines ? title + '\n' + lines : '';
     };
     const h = side(book.holds, this.t('holdsTitle'));
     const mk = side(book.marks, this.t('marksTitle'));
     if (!h && !mk) return this.t('holdsNone');
-    return (h ? h + '\n\n' : '') + mk;
+    // 🤝 v70: the holds board is a talking card too · the 14/12 incident
+    //    (the «امتى وليه؟» question answered from totals alone) - the board points at the
+    //    per-person ledger and registers itself as a reply target in holdsBoardCommand
+    return (h ? h + '\n\n' : '') + mk + (h ? '\n\n' + this.t('holdsBoardHint') : '');
+  }
+
+  // 🤝 v70: one line per open hold person: how many open holds (FIFO - a return closes
+  //    the oldest hold first) so the line finally says «(3 أمانات)» and the
+  //    owner sees these are THREE movements with dates, not one number
+  // 🤝 v70: the honest Egyptian plural: «أمانة واحدة» · «أمانتين» · «3 أمانات» (a count the
+  //    owner reads as movements, so 5,000 finally begs the question - WHEN?)
+  holdsCountLabel(n) {
+    if (n === 1) return this.t('holdsCount1');
+    if (n === 2) return this.t('holdsCount2');
+    return this.t('holdsCountN', { n: n });
+  }
+
+  openCountNote(person) {
+    const led = holdsLedger(this.tx.getAll(), person);
+    const n = Object.keys(led.open).reduce((s, c) => s + led.open[c].n, 0);
+    if (!n) return '';
+    return ' (' + this.holdsCountLabel(n) + ')';
+  }
+
+  // 🤝 v70: /holds <name> · ONE person's hold ledger · the 14/12 incident: the user asked
+  //    «امتى خدت كل امانة وكل امانة كانت عمال اي؟» and the answer was
+  //    «البيانات المسجلة مش موضحة تاريخ استلامها أو سببها» while EVERY hold row in the sheet carries its
+  //    date and its reason («لعبد الرحمن» · «جمعية»). The truth was always in the sheet -
+  //    it just had no door. Returns { text, person } so the command knows whether the name
+  //    resolved (the card registers itself as that person's talking board either way).
+  holdsLedgerReport(name) {
+    const hb = this.holdsBook();
+    const raw = String(name || '').trim();
+    const hit = resolveHoldPerson(hb, raw);
+    if (!hit.person) {
+      const names = Object.keys(hb.holds)
+        .filter(p => Object.keys(hb.holds[p]).some(c => hb.holds[p][c] >= 0.5));
+      return {
+        person: null,
+        text: this.t('holdsAskWho', {
+          raw: TextUtils.esc(raw),
+          list: names.map(p => '• ' + TextUtils.esc(p)).join('\n') || '• (' + this.t('noData') + ')' })
+      };
+    }
+    const person = hit.person;
+    const led = holdsLedger(this.tx.getAll(), person);
+    let text = '🤝 <b>' + this.t('holdsLedgerTitle', { name: TextUtils.esc(person) }) + '</b>\n\n';
+    text += led.rows.slice(-15).reverse().map(t => t.displayLine(this.i18n.get())).join('\n') +
+      (led.rows.length > 15 ? '\n… +' + (led.rows.length - 15) : '') + '\n\n';
+    // the live balance: each currency on its own, then the open count per currency
+    const bal = Object.keys(led.net)
+      .filter(c => led.net[c] >= 0.5)
+      .map(c => TextUtils.fmt(led.net[c]) + ' ' + c).join(' + ');
+    if (bal) {
+      // the count and the oldest open date, per currency (FIFO: the oldest hold still
+      // holding money - «من 27/11» is the answer to «امتى خدتها؟» without opening the rows)
+      const parts = Object.keys(led.open)
+        .filter(c => led.open[c].n > 0)
+        .map(c => this.holdsCountLabel(led.open[c].n) + ' · ' + this.t('holdsSince', {
+          d: DateUtils.shortDate(led.open[c].since) }));
+      text += this.t('holdsLedgerOpen', { v: bal }) + (parts.length ? ' (' + parts.join(' · ') + ')' : '');
+    } else text += this.t('holdsLedgerClosed');
+    return { person: person, text: text + '\n\n' + this.t('holdsBoardHint') };
   }
 
   // 💰 v49: envelopes · per earmark: set aside how much · spent how much · how much is left,
@@ -559,7 +622,11 @@ class FinanceService {
         if (hb.holds[p][c] >= 0.5 && c === base) holdTotal += hb.holds[p][c];
       });
     });
-    if (holdTotal >= 0.5) text += this.t('statusHolds', { v: fmt(holdTotal) + ' ' + base }) + '\n';
+    // 🤝 v70: the /status holds line points at the ledger · the 14/12 incident: the owner
+    //    replied on THIS card asking about the holds - the card itself must say where the
+    //    dates and the reasons live
+    if (holdTotal >= 0.5) text += this.t('statusHolds', { v: fmt(holdTotal) + ' ' + base }) + '\n' +
+      this.t('statusHoldsHint') + '\n';
 
     // 💳 the open card bill (flag: credit_card)
     try {
@@ -1202,16 +1269,22 @@ class FinanceService {
   //    them (last 15), the current balance per currency, and the age of the oldest
   //    unreturned portion: the earliest movement from which the current balance still
   //    nets out, i.e. the money that has been outstanding the longest.
+  //    🤝 v70: hold movements finally ride too - the empty-state string always said
+  //    «مفيش أي حركة ديون أو أمانات» but the filter only knew debts, so «/statement <name>»
+  //    (the 14/12 incident) said «مفيش» while she had 5,000 EGP of open holds. The debt
+  //    sides and the hold balance each get their own line (a hold is not a debt).
   statementReport(name) {
     const person = canonicalPerson(String(name || '').trim());
     if (!person) return this.t('statementUsage');
     const DEBT = ['loan_in', 'loan_in_off', 'repay_out', 'loan_out', 'loan_out_off', 'repay_in'];
+    const HOLD = ['hold_in', 'hold_out'];
     const rows = this.tx.getAll()
-      .filter(t => DEBT.indexOf(t.kind) !== -1 && t.category === person)
+      .filter(t => (DEBT.indexOf(t.kind) !== -1 || HOLD.indexOf(t.kind) !== -1) &&
+                   t.category === person)
       .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
     if (!rows.length) return '📄 ' + this.t('statementNone', { name: TextUtils.esc(person) });
     const base = CONFIG.BASE_CURRENCY || 'EGP';
-    const owed = {}, due = {};
+    const owed = {}, due = {}, held = {};
     let text = '📄 <b>' + this.t('statementTitle', { name: TextUtils.esc(person) }) + '</b>\n\n';
     rows.forEach(t => {
       const cur = t.currency || base;
@@ -1219,13 +1292,18 @@ class FinanceService {
       else if (t.kind === 'repay_out') owed[cur] = (owed[cur] || 0) - t.amount;
       else if (t.kind === 'loan_out' || t.kind === 'loan_out_off') due[cur] = (due[cur] || 0) + t.amount;
       else if (t.kind === 'repay_in') due[cur] = (due[cur] || 0) - t.amount;
+      // 🤝 v70: the hold balance nets on its own side (never inside owed/due)
+      else if (t.kind === 'hold_in') held[cur] = (held[cur] || 0) + t.amount;
+      else if (t.kind === 'hold_out') held[cur] = (held[cur] || 0) - t.amount;
     });
     text += rows.slice(-15).reverse().map(t => t.displayLine(this.i18n.get())).join('\n') +
       (rows.length > 15 ? '\n… +' + (rows.length - 15) : '') + '\n\n';
     const ow = Object.keys(owed).filter(c => owed[c] >= 0.5).map(c => TextUtils.fmt(owed[c]) + ' ' + c).join(' + ');
     const du = Object.keys(due).filter(c => due[c] >= 0.5).map(c => TextUtils.fmt(due[c]) + ' ' + c).join(' + ');
+    const hd = Object.keys(held).filter(c => held[c] >= 0.5).map(c => TextUtils.fmt(held[c]) + ' ' + c).join(' + ');
     if (ow) text += '🟠 ' + this.t('statementOwe', { v: ow }) + '\n';
     if (du) text += '🔵 ' + this.t('statementDue', { v: du }) + '\n';
+    if (hd) text += '🤝 ' + this.t('statementHolds', { v: hd }) + '\n';
     // aging per side (base currency): the earliest movement from which the current
     // balance still nets out = the oldest unreturned money
     const age = function (plusKinds, minusKinds, bal) {
@@ -1313,15 +1391,34 @@ class FinanceService {
         t.rawText.toLowerCase().indexOf(q) !== -1);
     }
     if (!rows.length) return '🔍 ' + this.t('noResults') + ': "' + TextUtils.esc(q0) + '"';
-    const totals = {};   // 💱 v48: the total per currency, separately
+    // 💰 v70: honest totals by KIND · the 14/12 incident: «/search تيتة» printed ONE total
+    //    (7,720 = three holds + a settled debt + income + transport + a returned loan +
+    //    a borrowed 100) and the owner read «تيتة عندها 7» - an income can never be summed
+    //    with a hold. One kind → one total. Several kinds → one line per kind, and NEVER
+    //    a cross-kind sum.
+    const byKind = {};   // 🤝 v70: { kind: { cur: sum } } - only comparable things get summed
     let text = '🔍 <b>' + this.t('searchResults') + ' ("' + TextUtils.esc(label) + '"):</b>\n\n';
     rows.slice(-10).reverse().forEach(t => {
-      totals[t.currency] = (totals[t.currency] || 0) + t.amount;
+      byKind[t.kind] = byKind[t.kind] || {};
+      byKind[t.kind][t.currency] = (byKind[t.kind][t.currency] || 0) + t.amount;
       text += '• ' + t.date + ' [' + t.kind + '] ' + TextUtils.fmt(t.amount) + ' ' + t.currency +
               ' (' + TextUtils.esc(t.category) + ' - ' + TextUtils.esc(t.note || this.t('noNote')) + ')\n';
     });
-    text += '\n💰 <b>' + this.t('total') + ':</b> ' +
-      Object.keys(totals).map(c => TextUtils.fmt(totals[c]) + ' ' + c).join(' + ');
+    if (rows.length > 10) text += '… +' + (rows.length - 10) + ' ' + this.t('searchMore') + '\n';
+    const curSum = function (o) {
+      return Object.keys(o).map(function (c) { return TextUtils.fmt(o[c]) + ' ' + c; }).join(' + ');
+    };
+    const kinds = Object.keys(byKind);
+    if (kinds.length === 1) {
+      text += '\n💰 <b>' + this.t('total') + ':</b> ' + curSum(byKind[kinds[0]]);
+    } else {
+      text += '\n💰 <b>' + this.t('searchByKind') + '</b>\n';
+      kinds.forEach(k => {
+        const meta = CONFIG.KINDS[k] || {};
+        text += (meta.icon || '•') + ' <b>' + this.t(meta.strKey || 'kExpense') + '</b>: ' +
+                curSum(byKind[k]) + '\n';
+      });
+    }
     return text;
   }
 
@@ -1395,6 +1492,25 @@ class FinanceService {
       .map(p => p + ' ' + this.curLine(hb.marks[p])).join(', ');
     if (hl) s += '\nHolding for others (not his money): ' + hl;
     if (ml) s += '\nEarmarked (his money, reserved): ' + ml;
+
+    // 🤝 v70: the holds LEDGER rides too · the 14/12 incident: the question
+    //    «امتى خدت كل امانة وكل امانة كانت عمال اي؟» got answered
+    //    «البيانات المسجلة مش موضحة» because the AI saw the TOTAL («تيتة 5,000») but never
+    //    the rows. Every hold movement now carries its own
+    //    line - date, person, signed amount, the reason as written. Oldest first, capped at
+    //    12 rows (a context is a budget, /holds <name> is the full ledger).
+    const holdRows = all
+      .filter(t => t.kind === 'hold_in' || t.kind === 'hold_out')
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+      .slice(-12);
+    if (holdRows.length) {
+      s += '\nHolds ledger (oldest first, +received/-returned, each with its date and reason):';
+      holdRows.forEach(t => {
+        s += '\n' + t.date + ' ' + t.category + ' ' + (t.kind === 'hold_in' ? '+' : '-') +
+             TextUtils.fmt(t.amount) + ' ' + (t.currency || 'EGP') +
+             (t.note ? ' (' + t.note + ')' : '');
+      });
+    }
 
     return s + '.';
   }
@@ -1751,8 +1867,9 @@ const BOARD_ACTIONS = [
 const BOARD_NEGATION = ['لسه', 'لسسه', 'بعدين', 'not yet', 'later'];
 
 // filler words that carry direction/grammar but never identity or amount («علي» is a NAME,
-// so it never goes here - the pronoun forms «عليه/عليا» do)
-const BOARD_FILLER = ['عندي', 'عليا', 'عليه', 'عنده', 'له', 'لي', 'ليه', 'ل', 'من', 'منه', 'على', 'في',
+// so it never goes here - the pronoun forms «عليه/عليا» do). v70: «منها» joins «منه»
+// («جمعت منها ٣٠٠» / «خدت منها كمان» are grammar, never a person)
+const BOARD_FILLER = ['عندي', 'عليا', 'عليه', 'عنده', 'له', 'لي', 'ليه', 'ل', 'من', 'منه', 'منها', 'على', 'في',
   'حاجه', 'اي', 'كل', 'كله', 'كلها', 'خلاص', 'بيننا', 'دلوقتي', 'النهارده', 'بالكامل', 'بالظبط',
   'يا', 'بقي', 'سابها', 'سيبها', 'دي', 'ده', 'فلوس', 'فلوسي', 'حساب', 'الحساب'];
 
@@ -1814,7 +1931,9 @@ function parseDebtBoardReply(text) {
     const a = boardAmount(tk);
     if (a !== null) { if (amount === null) amount = a; continue; }
     if (isBoardUnit(tk)) continue;
-    if (tk === 'نص' || tk === 'نصف') { if (amount === null) amount = 'half'; continue; }
+    // v70: the attached forms «نصها/نصفها» are half markers too (the debt board's
+    // «سددت له نصها» used to leak them into the name) - a half, never a person
+    if (tk === 'نص' || tk === 'نصف' || tk === 'نصها' || tk === 'نصفها') { if (amount === null) amount = 'half'; continue; }
     if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(tk)) continue;   // a date rides along silently
     if (BOARD_FILLER.indexOf(tk) !== -1) continue;
     name.push(tk);
@@ -1911,4 +2030,130 @@ function boardOpenRows(all) {
     });
   });
   return out;
+}
+
+// ═══ 🤝 v70: the holds ledger engine (pure) ═══
+// The 14/12 incident: «امتى خدت كل امانة وكل امانة كانت عمال اي؟» got answered
+// «البيانات المسجلة مش موضحة تاريخ استلامها أو سببها» while every hold row in the sheet
+// HAS its date and its reason. The data was never missing - it had no door.
+
+// holdsLedger(all, person): one person's hold ledger. rows = every hold_in/hold_out
+// movement oldest first (each carries its own date + note = the reason as written).
+// net = the live balance per currency. open = per currency { n, since }: FIFO - a return
+// closes the OLDEST hold first (a partial return shrinks it), so «3 أمانات» means three
+// movements with dates still open, and «since» is the oldest of them. Pure: rows in,
+// numbers out, so /selftest exercises it dry.
+function holdsLedger(all, person) {
+  const rows = (all || [])
+    .filter(t => (t.kind === 'hold_in' || t.kind === 'hold_out') && t.category === person)
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const net = {}, queues = {};   // queues: per currency, the FIFO of open holds {v, d}
+  rows.forEach(function (t) {
+    const cur = t.currency || 'EGP';
+    net[cur] = (net[cur] || 0) + (t.kind === 'hold_in' ? t.amount : -t.amount);
+    const q = queues[cur] = queues[cur] || [];
+    if (t.kind === 'hold_in') q.push({ v: t.amount, d: t.date });
+    else {
+      let back = t.amount;
+      while (back > 0.005 && q.length) {
+        if (q[0].v <= back) { back = Math.round((back - q[0].v) * 100) / 100; q.shift(); }
+        else { q[0].v = Math.round((q[0].v - back) * 100) / 100; back = 0; }
+      }
+    }
+  });
+  const open = {};
+  Object.keys(queues).forEach(function (cur) {
+    const q = queues[cur].filter(function (h) { return h.v >= 0.005; });
+    if (!q.length) return;
+    open[cur] = { n: q.length, since: q[0].d };
+  });
+  return { rows: rows, net: net, open: open };
+}
+
+// resolveHoldPerson(hb, raw): the holds book's name resolver · the same honest matching
+// as the debt board (exact/canonical first, then a containment both ways - a UNIQUE hit
+// only). Zero or two hits ask, never a coin toss. Returns { person, ambiguous }.
+function resolveHoldPerson(hb, raw) {
+  const want = normBoardText(raw);
+  if (!want) return { person: null, ambiguous: false };
+  const names = Object.keys((hb && hb.holds) || {})
+    .filter(p => Object.keys(hb.holds[p]).some(c => hb.holds[p][c] >= 0.5));
+  const hit = resolveNameInList(names, raw);
+  if (hit) return { person: hit, ambiguous: false };
+  const ws = want.replace(/\s/g, '');
+  const hits = names.filter(function (n) {
+    const nn = normBoardText(n);
+    const ns = nn.replace(/\s/g, '');
+    return nn === want || ns === ws ||
+           (want.length >= 3 && ns.indexOf(ws) !== -1) ||
+           (nn.length >= 3 && ws.indexOf(ns) !== -1);
+  });
+  if (hits.length > 1) return { person: null, ambiguous: true };
+  return { person: null, ambiguous: false };
+}
+
+// the action verbs of the HOLDS board (a reply on a holds card), checked in priority
+// order: void wins over everything, and «سلمتها» (handing a hold back) never means a
+// debt repayment - this board only touches hold rows
+const HOLDS_BOARD_ACTIONS = [
+  { action: 'void', words: ['امسح', 'امسحي', 'احذف', 'احذفي', 'الغي', 'اسحب', 'كان غلط', 'غلطان',
+                            'cancel', 'delete'] },
+  { action: 'gave', words: ['سلمت', 'سلمتها', 'رجعت ل', 'رجعتل', 'ردت', 'رددت', 'رجعت الامانه',
+                             'سلمت الامانه', 'handed back', 'returned the hold'] },
+  { action: 'took', words: ['ساب', 'سيب', 'سابت', 'سابت عندي', 'خدت من', 'زيادة', 'كمان امانه',
+                            'امانه جديده', 'left more', 'new hold'] }
+];
+
+// holds-specific filler words (names never live here): «كمان» is «more», grammar not identity
+const HOLDS_BOARD_FILLER = ['كمان', 'عندي', 'امانتها', 'حاجتها', 'معايا', 'معاي'];
+
+// parseHoldsBoardReply(text): the pure parser of a reply on a HOLDS card.
+//   { action: 'gave'|'took'|'void'|'unknown', person: the raw name typed ('' when absent),
+//     amount: number | null (the full open balance) | 'half' }
+// «سلمتها ٥٠٠» → gave 500 · «سلمتها كلها» → gave full · «سابت عندي كمان ٣٠٠» → took 300.
+function parseHoldsBoardReply(text) {
+  const t = normBoardText(text);
+  if (!t) return { action: 'unknown', person: '', amount: null };
+  const toks = t.split(' ');
+  if (BOARD_NEGATION.some(function (w) {
+        const n = normBoardText(w);
+        return /[\u0600-\u06FF]/.test(n) ? t.indexOf(n) !== -1 : toks.indexOf(n) !== -1;
+      }))
+    return { action: 'unknown', person: '', amount: null };
+  let action = 'unknown';
+  for (let i = 0; i < HOLDS_BOARD_ACTIONS.length; i++) {
+    if (HOLDS_BOARD_ACTIONS[i].words.some(function (w) { return t.indexOf(normBoardText(w)) !== -1; })) {
+      action = HOLDS_BOARD_ACTIONS[i].action;
+      break;
+    }
+  }
+  if (action === 'unknown') return { action: 'unknown', person: '', amount: null };
+
+  let tokens = t.split(' ').filter(Boolean);
+  const drop = {}, stems = [];
+  HOLDS_BOARD_ACTIONS.forEach(function (a) {
+    a.words.forEach(function (w) {
+      normBoardText(w).split(' ').forEach(function (x) {
+        drop[x] = true;
+        if (x.length >= 4) stems.push(x);
+      });
+    });
+  });
+  const name = [];
+  let amount = null;
+  for (let i = 0; i < tokens.length; i++) {
+    const tk = tokens[i];
+    if (drop[tk] || HOLDS_BOARD_FILLER.indexOf(tk) !== -1) continue;
+    if (stems.some(function (s) { return tk.indexOf(s) !== -1; })) continue;
+    const a = boardAmount(tk);
+    if (a !== null) { if (amount === null) amount = a; continue; }
+    if (isBoardUnit(tk)) continue;
+    // v70: the attached forms «نصها/نصفها» are half markers too (the debt board's
+    // «سددت له نصها» used to leak them into the name) - a half, never a person
+    if (tk === 'نص' || tk === 'نصف' || tk === 'نصها' || tk === 'نصفها') { if (amount === null) amount = 'half'; continue; }
+    if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(tk)) continue;
+    if (BOARD_FILLER.indexOf(tk) !== -1) continue;
+    name.push(tk);
+  }
+  return { action: action, person: name.join(' ').trim(), amount: amount };
 }

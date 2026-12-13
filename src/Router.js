@@ -359,11 +359,14 @@ class UpdateDispatcher {
   }
 
   // ═══ 💬 v69: the board replies · plain Egyptian on a board card becomes real bookkeeping ═══
-  // The dispatcher of board replies: today the /debts card is the only board, and its replies
-  // reach the debt-book engine below. The contract (the 12/12 incident's lesson): every board
-  // reply either WRITES rows or ASKS one precise question - a silent «تمام» is impossible.
+  // The dispatcher of board replies: the /debts card goes to the debt-book engine, the
+  // /holds cards (v70: the board or a person ledger 'holds:<name>') go to the holds engine.
+  // The contract (the 12/12 incident's lesson): every board reply either WRITES rows or
+  // ASKS one precise question - a silent «تمام» is impossible.
   handleBoardReply(msg, boardType) {
     if (boardType === 'debts') return this.handleDebtBoardReply(msg);
+    if (String(boardType || '').indexOf('holds') === 0)
+      return this.handleHoldsBoardReply(msg, boardType);
     return this.handleText(msg);   // an unknown board type degrades to the normal path
   }
 
@@ -579,6 +582,171 @@ class UpdateDispatcher {
     const saveText = d.finance.save(rows);
     sendGroupCard(d, msg, saveText + '\n' + cardText, msg.message_id);
     d.log.info('BOARD_REPLY', parsed.action + ' · ' + person + ' · ' +
+      rows.map(function (t) { return t.kind + '=' + t.amount + t.currency; }).join(', '),
+      { updateId: msg.message_id, lang: lang });
+    d.backup.markDirty();
+    this.refreshRunwayAmount();
+  }
+
+  // ═══ 🤝 v70: the holds board replies · plain Egyptian on a /holds card ═══
+  // The 14/12 incident's twin: the holds existed as ONE total («تيتة 5,000») with no door to
+  // the rows. Now the card is a ledger AND a talking board: a reply hands a hold back
+  // (whole/partial/half), records a fresh hold, or voids the hold rows - or asks ONE precise
+  // question. Never a nod. This board touches ONLY hold rows: a debt is the /debts board's
+  // business, and the wording keeps them apart («سداد دين ≠ رد أمانة»).
+  handleHoldsBoardReply(msg, boardType) {
+    const d = this.deps, lang = d.lang.get();
+    const HTML = { parse_mode: 'HTML' };
+    const fmt = function (v) { return TextUtils.fmt(v); };
+    const base = CONFIG.BASE_CURRENCY || 'EGP';
+    const parsed = parseHoldsBoardReply(msg.text);
+
+    // 🤔 nothing understood → the precise usage card, never a nod
+    if (parsed.action === 'unknown') {
+      d.log.info('HOLDS_REPLY', 'unparsed: ' + String(msg.text).slice(0, 40),
+        { updateId: msg.message_id, lang: lang });
+      return d.telegram.send(msg.chat.id, I18n.t('holdsUnknown', lang), HTML);
+    }
+
+    // 🔎 the person: a typed name against the live holds book, else the ledger card's own
+    //    person ('holds:<name>'), else the only open holder (one holder is not ambiguity)
+    const hb = d.finance.holdsBook();
+    const openNames = Object.keys(hb.holds)
+      .filter(function (p) { return Object.keys(hb.holds[p]).some(function (c) { return hb.holds[p][c] >= 0.5; }); });
+    const listCard = function (key, raw) {
+      return d.telegram.send(msg.chat.id, I18n.t(key, lang, {
+        raw: TextUtils.esc(raw || ''), name: TextUtils.esc(raw || ''),
+        list: openNames.map(function (p) { return '• ' + TextUtils.esc(p); }).join('\n') ||
+              '• (' + I18n.t('noData', lang) + ')' }), HTML);
+    };
+    let person = null;
+    if (parsed.person) {
+      const hit = resolveHoldPerson(hb, parsed.person);
+      person = hit.person;
+      // 🧹 a person whose holds were just voided is no longer in the live book: the void
+      //    action still recognizes him from the raw ledger (you cannot ask «who?» about
+      //    someone you cancelled a minute ago)
+      if (!person && parsed.action === 'void') {
+        const rawNames = [];
+        d.txRepo.getAllRaw().forEach(function (t) {
+          if (t.kind !== 'void' && (t.kind === 'hold_in' || t.kind === 'hold_out') && t.category)
+            rawNames.push(t.category);
+        });
+        person = resolveNameInList(rawNames, parsed.person);
+      }
+      if (!person) {
+        d.log.info('HOLDS_REPLY', 'name not resolved: ' + parsed.person,
+          { updateId: msg.message_id, lang: lang });
+        return listCard('holdsAskWho', parsed.person);
+      }
+    } else {
+      const fromCard = String(boardType || '').indexOf('holds:') === 0 ?
+        String(boardType).slice('holds:'.length) : null;
+      if (fromCard) person = fromCard;
+      else if (openNames.length === 1) person = openNames[0];
+      if (!person) {
+        d.log.info('HOLDS_REPLY', 'no name and no single candidate', { updateId: msg.message_id, lang: lang });
+        return listCard('holdsAskName', parsed.action);
+      }
+    }
+
+    // 💳 the open balances of that person, per currency
+    const bal = hb.holds[person] || {};
+    const hasHold = Object.keys(bal).some(function (c) { return bal[c] >= 0.5; });
+
+    // 🔒 a board reply is a recording message: it never records twice (a queue retry)
+    if (d.txRepo.existsByMessageId(msg.message_id)) {
+      d.log.info('TX_DUP_SKIP', 'holds reply ' + msg.message_id + ' متسجلة قبل كده',
+        { updateId: msg.message_id });
+      return;
+    }
+
+    // the amount: an explicit EGP number, «half», or the full balance (each currency whole).
+    // Above the balance or in the wrong currency → a precise ask, never a wrong write.
+    const amountPlan = function () {
+      if (parsed.amount === null || parsed.amount === 'half') {
+        const rr = Object.keys(bal).filter(function (c) { return bal[c] >= 0.5; })
+          .map(function (c) {
+            return { cur: c, v: parsed.amount === 'half' ? Math.round(bal[c] / 2 * 100) / 100 : bal[c] };
+          });
+        return { rows: rr, full: parsed.amount === null };
+      }
+      const num = Number(parsed.amount);
+      if ((bal[base] || 0) >= 0.5) {
+        if (num <= bal[base] + 0.5)
+          return { rows: [{ cur: base, v: num }], full: num >= bal[base] - 0.5 };
+        return { ask: I18n.t('holdsAskBig', lang, { name: TextUtils.esc(person), bal: fmt(bal[base]) }) };
+      }
+      const other = Object.keys(bal).filter(function (c) { return bal[c] >= 0.5; })[0];
+      return { ask: I18n.t('holdsAskCur', lang, { name: TextUtils.esc(person), cur: other || base }) };
+    };
+
+    let rows = [], cardText = '';
+
+    if (parsed.action === 'gave') {
+      if (!hasHold)
+        return d.telegram.send(msg.chat.id, I18n.t('holdsLedgerClosed', lang), HTML);
+      const plan = amountPlan();
+      if (plan.ask) return d.telegram.send(msg.chat.id, plan.ask, HTML);
+      rows = plan.rows.map(function (r) {
+        return new Transaction({ date: DateUtils.today(), amount: r.v, kind: 'hold_out',
+          category: person, currency: r.cur, rawText: msg.text, messageId: msg.message_id });
+      });
+      const sum = plan.rows.reduce(function (s, r) { return s + r.v; }, 0);
+      cardText = I18n.t(plan.full ? 'holdsGaveFull' : 'holdsGave', lang, {
+        v: fmt(sum), name: TextUtils.esc(person),
+        rest: fmt(Math.max(0, (bal[base] || 0) - (plan.rows.filter(function (r) { return r.cur === base; })[0] || { v: 0 }).v)) });
+    }
+
+    else if (parsed.action === 'took') {
+      if (parsed.amount === null || parsed.amount === 'half')   // a new hold without an amount is a precise ask
+        return d.telegram.send(msg.chat.id,
+          I18n.t('holdsAskAmount', lang, { name: TextUtils.esc(person) }), HTML);
+      const num = Number(parsed.amount);
+      rows = [new Transaction({ date: DateUtils.today(), amount: num, kind: 'hold_in',
+        category: person, currency: base, rawText: msg.text, messageId: msg.message_id })];
+      cardText = I18n.t('holdsTook', lang, {
+        v: fmt(num), name: TextUtils.esc(person),
+        rest: fmt((bal[base] || 0) + num) + ' ' + base });
+    }
+
+    else if (parsed.action === 'void') {
+      // only the HOLD rows of that person (his debts are the /debts board's business):
+      // every group carrying one of his hold rows cancels through the same void engine
+      // (the originals stay in the sheet, the money returns to every account)
+      const mids = {};
+      d.txRepo.getAll().forEach(function (t) {
+        if ((t.kind === 'hold_in' || t.kind === 'hold_out') && t.category === person && t.messageId)
+          mids[String(t.messageId)] = true;
+      });
+      const roots = Object.keys(mids);
+      if (!roots.length)
+        return d.telegram.send(msg.chat.id, I18n.t('holdsVoidNone', lang, { name: TextUtils.esc(person) }), HTML);
+      let nRows = 0;
+      roots.forEach(function (mid) {
+        const originals = d.txRepo.findByMessageId(mid);
+        if (!originals.length) return;
+        nRows += originals.length;
+        d.txRepo.voidGroup(originals, mid, msg.message_id);
+      });
+      if (!nRows)
+        return d.telegram.send(msg.chat.id, I18n.t('holdsVoidNone', lang, { name: TextUtils.esc(person) }), HTML);
+      cardText = I18n.t('holdsVoid', lang, { name: TextUtils.esc(person), n: nRows, g: roots.length });
+      d.log.info('HOLDS_VOID', person + ' · ' + nRows + ' rows across ' + roots.length + ' groups',
+        { updateId: msg.message_id, lang: lang });
+      d.telegram.send(msg.chat.id, cardText, HTML);
+      d.backup.markDirty();
+      this.refreshRunwayAmount();
+      return;
+    }
+
+    if (!rows.length)   // an action with nothing to write (defensive: the asks caught it above)
+      return d.telegram.send(msg.chat.id, I18n.t('holdsUnknown', lang), HTML);
+
+    // ✍️ the write: one recording message, its confirmation card is itself a reply target
+    const saveText = d.finance.save(rows);
+    sendGroupCard(d, msg, saveText + '\n' + cardText, msg.message_id);
+    d.log.info('HOLDS_REPLY', parsed.action + ' · ' + person + ' · ' +
       rows.map(function (t) { return t.kind + '=' + t.amount + t.currency; }).join(', '),
       { updateId: msg.message_id, lang: lang });
     d.backup.markDirty();
@@ -915,4 +1083,3 @@ function parseCsvLines(text) {
   if (field !== '' || cur.length) { cur.push(field); lines.push(cur); }
   return lines;
 }
-

@@ -5,7 +5,7 @@
 // والاسم بيتحل ضد الدفتر بقاعدة الاحتواء الوحيد (كل واحد مرة واحدة، ولا قرعة أبداً).
 
 test('v69: التوصيل · البرسر المتسامح ومحرك اللوحة والأوامر', function () {
-  expect(CONFIG.VERSION).toBe(69);
+  expect(CONFIG.VERSION).toBe(70);
   expect(typeof CHANGELOG[69]).toBe('string');
   expect(typeof parseDebtEntry).toBe('function');
   expect(typeof parseDebtBoardReply).toBe('function');
@@ -168,10 +168,11 @@ test('المنيو والكارت: /status كارت مركز و/system حالة 
   expect(sys.description.indexOf('النظام')).not.toBe(-1);
 });
 
-test('نفس أسماء السلفتيست: عينات الديون واللوحة موجودة (32 → 37)', function () {
+test('نفس أسماء السلفتيست: عينات الديون واللوحة موجودة (32 → 41)', function () {
   const kinds = SELFTEST_SAMPLES.map(function (s) { return s.kind; });
   expect(kinds.filter(function (k) { return k === 'debtargs'; }).length).toBe(2);
   expect(kinds.filter(function (k) { return k === 'board'; }).length).toBe(2);
   expect(kinds.filter(function (k) { return k === 'status'; }).length).toBe(1);
-  expect(SELFTEST_SAMPLES.length).toBe(37);
+  expect(kinds.filter(function (k) { return k === 'holds'; }).length).toBe(4);
+  expect(SELFTEST_SAMPLES.length).toBe(41);
 });
