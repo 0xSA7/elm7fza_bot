@@ -516,7 +516,10 @@ month, and your burn rate (month spend ÷ days elapsed).
 still search notes, categories and original messages.
 
 **Feature flags (`/features`)** — the owner's remote control. The list shows every
-optional feature with its state; `/features anomaly_alert off` toggles. Core features
+optional feature with its state; `/features anomaly_alert off` toggles. Since
+v68 the switch understands the board's own language: a command name
+(`/features invest off`), an Arabic label (`/features كريديت off`), or the
+internal key (`/features investments off`) all land on the same switch. Core features
 (parsing, saving, dedup, edit/cancel, undo, polling, backups, doctor, selftest) are
 welded on and cannot be turned off. Upcoming features (investments, installments,
 credit card) sit on the switchboard marked «لسه ما اتبنى» and refuse toggling until
@@ -698,13 +701,19 @@ fix it by replying to the card. Four rules:
   than 30 days before everything else in the ledger (a date from before the
   ledger began), or a non-off row older than a year (a 2025-vs-2026 typo).
   Old-money rows (`loan_out_off`) are exempt: they are old by design.
-- 🔁 **Duplicates** — the same kind + category + amount recorded from another
-  message within 2 days (the classic double-send). Two identical rows inside
-  ONE message (2× coffee) are a deliberate split and never fire.
+- 🔁 **Duplicates** — the same kind + category + amount + normalized text
+  (v68: the same signature) recorded from another message within 2 days.
+  The rule now tells a habit from a mistake: a settled routine (the same
+  signature seen the day before) never asks — only the FIRST repeat of a
+  brand-new pattern ever asks — and a resend minutes apart on the same day
+  (the classic double-send) always fires, habit or not. Two identical rows
+  inside ONE message (2× coffee) are a deliberate split and never fire.
 
-The board arrives first with the counts by reason, then one card per
-suspicious group (first 8; the board says how many more are waiting). Each
-card shows the reason, the group's rows with ⚠️ marks, and the fix hint:
+The board arrives first with the counts by reason — the title counts the
+flagged rows and names the cards separately (v68: the counts are honest
+units now) — then one card per suspicious group (first 8; the board says
+how many more cards are waiting). Each card shows the reason, the group's
+rows with ⚠️ marks, and the fix hint:
 
 - **Reply to the card with the correction** — `اكل 50` or any free text —
   and the whole group is replaced by the corrected rows with the same engine
@@ -713,6 +722,10 @@ card shows the reason, the group's rows with ⚠️ marks, and the fix hint:
   card links).
 - **Reply with «امسح»** — the group is cancelled, the money returns to every
   account, the original stays in the sheet with a void row.
+- **Reply with «عادي»** (v68) — “it is fine, keep it”: the group is retired
+  from every future review, for any reason, so a false card never comes
+  back. Change your mind later? reply with the fix (the blessing clears
+  itself when the data changes), or «امسح» (it clears with the void).
 - **Reply with a recording command** — `/hold اسم 500`, `/spend غرض 300` —
   and the group is replaced by the new movement (the v49.1 behavior, now on
   cards too).

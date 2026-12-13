@@ -1,7 +1,7 @@
 // ═══════════════ Configuration ═══════════════
 // Layer: Config · runtime constants: tabs, categories, the local brain, transaction kinds, polling and retries
 const CONFIG = {
-  VERSION: 67,
+  VERSION: 68,
   BASE_CURRENCY: 'EGP',   // 💱 the base currency of the runway, the plan and the reports · the rest are separate ledgers
   MODEL: 'gemini-3.8-flash',
   SHEETS: {
@@ -150,10 +150,10 @@ const CONFIG = {
     //    /cardpay settles the statement and the real expense lands in its category
     card:         { sign: '',  icon: '💳', strKey: 'kCard',       cash: 0 },
     card_out:     { sign: '',  icon: '💳', strKey: 'kCardOut',    cash: 0 },
-    // 💵 v68: the cashback · the card program's money back: real cash in, never income
+    // 💵 v67: the cashback · the card program's money back: real cash in, never income
     //    (it never opens a runway and never inflates the salary received)
     cashback:     { sign: '+', icon: '💵', strKey: 'kCashback',   cash: 1 },
-    // 💰 v69: investments · my own money leaving the pocket into an asset I still own
+    // 💰 v67: investments · my own money leaving the pocket into an asset I still own
     //    (gold, a fund, a certificate): cash out like lending, never consumption (the burn
     //    rate stays honest), the sale (divest) brings the cash back the same way
     invest:       { sign: '−', icon: '💰', strKey: 'kInvest',     cash: -1 },
@@ -230,11 +230,16 @@ const CONFIG = {
     SPIKE_MIN_DIFF: 500,    // and the gap must reach this much (EGP), so steady small categories never fire
     SPIKE_MIN_SAMPLES: 4,   // the median needs at least this many same-category rows before it
     SPIKE_WINDOW_DAYS: 120, // the median's look-back window (days)
-    DUP_DAYS: 2,            // the same kind+category+amount from another group within this many days = duplicate
+    DUP_DAYS: 2,            // the same kind+category+amount+TEXT from another group within this many days = duplicate
+    DUP_FAST_HOURS: 3,      // 🔧 v68: the same signature re-sent within this many hours is the classic double-send -
+                           // it always fires, even when the expense is a settled daily habit
+    DUP_ROUTINE_DAYS: 14,   // 🔧 v68: the same signature seen before the original inside this window is a routine
+                           // (the daily commute), never a duplicate: only the FIRST repeat ever asks
     OLD_DAYS: 365,          // a non-off row older than this is distant (a year typo)
     BEFORE_GAP_DAYS: 30,    // the lone oldest row, isolated from the rest of the ledger by this many days, is distant
     MAX_CARDS: 8,           // the most review cards per /audit (the board still counts the rest)
-    LINKS_MAX: 100          // the reply-links registry: the newest 100 card links stay live
+    LINKS_MAX: 100,         // the reply-links registry: the newest 100 card links stay live
+    ACK_MAX: 200            // 👌 v68: the «عادي» ack registry: the newest 200 acked groups stay retired
   },
 
   // ⏱ v52.1: output budget raised from 1500. Flash models spend part of maxOutputTokens on

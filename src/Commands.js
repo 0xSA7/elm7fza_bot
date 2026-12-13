@@ -1520,7 +1520,11 @@ function featuresCommand(d, m, args) {
     text += '\n' + I18n.t('featuresUsage', lang);
     return d.telegram.send(m.chat.id, text, { parse_mode: 'HTML' });
   }
-  const key = parts[0].toLowerCase();
+  // 🔧 v68 (the 12/9 log): the switchboard speaks the board's own language - a command name
+  //    (invest), an Arabic name («كريديت») or the internal key (investments) all resolve
+  //    to the same flag, so «/features invest off» finally lands instead of the usage footer
+  const rawKey = parts[0].toLowerCase();
+  const key = (typeof FeatureFlags.resolve === 'function' ? FeatureFlags.resolve(rawKey) : '') || rawKey;
   const on = parts[1] ? /^(on|شغل|تشغيل)$/i.test(parts[1]) : true;
   const off = parts[1] ? /^(off|اقفل|وقف|ايقاف)$/i.test(parts[1]) : false;
   if (parts[1] && !on && !off) return d.telegram.send(m.chat.id, I18n.t('featuresUsage', lang), { parse_mode: 'HTML' });

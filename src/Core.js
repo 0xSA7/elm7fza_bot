@@ -199,8 +199,53 @@ const FeatureFlags = {
     const over = this._overrides();
     return key in over ? !!over[key] : !!opt.def;
   },
+  // 🔧 v68 (the 12/9 log): the owner typed /features invest off and got the silent generic
+  // footer - the switchboard only understood internal keys (investments) while its own board
+  // speaks command names (/invest) and Arabic labels. resolve() now understands BOTH sides:
+  // the internal key, the command name, and the Arabic name, so the remote control speaks
+  // the same language as the menu it came from.
+  ALIASES: {
+    'invest': 'investments', 'investment': 'investments', 'استثمار': 'investments',
+    'card': 'credit_card', 'credit': 'credit_card', 'cashback': 'credit_card', 'كريديت': 'credit_card',
+    'install': 'installments', 'installment': 'installments', 'installments': 'installments',
+      'اقساط': 'installments', 'التزامات': 'installments',
+    'preauth': 'preauth', 'pre': 'preauth', 'حجز': 'preauth',
+    'zakat': 'zakat', 'زكاة': 'zakat',
+    'whatif': 'whatif', 'محاكاة': 'whatif',
+    'audit': 'audit', 'مراجعة': 'audit',
+    'budget': 'hybrid_budget', 'ميزانية': 'hybrid_budget',
+    'statement': 'statements', 'statements': 'statements', 'كشف': 'statements', 'كشوف': 'statements',
+    'report': 'month_report', 'تقرير': 'month_report',
+    'close': 'monthly_close', 'قفل': 'monthly_close',
+    'search': 'search_modes', 'بحث': 'search_modes',
+    'anomaly': 'anomaly_alert', 'شذوذ': 'anomaly_alert', 'تنبيه': 'anomaly_alert'
+  },
+  _normAlias(s) {
+    return String(s || '').toLowerCase()
+      .replace(/[\u064B-\u0652\u0640]/g, '')
+      .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').trim();
+  },
+  _aliasIndex() {
+    if (this._aliasesCache) return this._aliasesCache;
+    const idx = {}, norm = this._normAlias, src = this.ALIASES || {};
+    Object.keys(src).forEach(function (k) { idx[norm(k)] = src[k]; });
+    this._aliasesCache = idx;
+    return idx;
+  },
+  // the internal key, a command-style alias, or an Arabic name → the internal key; '' when unknown
+  resolve(rawKey) {
+    const opts = CONFIG.FEATURES.OPTIONAL || {};
+    const k = String(rawKey || '').trim().toLowerCase().replace(/^\//, '');
+    if (!k) return '';
+    if (opts[k]) return k;                                   // the internal key as-is
+    const nk = this._normAlias(k).replace(/^ال/, '');        // «الاستثمار» → «استثمار»
+    if (opts[nk]) return nk;
+    const hit = this._aliasIndex()[nk];
+    return (hit && opts[hit]) ? hit : '';
+  },
   // returns true on success; a string is the refusal reason
   set(key, on) {
+    key = this.resolve(key) || String(key || '').toLowerCase();   // 🔧 v68: aliases honored here too
     const opt = (CONFIG.FEATURES.OPTIONAL || {})[key];
     if (this.isCore(key)) return 'core';
     if (!opt) return 'unknown';
@@ -315,6 +360,64 @@ function saveAuditLink(botMid, rootMid) {
 function resolveAuditLink(botMid) {
   const hit = auditLinksMap()[String(botMid)];
   return hit ? hit.mid : null;
+}
+
+// ═══ 👌 v68: the audit ack registry ═══
+// The 12/9 log: the review board flagged 52 «مكرر» on a 253-row ledger and most were the
+// owner's daily commute - and a false card could never be dismissed, it just came back
+// with every /audit. A REPLY saying «عادي» (it's fine) now retires the group for good:
+// its message id lands here and the scan never flags its rows again, for any reason.
+// Stored in Script Properties as JSON, pruned to the newest ACK_MAX entries by timestamp.
+let _auditAckCache = { raw: null, map: null };
+function __resetAuditAckCache() { _auditAckCache = { raw: null, map: null }; }
+function auditAckMap() {
+  if (_auditAckCache.raw !== null) return _auditAckCache.map;
+  let raw = '';
+  try {
+    raw = String(PropertiesService.getScriptProperties().getProperty('AUDIT_ACKED') || '');
+  } catch (e) { raw = ''; }
+  const parsed = raw ? TextUtils.safeJson(raw) : {};
+  const map = {};
+  Object.keys(parsed || {}).forEach(function (k) {
+    const v = Number(parsed[k]);
+    if (isFinite(v)) map[String(k)] = v;
+  });
+  _auditAckCache.raw = raw;
+  _auditAckCache.map = map;
+  return map;
+}
+function auditAckedMids() { return Object.keys(auditAckMap()); }
+function saveAuditAck(rootMid) {
+  if (!rootMid) return false;
+  const cap = (CONFIG.AUDIT && CONFIG.AUDIT.ACK_MAX) || 200;
+  const map = auditAckMap();
+  map[String(rootMid)] = new Date().getTime();
+  const keys = Object.keys(map);
+  if (keys.length > cap) {
+    keys.sort(function (a, b) { return map[a] - map[b]; })
+        .slice(0, keys.length - cap)
+        .forEach(function (k) { delete map[k]; });
+  }
+  try {
+    PropertiesService.getScriptProperties().setProperty('AUDIT_ACKED', JSON.stringify(map));
+    __resetAuditAckCache();
+  } catch (e) { return false; }
+  return true;
+}
+
+// 👌 v68: an edit or a «امسح» replaces the group's data, so an old «عادي» blessing is stale:
+//    the corrected rows deserve a fresh review if they ever look suspicious again
+function clearAuditAck(rootMid) {
+  if (!rootMid) return false;
+  const map = auditAckMap();
+  const k = String(rootMid);
+  if (!(k in map)) return false;
+  delete map[k];
+  try {
+    PropertiesService.getScriptProperties().setProperty('AUDIT_ACKED', JSON.stringify(map));
+    __resetAuditAckCache();
+  } catch (e) { return false; }
+  return true;
 }
 
 // 👤 v51: add a new spelling for a known person (alias) into PERSON_ALIASES

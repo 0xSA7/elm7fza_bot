@@ -741,15 +741,32 @@ class FinanceService {
 
   // 🔍 v64: the audit scan · the pure engine (auditFlagRows below the class) over the LIVE
   //    ledger · read-only: nothing is ever changed by the scan, the cards are fixed by reply
-  auditScan() { return auditFlagRows(this.tx.getAll(), DateUtils.today()); }
+  //    👌 v68: the config is now a copy carrying the «عادي» acked groups, plus the
+  //    AUDIT_<KEY> Script Property overrides - the documented contract, honored at last
+  auditScan() {
+    const cfg = Object.assign({}, CONFIG.AUDIT, { ACKED: auditAckedMids() });
+    try {
+      ['SPIKE_X', 'SPIKE_MIN_DIFF', 'SPIKE_MIN_SAMPLES', 'SPIKE_WINDOW_DAYS',
+       'DUP_DAYS', 'DUP_FAST_HOURS', 'DUP_ROUTINE_DAYS',
+       'OLD_DAYS', 'BEFORE_GAP_DAYS', 'MAX_CARDS'].forEach(function (k) {
+        const raw = PropertiesService.getScriptProperties().getProperty('AUDIT_' + k);
+        const v = (raw === null || raw === '') ? null : Number(raw);
+        if (v !== null && isFinite(v) && v >= 0) cfg[k] = v;   // 0 = off (DUP_FAST_HOURS for example)
+      });
+    } catch (e) {}
+    return auditFlagRows(this.tx.getAll(), DateUtils.today(), cfg);
+  }
 
   // 🔍 v64: the audit board (/audit's first message) · the counts by reason, then how the
   //    cards work · a clean ledger gets the clean verdict, not an empty message
+  //    🔢 v68 (the 12/9 board): the title now counts FLAGGED ROWS and names the CARDS count
+  //    separately - the old title said «{groups} حركة» while the cards were message groups,
+  //    and «+{groups-max} كمان» read like transactions while it meant cards. Honest units.
   auditReport(scan) {
     scan = scan || this.auditScan();
     if (!scan.groups.length) return this.t('auditClean', { n: scan.total });
     const max = (CONFIG.AUDIT && CONFIG.AUDIT.MAX_CARDS) || 8;
-    return '🔍 <b>' + this.t('auditTitle', { n: scan.groups.length, total: scan.total }) + '</b>\n\n' +
+    return '🔍 <b>' + this.t('auditTitle', { n: scan.rows, total: scan.total, g: scan.groups.length }) + '</b>\n\n' +
       this.t('auditCounts', { other: scan.counts.other, amount: scan.counts.amount,
                               date: scan.counts.date, dup: scan.counts.dup }) +
       '\n\n' + this.t('auditHowTo') +
@@ -1307,11 +1324,32 @@ class FinanceService {
 //   date  : a future date (always wrong), or (for non-off kinds) the LONE oldest row
 //           isolated from the rest of the ledger by more than BEFORE_GAP_DAYS (a stray
 //           date before the ledger's real beginning), or older than OLD_DAYS (a year typo)
-//   dup   : the same kind+category+currency+amount as ANOTHER group within DUP_DAYS days
-//           (a resend); identical rows inside ONE message are a deliberate split, never a dup
-// Returns { total, counts, groups }: groups are the reply-edit units, newest first, and
+//   dup   : the same kind+category+currency+amount+TEXT as ANOTHER group within DUP_DAYS
+//           (a resend) · v68: a settled routine never fires, only the first repeat ever asks,
+//           and a fast resend (inside DUP_FAST_HOURS) always fires; identical rows inside ONE
+//           message are a deliberate split, never a dup
+// Returns { total, rows, counts, groups }: rows = the flagged rows themselves (⚠️ on the
+//           cards), groups are the reply-edit units (one card each), newest first, and
 // each carries the WHOLE group's rows (a reply replaces the whole group) with the flagged
 // rows marked: { mid, flags: {other:n,...}, rows: [{ tx, flags: { reasons, median, dupOf, dateWhy } }] }
+// 🔧 v68: the duplicate text key · the user's own words, normalized until only the letters
+// that identify the purchase remain: diacritics, hamza forms, digits (Arabic and Latin),
+// punctuation and currency words all fold away, so «مواصلات ٣٠ج» and «مواصلات 30 ج» are
+// ONE key while «مواصلات من الشغل للبيت» honestly stays its own purchase.
+function normDupText(s) {
+  const t = String(s || '')
+    .toLowerCase()
+    .replace(/[\u064B-\u0652\u0640]/g, '')
+    .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+    .replace(/[0-9\u0660-\u0669\u06F0-\u06F9]/g, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const DROP = { 'ج': 1, 'جنيه': 1, 'جنيها': 1, 'جنيات': 1, 'egp': 1, 'le': 1,
+                 'pound': 1, 'pounds': 1, 'ب': 1, 'بال': 1 };
+  return t.split(' ').filter(function (w) { return w && !DROP[w]; }).join(' ');
+}
+
 function auditFlagRows(all, today, cfg) {
   const A = cfg || (CONFIG.AUDIT || {});
   const base = CONFIG.BASE_CURRENCY || 'EGP';
@@ -1336,7 +1374,10 @@ function auditFlagRows(all, today, cfg) {
                          days(d1, d2) > (A.BEFORE_GAP_DAYS || 30)) ? d1 : null;
 
   const byTx = new Map();
+  const acked = (A.ACKED && typeof A.ACKED.indexOf === 'function') ? A.ACKED : null;
   const flag = function (t, reason, extra) {
+    // 👌 v68: a group the owner blessed with «عادي» never asks again, for any reason
+    if (acked && acked.indexOf(String(t.messageId || '')) !== -1) return null;
     const f = byTx.get(t) || { reasons: [], median: null, dupOf: null, dateWhy: '' };
     if (f.reasons.indexOf(reason) === -1) f.reasons.push(reason);
     if (extra) Object.keys(extra).forEach(function (k) { f[k] = extra[k]; });
@@ -1379,12 +1420,26 @@ function auditFlagRows(all, today, cfg) {
     });
   });
 
-  // 4) duplicates: the same kind+category+currency+amount from another group within DUP_DAYS
+  // 4) duplicates: the same kind+category+currency+amount+TEXT from another group within DUP_DAYS
+  //    🔧 v68 (the 12/9 log: 52 false «مكرر» cards on a 253-row ledger - the daily commute,
+  //    «فطار ٥٠», «اكل ١٥» - every honest repeat was crying wolf). Three rules now:
+  //    · the key carries the normalized original text: «اوبر ملعب البادل ٣٠» no longer pairs
+  //      with «مواصلات ٣٠» just for sharing the category and the amount
+  //    · routine: a signature already seen before the original within DUP_ROUTINE_DAYS is a
+  //      habit, never a duplicate - only the FIRST repeat of a brand-new pattern ever asks
+  //    · fast resend: the same signature re-sent within DUP_FAST_HOURS (createdAt to createdAt)
+  //      is the classic double-send: it always fires, habit or not
   const byKey = {};
   all.forEach(function (t) {
-    const key = t.kind + '|' + t.category + '|' + (t.currency || base) + '|' + Number(t.amount).toFixed(2);
+    const key = t.kind + '|' + t.category + '|' + (t.currency || base) + '|' +
+                Number(t.amount).toFixed(2) + '|' + normDupText(t.rawText || t.note);
     (byKey[key] = byKey[key] || []).push(t);
   });
+  const fastMs = (A.DUP_FAST_HOURS === undefined ? 3 : Number(A.DUP_FAST_HOURS)) * 3600000;
+  const tsOf = function (t) {
+    const d = t.createdAt ? new Date(t.createdAt) : null;
+    return (d && !isNaN(d.getTime())) ? d.getTime() : null;
+  };
   Object.keys(byKey).forEach(function (key) {
     const rows = byKey[key].slice().sort(function (a, b) {
       if (a.date !== b.date) return a.date < b.date ? -1 : 1;
@@ -1395,8 +1450,18 @@ function auditFlagRows(all, today, cfg) {
     for (var i = 1; i < rows.length; i++) {
       // identical rows inside one message = a deliberate split (2× coffee), never a duplicate
       if (String(rows[i].messageId || '') === String(rows[i - 1].messageId || '')) continue;
-      if (days(rows[i - 1].date, rows[i].date) <= (A.DUP_DAYS || 2))
-        flag(rows[i], 'dup', { dupOf: rows[i - 1] });
+      if (days(rows[i - 1].date, rows[i].date) > (A.DUP_DAYS || 2)) continue;
+      // the fast resend: minutes apart, the classic double-send - always fires
+      // the fast resend: minutes apart on the SAME day, the classic double-send - always fires
+      // (the same-day gate keeps a history import batch - minutes apart in createdAt, but on
+      // different real dates - from ever reading as a double-send)
+      const ta = tsOf(rows[i]), tb = tsOf(rows[i - 1]);
+      const fast = fastMs > 0 && ta !== null && tb !== null &&
+rows[i].date === rows[i - 1].date && (ta - tb) <= fastMs;
+      // the routine: the same signature existed before the original inside the window → a habit
+      const routine = i >= 2 &&
+        days(rows[i - 2].date, rows[i - 1].date) <= (A.DUP_ROUTINE_DAYS || 14);
+      if (fast || !routine) flag(rows[i], 'dup', { dupOf: rows[i - 1] });
     }
   });
 
@@ -1438,7 +1503,7 @@ function auditFlagRows(all, today, cfg) {
 
   const counts = { other: 0, amount: 0, date: 0, dup: 0 };
   byTx.forEach(function (f) { f.reasons.forEach(function (r) { counts[r] = (counts[r] || 0) + 1; }); });
-  return { total: all.length, counts: counts, groups: list };
+  return { total: all.length, rows: byTx.size, counts: counts, groups: list };
 }
 
 // ═══ 📅 v66: the commitments schedule (pure) ═══

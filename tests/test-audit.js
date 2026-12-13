@@ -44,7 +44,7 @@ function auLinksClear() {
 const auMsg = { chat: { id: 1 }, message_id: 64999 };
 
 test('v64: التوصيل · الفيتشر والمنيو والأمر والمحرك والروابط', function () {
-  expect(CONFIG.VERSION).toBe(67);   // 🆕 v66
+  expect(CONFIG.VERSION).toBe(68);   // 🆕 v66
   expect(typeof CHANGELOG[64]).toBe('string');
   const map = AppContext.commands().map;
   expect(typeof map.audit).toBe('function');
@@ -68,8 +68,9 @@ test('v64: التوصيل · الفيتشر والمنيو والأمر والم
   expect(CONFIG.AUDIT.OLD_DAYS).toBe(365);
   expect(CONFIG.AUDIT.BEFORE_GAP_DAYS).toBe(30);
   expect(CONFIG.AUDIT.MAX_CARDS).toBe(8);
-  expect(I18n.t('auditTitle', 'ar', { n: 5, total: 100 })).toContain('5');
-  expect(I18n.t('auditTitle', 'en', { n: 5, total: 100 })).toContain('Review');
+  expect(I18n.t('auditTitle', 'ar', { n: 5, total: 100, g: 3 })).toContain('5');
+  expect(I18n.t('auditTitle', 'ar', { n: 5, total: 100, g: 3 })).toContain('3 كارت');
+  expect(I18n.t('auditTitle', 'en', { n: 5, total: 100, g: 3 })).toContain('Review');
   expect(SELFTEST_SAMPLES.some(function (s) { return s.kind === 'audit'; })).toBe(true);
 });
 
@@ -210,6 +211,111 @@ test('v64: المكرر · نفس الحركة من رسالة تانية في �
   expect(sb.fin.auditCard(scan.groups[0])).toContain('مكرر');
 });
 
+test('v68: المكرر الصادق · العادة اليومية أول تكرار بس والريسند السريع بينرفع دايمًا', function () {
+  const sb = auSandbox();
+  // خمسة أيام من نفس المشوار ٣٠ج من رسايل مختلفة (لوج ١٢/٩)
+  [4, 3, 2, 1, 0].forEach(function (off, i) {
+    auAdd(sb, { amount: 30, category: 'Transport', messageId: 64501 + i,
+      date: DateUtils.today(-off), rawText: 'مواصلات 30' });
+  });
+  let scan = sb.fin.auditScan();
+  expect(scan.counts.dup).toBe(1);                     // أول تكرار بس هو اللي بيسأل
+  expect(scan.rows).toBe(1);
+  expect(scan.groups[0].mid).toBe('64502');
+  // ريسند بعد دقايق نفس اليوم: بينرفع دايمًا حتى والعادة مستقرة
+  auAdd(sb, { amount: 30, category: 'Transport', messageId: 64511,
+    date: DateUtils.today(), rawText: 'مواصلات 30' });
+  scan = sb.fin.auditScan();
+  expect(scan.counts.dup).toBe(2);
+});
+
+test('v68: مفتاح المكرر فيه الكلام · «اوبر ملعب البادل ٣٠» مش توأم «مواصلات ٣٠»', function () {
+  const sb = auSandbox();
+  auAdd(sb, { amount: 30, category: 'Transport', messageId: 64520,
+    date: DateUtils.today(-1), rawText: 'اوبر ملعب البادل 30' });
+  auAdd(sb, { amount: 30, category: 'Transport', messageId: 64521,
+    date: DateUtils.today(), rawText: 'مواصلات 30' });
+  const scan = sb.fin.auditScan();
+  expect(scan.counts.dup).toBe(0);
+  expect(scan.groups.length).toBe(0);
+});
+
+test('v68: «عادي» بالرد · الكارت مقفل للأبد والفحص متنضف، والتصحيح يشيل البركة', function () {
+  auLinksClear();
+  try { AppContext.props().deleteProperty('AUDIT_ACKED'); } catch (e) {}
+  __resetAuditAckCache();
+  try {
+    const sb = auSandbox();
+    auAdd(sb, { amount: 260, category: 'Other', messageId: 64530 });   // غيره → كارت
+    const d = auDeps(sb);
+    const disp = new UpdateDispatcher(Object.assign({}, d));
+    auditCommand(d, auMsg);
+    const card = d.sent[1];
+    expect(sb.fin.auditScan().groups.length).toBe(1);
+
+    // رد «عادي» على الكارت = بركة دائمة
+    const ret = disp.routeText({ chat: { id: 'test' }, message_id: 64540,
+      reply_to_message: { message_id: card.id }, text: 'عادي' });
+    expect(ret).toBe(true);
+    expect(d.sent[2].text).toContain('سليمة');
+    const scan2 = sb.fin.auditScan();
+    expect(scan2.groups.length).toBe(0);              // مفيش مراجعة تاني
+    expect(auditAckedMids().indexOf('64530')).not.toBe(-1);
+    expect(sb.txRepo.findByMessageId(64540).length).toBe(0);   // «عادي» نفسها ماتسجلتش حركة
+
+    // التصحيح بيشيل البركة: البيانات الجداد تستحق فحص منتظم لو اتشبهت
+    const ret2 = disp.routeText({ chat: { id: 'test' }, message_id: 64541,
+      reply_to_message: { message_id: card.id }, text: '600 دوا' });
+    expect(ret2).toBe(true);
+    expect(auditAckedMids().indexOf('64530')).toBe(-1);
+    expect(sb.txRepo.findByMessageId(64530)[0].tx.category).toBe('Health');
+  } finally {
+    auLinksClear();
+    try { AppContext.props().deleteProperty('AUDIT_ACKED'); } catch (e) {}
+    __resetAuditAckCache();
+  }
+});
+
+test('v68: «امسح» بعد «عادي» · الإلغاء بيشيل البركة كمان', function () {
+  auLinksClear();
+  try { AppContext.props().deleteProperty('AUDIT_ACKED'); } catch (e) {}
+  __resetAuditAckCache();
+  try {
+    const sb = auSandbox();
+    auAdd(sb, { amount: 100, messageId: 64550, date: DateUtils.today(-2) });
+    auAdd(sb, { amount: 260, category: 'Other', messageId: 64551 });
+    saveAuditAck('64551');
+    expect(auditAckedMids().indexOf('64551')).not.toBe(-1);
+    const d = auDeps(sb);
+    const disp = new UpdateDispatcher(Object.assign({}, d));
+    auditCommand(d, auMsg);
+    expect(d.sent.length).toBe(1);                     // المبروكة مبتطلش كارت أصلاً
+    const ret = disp.routeText({ chat: { id: 'test' }, message_id: 64560,
+      reply_to_message: { message_id: 64551 }, text: 'امسح' });
+    expect(ret).toBe(true);
+    expect(sb.txRepo.isVoided(64551)).toBe(true);
+    expect(auditAckedMids().indexOf('64551')).toBe(-1);   // البركة مع البيانات القديمة
+  } finally {
+    auLinksClear();
+    try { AppContext.props().deleteProperty('AUDIT_ACKED'); } catch (e) {}
+    __resetAuditAckCache();
+  }
+});
+
+test('v68: اللوحة بتعد بالوحدات الصحح · حركات عليها ⚠️ وكروت مسماة', function () {
+  auLinksClear();
+  const sb = auSandbox();
+  auAdd(sb, { amount: 100, category: 'Other', messageId: 64570 });   // رسالة فيها اتنين غيره
+  auAdd(sb, { amount: 200, category: 'Other', messageId: 64570 });
+  auAdd(sb, { amount: 300, category: 'Other', messageId: 64571 });   // ورسالة فيها واحدة
+  const d = auDeps(sb);
+  auditCommand(d, auMsg);
+  expect(d.sent[0].text).toContain('3 حركة محتاجة نظرة');
+  expect(d.sent[0].text).toContain('في 2 كارت');
+  expect(d.sent.length).toBe(3);                      // اللوحة + كارتين بس
+  auLinksClear();
+});
+
 test('v64: الكارت من غير مرجع · السجل القديم بيتعرض بس من غير رابط رد', function () {
   auLinksClear();
   const sb = auSandbox();
@@ -331,7 +437,7 @@ test('v64: حد الكروت · أول ٨ بس واللوحة بتقول +الب
   const d = auDeps(sb);
   auditCommand(d, auMsg);
   expect(d.sent.length).toBe(9);                        // اللوحة + ٨ كروت
-  expect(d.sent[0].text).toContain('+2 كمان');
+  expect(d.sent[0].text).toContain('+2 كارت كمان');
   expect(d.sent[0].text).toContain('«غيره» بمراجعة: 10');
   // كل كارت من ال٨ متسجل، والجروپ 9 و 10 لأ
   for (var j = 1; j <= 8; j++)
@@ -364,7 +470,7 @@ test('v64: عينات السلفتيست بتاعة المراجعة خضرا', 
   const auditSamples = r.results.filter(function (x) {
     return SELFTEST_SAMPLES.some(function (s) { return s.name === x.name && s.kind === 'audit'; });
   });
-  expect(auditSamples.length).toBe(2);
+  expect(auditSamples.length).toBe(5);   // 🟩 v68: +العادة +الريسند السريع +مفتاح النص
   auditSamples.forEach(function (x) { expect(x.ok).toBe(true); });
 });
 

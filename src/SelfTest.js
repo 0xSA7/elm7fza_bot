@@ -16,6 +16,7 @@
 //   guard  -> the truncation salvage (a cut AI reply never dies as «مش متأكد»)
 //   prompt -> the history prompt carries [date] tags and no chat metadata
 //   audit  -> the v64 review rules on pure in-memory rows (other/dup/date/amount)
+//   flags  -> the v68 switchboard aliases (a command name and an Arabic name resolve)
 //   install-> the v66 commitment schedule and the paid-this-month join (pure)
 const SELFTEST_SAMPLES = [
   // ── dates ──
@@ -187,6 +188,64 @@ const SELFTEST_SAMPLES = [
       const scan = auditFlagRows([mk({ amount: 35 }), mk({ amount: 35 })], today);
       want(scan.counts.dup === 0 && scan.groups.length === 0,
         'dup=' + scan.counts.dup + ' groups=' + scan.groups.length);
+    } },
+
+  // ── audit (v68) · the honest duplicate rules, pure in-memory rows ──
+  { kind: 'audit', name: 'المكرر الصادق: العادة اليومية أول تكرار بس هو اللي بيسأل',
+    check: function () {
+      const today = DateUtils.today();
+      const rows = [4, 3, 2, 1, 0].map(function (off, i) {
+        return new Transaction({ date: DateUtils.today(-off), kind: 'expense',
+          category: 'Transport', amount: 30, rawText: 'مواصلات 30', messageId: 9301 + i });
+      });
+      // five days of the same 30 commute: the FIRST repeat asks once, the rest are routine
+      const scan = auditFlagRows(rows, today);
+      want(scan.counts.dup === 1, 'dup=' + scan.counts.dup);
+      want(scan.rows === 1, 'rows=' + scan.rows);
+      want(scan.groups[0].mid === '9302', 'the asker is the SECOND row, got ' + scan.groups[0].mid);
+    } },
+  { kind: 'audit', name: 'المكرر الصادق: الرسالة المعادة في دقايق بتنرفع حتى لو عادة',
+    check: function () {
+      const today = DateUtils.today();
+      const at = function (d, hm) { return new Date(d + 'T' + hm + ':00'); };
+      const rows = [
+        new Transaction({ date: DateUtils.today(-2), createdAt: at(DateUtils.today(-2), '10:00'),
+          kind: 'expense', category: 'Transport', amount: 30, rawText: 'مواصلات 30', messageId: 9311 }),
+        new Transaction({ date: DateUtils.today(-1), createdAt: at(DateUtils.today(-1), '10:00'),
+          kind: 'expense', category: 'Transport', amount: 30, rawText: 'مواصلات 30', messageId: 9312 }),
+        new Transaction({ date: today, createdAt: at(today, '09:55'),
+          kind: 'expense', category: 'Transport', amount: 30, rawText: 'مواصلات 30', messageId: 9313 }),
+        new Transaction({ date: today, createdAt: at(today, '10:02'),
+          kind: 'expense', category: 'Transport', amount: 30, rawText: 'مواصلات 30', messageId: 9314 })
+      ];
+      // a settled routine (daily rows) PLUS a 7-minute resend today: the fast rule wins,
+      // the double-send always asks (the first repeat asks once too, so dup = 2)
+      const scan = auditFlagRows(rows, today);
+      want(scan.counts.dup === 2, 'dup=' + scan.counts.dup);
+    } },
+  { kind: 'audit', name: 'المكرر الصادق: كلام مختلف بنفس المبلغ مش توأم',
+    check: function () {
+      const today = DateUtils.today();
+      const rows = [
+        new Transaction({ date: DateUtils.today(-1), kind: 'expense', category: 'Transport',
+          amount: 30, rawText: 'اوبر ملعب البادل 30', messageId: 9321 }),
+        new Transaction({ date: today, kind: 'expense', category: 'Transport',
+          amount: 30, rawText: 'مواصلات 30', messageId: 9322 })
+      ];
+      const scan = auditFlagRows(rows, today);
+      want(scan.counts.dup === 0 && scan.groups.length === 0,
+        'dup=' + scan.counts.dup + ' groups=' + scan.groups.length);
+    } },
+
+  // ── flags (v68) · the switchboard speaks the board's language ──
+  { kind: 'flags', name: 'السويتش: invest وكريديت والاستثمار كلهم بيوصلوا للمفتاح الصح',
+    check: function () {
+      want(FeatureFlags.resolve('invest') === 'investments', 'invest -> ' + FeatureFlags.resolve('invest'));
+      want(FeatureFlags.resolve('/INVEST') === 'investments', '/INVEST -> ' + FeatureFlags.resolve('/INVEST'));
+      want(FeatureFlags.resolve('الاستثمار') === 'investments', 'الاستثمار -> ' + FeatureFlags.resolve('الاستثمار'));
+      want(FeatureFlags.resolve('كريديت') === 'credit_card', 'كريديت -> ' + FeatureFlags.resolve('كريديت'));
+      want(FeatureFlags.resolve('zakat') === 'zakat', 'an internal key stays itself');
+      want(FeatureFlags.resolve('كلام مش موجود') === '', 'an unknown name resolves empty');
     } },
 
   // ── install ──

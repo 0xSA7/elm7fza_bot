@@ -314,6 +314,14 @@ function doctor() {
       throw new Error('ربط كروت المراجعة بالريبلاي ناقص، شغّل آخر نسخة من الكود');
     if (!CONFIG.AUDIT || !CONFIG.AUDIT.SPIKE_X || !CONFIG.AUDIT.DUP_DAYS || !CONFIG.AUDIT.MAX_CARDS)
       throw new Error('إعدادات AUDIT ناقصة');
+    // 👌🔢 v68: the «عادي» blessing registry + the honest dup rules + the switchboard aliases
+    if (!CONFIG.AUDIT.DUP_ROUTINE_DAYS || CONFIG.AUDIT.DUP_FAST_HOURS === undefined ||
+        !CONFIG.AUDIT.ACK_MAX)
+      throw new Error('إعدادات AUDIT لـ v68 ناقصة، شغّل آخر نسخة من الكود');
+    if (typeof saveAuditAck !== 'function' || typeof clearAuditAck !== 'function' ||
+        typeof auditAckedMids !== 'function' || typeof normDupText !== 'function' ||
+        typeof isAckIntent !== 'function' || typeof FeatureFlags.resolve !== 'function')
+      throw new Error('محرك v68 (البركة والمكرر الصادق والسويتش) ناقص، شغّل آخر نسخة من الكود');
   });
   check('الأقساط: التاب والجدولة والأوامر والفلاق', function () {
     // 📅 v66: the monthly commitments · the schedule lives in its own append-only tab,

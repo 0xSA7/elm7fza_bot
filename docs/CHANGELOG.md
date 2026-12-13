@@ -13,6 +13,70 @@ The same announcements users receive on Telegram live in `src/Changelog.js`
 
 ---
 
+## v68 · مراجعة بتفهم المعاد + سويتش بيتكلم لغتك — 2026-12-14
+
+The 12/9 log, line by line: the review board flagged 52 «مكرر» on a
+253-row ledger (most of them the owner's daily 30-EGP commute — every honest
+repeat was crying wolf), a false card could never be dismissed, and
+`/features invest off` fell on deaf ears (the switchboard only knew internal
+keys). A fix release, no sheet migration, +6 tests (462 total), menu 55.
+
+### 👌 «عادي» — the blessing
+
+- A REPLY saying «عادي» (or «تمام», «مظبوط», «مش مكرر», `ok` …) on any review
+  card — or the original message — retires the group from every future review,
+  for any reason: its message id lands in the `AUDIT_ACKED` registry (Script
+  Properties, newest 200) and the scan skips its rows.
+- The check is stricter than the delete words: the WHOLE text must be the
+  word, no digits, short — «عادي ده كان اكل» stays a correction and
+  reaches the edit engine untouched.
+- The blessing never outlives the data: a later fix (`applyEdit`) or
+  «امسح» (`applyVoidReply`) clears it automatically, so corrected rows
+  deserve — and get — a fresh review.
+
+### 🔁 the honest duplicate rules
+
+- The signature now carries the normalized original text (`normDupText`:
+  diacritics, hamza forms, digits, currency words folded away), so
+  «اوبر ملعب البادل ٣٠» no longer pairs with «مواصلات ٣٠» just
+  for sharing the category and the amount.
+- A settled routine never asks: the same signature seen the day before
+  (`DUP_ROUTINE_DAYS=14`) is a habit — only the FIRST repeat of a brand-new
+  pattern ever asks, and «عادي» retires even that one.
+- The classic double-send always fires: the same signature re-sent minutes
+  apart on the same day (`DUP_FAST_HOURS=3`) is flagged even mid-routine. The
+  same-day gate also keeps a history-import batch (minutes apart in
+  `createdAt`, different real dates) from ever reading as a double-send.
+
+### 🎛️ the switchboard speaks the board's language
+
+- `/features invest off` finally lands: `FeatureFlags.resolve()` maps a
+  command name (`invest`, `card`), an Arabic label («استثمار», «كريديت»)
+  or the internal key (`investments`, `credit_card`) to the same switch,
+  honoring diacritics and the definite article. `set()` resolves through it
+  too, and the confirmation uses the board's own label.
+
+### 🔢 the honest board
+
+- The review title now counts FLAGGED ROWS (the ⚠️ carriers) and names the
+  CARDS count separately — the old title counted message groups while saying
+  «حركة», and «+N كامان» read like transactions while it meant cards.
+- The `AUDIT_<KEY>` Script Property overrides the docs always promised are
+  finally honored by `auditScan()` (SPIKE_*, DUP_*, OLD_DAYS, BEFORE_GAP_DAYS,
+  MAX_CARDS — 0 disables a rule, e.g. `AUDIT_DUP_FAST_HOURS=0`).
+
+### Also in this release
+
+- The doctor's review check now verifies the v68 wiring (the ack registry,
+  the new config keys, the resolver); `/selftest` gained 4 samples (32 total);
+  the stale v68/v69 labels the v67 code carried in three comments were
+  corrected to v67.
+
+**Update:** nothing to run — deploy and check `/doctor`, `/selftest`,
+`/features invest off` (then back `on` if you want it).
+
+---
+
 ## v67 · باقي الخطة: الأرشفة السنوية + الكريديت والكاش باك + الاستثمار — 2026-12-10
 
 The rest of the v62 roadmap board in one release (the agreed order was

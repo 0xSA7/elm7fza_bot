@@ -86,3 +86,20 @@ test('runwayLine: القبض مش موجود في السطر اليومي', func
   expect(STR.runwayLine.ar.indexOf('باقي {left}')).not.toBe(-1);
   expect(STR.runwayLine.en.indexOf('earned')).toBe(-1);
 });
+
+test('v68: الفيتشرات resolve · اسم الأمر والعربي والمفتاح الداخلي كلهم واحد', function () {
+  expect(FeatureFlags.resolve('invest')).toBe('investments');
+  expect(FeatureFlags.resolve('/INVEST')).toBe('investments');
+  expect(FeatureFlags.resolve('الاستثمار')).toBe('investments');
+  expect(FeatureFlags.resolve('كريديت')).toBe('credit_card');
+  expect(FeatureFlags.resolve('card')).toBe('credit_card');
+  expect(FeatureFlags.resolve('اقساط')).toBe('installments');
+  expect(FeatureFlags.resolve('zakat')).toBe('zakat');
+  expect(FeatureFlags.resolve('anomaly')).toBe('anomaly_alert');
+  expect(FeatureFlags.resolve('كلام مش موجود')).toBe('');
+  // set() من اسم الأمر بيطفي الفيتشر الصح ويولّعه تاني
+  expect(FeatureFlags.set('invest', false)).toBe(true);
+  expect(FeatureFlags.isEnabled('investments')).toBe(false);
+  expect(FeatureFlags.set('investments', true)).toBe(true);
+  expect(FeatureFlags.isEnabled('investments')).toBe(true);
+});

@@ -68,7 +68,7 @@ declaring its layer and its one responsibility:
 | GitHubWatcher.js | Ops | deploy safety net: GitHub webhook (`?token=`), one-shot check after 20 min, fallback deploy with Drive snapshot, daily heartbeat |
 | PollingEngine.js | Engine | locked poll loop, offset ack, error triage |
 | RetryQueue.js | Reliability | write-ahead reservation + retries up to 12h |
-| Core.js | Kernel | errors, date/text utils, language, dedup, version notice, personal dictionaries (hints/aliases), category gate, FeatureFlags |
+| Core.js | Kernel | errors, date/text utils, language, dedup, version notice, personal dictionaries (hints/aliases), category gate, FeatureFlags (v68: `resolve()` maps command names and Arabic labels to internal keys, plus the `AUDIT_ACKED` «عادي» registry) |
 | Config.js | Config | runtime constants: sheets, categories, intents, kinds |
 | Strings.js | Presentation | STR, MESSAGES, KEYBOARD, BUTTONS, I18n: every sentence |
 | Changelog.js | Presentation | per-version welcome messages |
@@ -265,6 +265,14 @@ a recorded message id found in the sheet, or a card id found in the
 registry. The edit engine (`handleEditReply`, `applyEdit`, `applyVoidReply`)
 takes the resolved root id as a parameter, so both paths share one engine.
 
+**The «عادي» ack registry (v68):** a reply saying «عادي» (it's fine) retires
+a group from every future review: `saveAuditAck(rootMid)` writes `AUDIT_ACKED`
+(Script Properties JSON, newest ACK_MAX=200) and the scan's `flag()` skips the
+group's rows for any reason. The blessing is stale the moment the data changes
+— `clearAuditAck` rides both `applyEdit` and `applyVoidReply`. The ack check
+itself is strict: the WHOLE reply text must be the word (never just the first
+word, never with digits), so a real correction can never be swallowed.
+
 ### Transaction kinds (the debt book)
 
 | Kind | Sign | Cash | Meaning |
@@ -443,6 +451,7 @@ verdict. Rule: every new real-world parsing bug becomes a new sample in
   (SelfTest.js); the check throws with the detail when the expectation fails.
 - New optional feature: register it in `CONFIG.FEATURES.OPTIONAL` (with `def` and,
   until built, `soon: true`), gate the command with `FeatureFlags.isEnabled(key)`,
+resolve user-facing names through `FeatureFlags.resolve()` (v68),
   and it appears on the `/features` switchboard automatically.
 - New category: `DEFAULT_CATEGORIES` + `CATEGORY_AR_EN` + `QUICK_MAP` entries.
 - New report: a method on `FinanceService` reading through the repositories,

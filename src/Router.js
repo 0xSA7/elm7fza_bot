@@ -146,6 +146,10 @@ class UpdateDispatcher {
     // 🗑️ v51: «امسح» by reply = cancel, not delete · the original stays and a cancellation row is recorded
     if (isDeleteIntent(msg.text)) return this.applyVoidReply(msg, originals, rootMid);
 
+    // 👌 v68: «عادي» by reply = the group stays exactly as it is - it retires from every
+    //    future review, so a false «مكرر» card never comes back with the next /audit
+    if (isAckIntent(msg.text)) return this.applyAckReply(msg, originals, rootMid);
+
     // 🧠 a quick-format fix («600 medicine»), zero tokens
     const intent = this.deps.brain ? this.deps.brain.try(msg.text) : null;
     if (intent && intent.type === 'tx' && intent.transactions.length) {
@@ -243,6 +247,9 @@ class UpdateDispatcher {
   applyEdit(msg, result, originals, rootMidOverride) {
     const rootMid = rootMidOverride || msg.reply_to_message.message_id;
     const lang = this.deps.lang.get();
+    // 👌 v68: the data is being replaced - an old «عادي» blessing is stale, the corrected
+    //    rows deserve a fresh review if they ever look suspicious again
+    if (typeof clearAuditAck === 'function') clearAuditAck(rootMid);
     result.transactions.forEach(t => {
       t.messageId = rootMid;                       // 💬 the original stays the group reference
       if (!t.rawText) t.rawText = this.editRawText(originals, msg);
@@ -284,12 +291,35 @@ class UpdateDispatcher {
     return true;
   }
 
+  // 👌 v68: «عادي» by reply = keep it as is, forever · the group's message id lands in the
+  //    AUDIT_ACKED registry and auditFlagRows never flags its rows again, for ANY reason
+  //    (the opposite of «امسح»: one blesses, the other cancels - both retire the card)
+  applyAckReply(msg, originals, rootMidOverride) {
+    const lang = this.deps.lang.get();
+    const rootMid = rootMidOverride || msg.reply_to_message.message_id;
+    const ok = (typeof saveAuditAck === 'function') && saveAuditAck(rootMid);
+    if (!ok) {
+      this.deps.log.warn('AUDIT_ACK_FAIL', 'البركة متسجلتش: ' + rootMid, { updateId: msg.message_id, lang: lang });
+      this.deps.telegram.send(msg.chat.id, I18n.t('ackFailed', lang), { parse_mode: 'HTML' });
+      return true;
+    }
+    this.deps.log.info('AUDIT_ACK',
+      originals.length + ' صفوف اتبركت (عادي)', { updateId: Number(rootMid), lang: lang });
+    this.deps.telegram.send(msg.chat.id,
+      I18n.t('auditAcked', lang, { n: originals.length }), { parse_mode: 'HTML' });
+    return true;
+  }
+
   // ❌ v51: «امسح» is a cancellation, not a delete · the original stays in the sheet and cancellation rows
   //    of its amounts are recorded (the act + its cancellation, for review), and the money returns in every account:
   //    a cancelled deduction goes back to the remainder, a cancelled deposit is removed from received cash, a cancelled envelope gets its balance back
+  //    👌 v68: a cancelled group's «عادي» blessing is stale too - it clears with the void
   applyVoidReply(msg, originals, rootMidOverride) {
     const lang = this.deps.lang.get();
     const rootMid = rootMidOverride || msg.reply_to_message.message_id;
+
+    // 👌 v68: the data is going away, an old blessing must not outlive it
+    if (typeof clearAuditAck === 'function') clearAuditAck(rootMid);
 
     // 🔒 already cancelled? reassurance with no new rows (a second «امسح» / a queue retry)
     if (this.deps.txRepo.isVoided(rootMid)) {
@@ -485,7 +515,7 @@ const DELETE_WORDS = ['امسح', 'امسحي', 'امسحها', 'احذف', 'ا�
 //    any other command (reports, reads, /import and /salary) works normally even as a reply
 //    🅿️ v63: /preauth joined · editing an old hold by reply replaces it (capture/release stay
 //    settlement commands and always work normally)
-//    💳 v68 / 💰 v69: /card /invest /sell joined the same way (the purchase or the movement
+//    💳 v67 / 💰 v67: /card /invest /sell joined the same way (the purchase or the movement
 //    itself is the recorder; /cardpay and /value are settlements and valuations, never recorders)
 const TX_EDIT_CMDS = ['spend', 'aside', 'unaside', 'hold', 'unhold',
   'lent', 'borrowed', 'repaid', 'collected', 'lentold', 'borrowedold', 'preauth',
@@ -503,6 +533,25 @@ function isDeleteIntent(text) {
   if (t.length > 80) return false;              // very long text → the AI interprets it
   const first = t.split(' ')[0];
   return DELETE_WORDS.indexOf(first) !== -1 || DELETE_WORDS.indexOf(t) !== -1;
+}
+
+// 👌 v68: is the reply an «it's fine» blessing? (the 12/9 log: a false «مكرر» card could
+//    never be dismissed, it just came back with every /audit). STRICTER than the delete
+//    check on purpose: the WHOLE text must BE the ack word - «عادي ده كان اكل» is a
+//    correction, not a blessing, so the first-word match is never allowed here
+const ACK_WORDS = ['عادي', 'عاديه', 'تمام', 'مظبوط', 'سليم', 'سليمه', 'كويس', 'صح',
+  'مش مكرر', 'مش متكرر', 'متكررش', 'سيبها', 'سيبهالها', 'خليها', 'استمر',
+  'ok', 'fine', 'normal', 'keep'];
+
+function isAckIntent(text) {
+  const t = String(text || '')
+    .trim().toLowerCase()
+    .replace(/[!؟?\.،,:]/g, ' ')
+    .replace(/ة/g, 'ه')
+    .replace(/\s+/g, ' ');
+  if (!t || /[0-9٠-٩]/.test(t)) return false;   // a digit → this is a fix, not a blessing
+  if (t.length > 40) return false;              // long text → a correction, never a blessing
+  return ACK_WORDS.indexOf(t) !== -1;           // the whole text must be the word itself
 }
 
 // ═══ 🧠 v51: learning from corrections (design plan §5.4) ═══
