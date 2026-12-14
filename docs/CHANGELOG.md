@@ -13,6 +13,105 @@ The same announcements users receive on Telegram live in `src/Changelog.js`
 
 ---
 
+## v71 · الأمانة ترجع لصاحبها — 2026-12-14
+
+The 14/12 log, part two (01:41, three minutes after v70's first answer):
+the owner sent «انا برضو كنت رديت امانات عبدالرحمن الي هما 3000» and v70
+wrote a `hold_out` under **عبدالرحمن — who holds NOTHING** — while the
+real money sat inside تيتة's open hold whose reason says «لعبد الرحمن»
+(the money is تيتة's, given FOR عبد الرحمن). The sheet gained a phantom
+-3,000 under a name with no hold, and تيتة's 5,000 stayed open. Twenty-three
+minutes later (02:04) the owner said «جمعية هي هي نفس جمعية معايا» —
+the two hold reasons («جمعية معايا» 27/11, «جمعية» 12/12) are the same
+gam'eya — and the bot nodded «تمام، فهمت» while the link died: nothing
+was saved. A fix release on both fronts, one prompt migration, +27 tests
+(551 total), +3 selftest samples (44), menu 56 (no new command - the
+fixes live inside the existing doors).
+
+### 🤝 the hold-return gate (every door, one truth)
+
+- `guardHoldReturns(all, rows)` (pure, `/selftest` runs the incident itself
+  dry): a `hold_out` may only close an OPEN hold. The rules, in order, per
+  return row: (1) the named person's open balance covers the amount → the
+  write passes as-is; (2) a holder, but not enough → the precise ask
+  (`holdsAskBig`), never a phantom negative; (3) no open hold under the
+  name → `findHoldReturnTarget` walks every OTHER holder's open queue and
+  collects the entries whose REASON mentions the name (`reasonOverlap`:
+  containment, a shared 4+ letter word, or a learned link) — a UNIQUE
+  owner with enough matched money → the row is REROUTED to the owner
+  (category = the owner, note = «رد أمانة <reason>») and the save card
+  TELLS the story (`holdsReturnRerouted`: who holds nothing, whose hold it
+  is, what remains); (4) two candidate owners (`holdsReturnAskWho` with the
+  list), a unique owner without enough matched money (`holdsReturnAskBig`),
+  or nothing anywhere (`holdsReturnNoOpen` with the open-holders list and
+  the debt-settlement hint) → ONE precise ask and NOTHING of the batch is
+  written — atomic: all rows or none, the expense riding with the bad
+  return never lands either.
+- Every door shares the same gate: `finance.save()` (the AI text/voice/
+  photo/CSV path, `/unhold`, the boards, `/import`, `/history` all write
+  through it) and the edit engine calls `guardHoldReturns` directly BEFORE
+  any deletion — a corrected group is measured against the book WITHOUT
+  the group being replaced, so the reply door can never bypass what every
+  other door respects. A corrected phantom is healed by the same reroute:
+  reply on the wrong card with the right sentence and the return finds
+  its owner.
+- `holdsLedger` grew reasoned FIFO: a return whose note names the reason
+  consumes THOSE holds first («رد أمانة لعبد الرحمن» closes the
+  «لعبد الرحمن» entry, not the oldest gam'eya that happens to sit before
+  it); plain note-less returns keep v70's pure FIFO. The open queues ride
+  along on the ledger result (`queues`), which is what the target search
+  reads — the board ask and the save gate ask the same question of the
+  same book, so the answer can never fork.
+- The talking holds board understands the recipient's name too:
+  «سلمت لعبد الرحمن» on تيتة's card resolves the unique owner through the
+  same `findHoldReturnTarget` and hands back the MATCHED money (the holds
+  FOR عبد الرحمن whole, never the owner's whole ledger — the card says
+  the remaining balance, not «اتقفلت»).
+
+### 🔗 the hold reason links («جمعية هي نفس جمعية معايا»)
+
+- `HOLD_REASON_LINKS` (Script Properties, capped at 40, cached, removable):
+  a learned truth — two spellings, one reason. Saved on a holds card
+  reply («جمعية هي هي نفس جمعية معايا», parsed by `parseHoldReasonLink`:
+  the LAST connector wins so the «هي هي» cluster folds off the left side,
+  a digit or a movement verb disqualifies the sentence — a real movement
+  always wins) or from the AI (`holdreasonlink` rule → root `hold_links`
+  pairs, absorbed by `absorbHoldLinks` with or without rows, idempotent),
+  removed with «امسح ربط جمعية». The link card proves itself: the merged
+  ledger line arrives with the confirmation.
+- `canonHoldReason` follows the link chain (max 5 hops); two rows whose
+  canon matches are ONE reason everywhere: the `/holds <name>` ledger
+  folds them into one line carrying every date and amount
+  (`holdLedgerLines`: «2,000 EGP · جمعية معايا: 1,000 من 11-27 + 1,000
+  من 12-12»), the AI context shows them merged, and the learned links
+  ride along («Linked hold reasons: جمعية معايا = جمعية») — the answer to
+  «اي هي امانات تيتة؟» finally reads like the owner counts them: one
+  gam'eya, two payments.
+
+### 🧠 the AI sees the ledger for hold sentences
+
+- `mentionsHolds` (امانة/امانات/وديعة, normalized): a hold sentence
+  carries digits AND these words — the digits alone used to drop the whole
+  AI context, so the return landed on the money's recipient instead of its
+  owner. Hold words keep the ledger riding; plain expenses keep dropping
+  the context as before. The prompt's `holdreturn` rule says it out loud:
+  the person of a hold return is the hold's OWNER, never the money's
+  recipient — تيتة +3,000 «لعبد الرحمن» means a return is `hold_out`
+  تيتة with «رد أمانة لعبد الرحمن» in the note; when no open hold's
+  reason mentions the name, the AI asks ONE question (مين صاحب
+  الأمانة؟), it never guesses. The gate is the safety net under the rule.
+
+### Fixes under the new tests
+
+- A note-less hold row never folds and never collides: two holds in one
+  message («ساب ٥٠٠ و ٣٠٠ امانة») each keep their own line in the AI
+  context (the grouping key used to swallow the second one).
+- `migrateToV71` clears the stored prompt (the v51/v67/v69/v70 move);
+  the doctor's board check watches for the `holdreturn` marker, the gate
+  and link wiring, `absorbHoldLinks`, and the migration.
+
+---
+
 ## v70 · الأمانة ليها سجل — 2026-12-14
 
 The 14/12 incident (1 AM, minutes after v69 shipped): the owner asked

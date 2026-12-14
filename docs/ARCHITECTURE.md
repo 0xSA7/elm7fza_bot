@@ -58,7 +58,7 @@ declaring its layer and its one responsibility:
 | IntelligenceService.js | Intelligence | extraction prompt (v69 adds the honesty rule: a debt-settling sentence returns rows, never a bare acknowledgment) + CORRECTION MODE (v69 adds the kind-change rule: «دي أمانة مش سلفة» changes the kind) for reply edits |
 | GeminiClient.js | Client | Gemini API wrapper: fallback models + the truncation guard (`salvageTruncatedJson`) |
 | TelegramClient.js | Client | Bot API wrapper (send returns the message id, so /audit cards can register as reply targets) |
-| FinanceService.js | Domain | reports, runway math, debt book, budget warnings, the v61 month figures (the /close seal numbers), the v62 simulations and zakat position (v65 adds `rowsCashDelta`, the pure per-kind cash mirror behind the free-text whatif), the v63 preauth book and report, the v64 audit scan/report/card (with `auditFlagRows`, the pure engine), the v66 installments board/writers/digest (with `installmentSchedule` + `installmentPaidMatch`, both pure), the v67 card book/report/digest (with `cardOpenRows` + `settleCardRows`, pure) and the investments board (with `planArchiveRows` pure beside them), the v69 position card (`positionReport`) and the talking-board engines (`normBoardText`, `parseDebtBoardReply`, `resolveBoardPerson`, `resolveNameInList`, `boardOpenRows`, all pure) |
+| FinanceService.js | Domain | reports, runway math, debt book, budget warnings, the v61 month figures (the /close seal numbers), the v62 simulations and zakat position (v65 adds `rowsCashDelta`, the pure per-kind cash mirror behind the free-text whatif), the v63 preauth book and report, the v64 audit scan/report/card (with `auditFlagRows`, the pure engine), the v66 installments board/writers/digest (with `installmentSchedule` + `installmentPaidMatch`, both pure), the v67 card book/report/digest (with `cardOpenRows` + `settleCardRows`, pure) and the investments board (with `planArchiveRows` pure beside them), the v69 position card (`positionReport`) and the talking-board engines (`normBoardText`, `parseDebtBoardReply`, `resolveBoardPerson`, `resolveNameInList`, `boardOpenRows`, all pure), the v70 holds ledger (`holdsLedger`, pure: rows, net per currency, FIFO aging with the live queues) and the v71 hold-return gate (`guardHoldReturns` + `findHoldReturnTarget` + `reasonOverlap`, pure: a hold_out only closes an open hold, the recipient's name reroutes to the owner or asks) with the reason links (`canonHoldReason` + `holdLedgerLines`: linked reasons fold into one line carrying every date) |
 | PlanService.js | Domain | v50 adaptive plan engine: cycle history, 8-step algorithm, health metrics |
 | BudgetService.js | Domain | v60 hybrid budget engine: the owner's ratio table (BUDGET_RATIOS property), the cycle/month window, zero-based allocation, per-envelope actuals (categories / repay_out / net earmarks), the debt avalanche (DEBT_RATES property) and the digest line |
 | Models.js | Domain | Transaction, ExtractionResult; AI category gate (closed list) |
@@ -179,9 +179,14 @@ skipped and listed in the reply, so re-pasting a log records zero duplicates.
    `deduper.mark()`.
 7. Routing: button → command → text → voice → photo. Language is auto-detected
    per message (`/lang` overrides).
-8. Save path: `FinanceService.save(transactions)` appends rows (with the
-   original message text and message id!), refreshes the Runway amount column,
-   and replies: confirmation lines + the calm runway line + budget warnings.
+8. Save path: `FinanceService.save(transactions)` first passes every
+   hold_out through the gate (`guardHoldReturns`: only an open hold closes,
+   the recipient's name reroutes to the owner with the story note, anything
+   unclear asks and writes nothing — the edit engine calls the same gate
+   before deleting the group being replaced), then appends rows (with the
+   original message text and message id!), refreshes the Runway amount
+   column, and replies: confirmation lines + the calm runway line + budget
+   warnings.
 9. On success, the reservation row is removed. On a transient error (Gemini
    overloaded, network), the update is enqueued with backoff: 60s intervals,
    up to 12 hours, 5 attempts per cycle, with an honest heads-up message.

@@ -264,6 +264,20 @@ class UpdateDispatcher {
     //    remove them and add the new ones → same outcome no matter how many retries (idempotent)
     // 🧹 v51: old cancellation rows for this group are removed with them · an edit revives
     //    the group from scratch, so a stale cancellation standing there would kill the new rows by mistake
+    // 🤝 v71: the hold-return gate BEFORE any deletion - a corrected group may not put a
+    //    hold_out on a name with no open hold (the reroute and the ask must fire here too,
+    //    or the edit door would bypass the gate every other door respects). The book is
+    //    measured WITHOUT the group being replaced (it is about to leave the sheet).
+    const gated = guardHoldReturns(
+      this.deps.txRepo.getAll().filter(function (t) { return String(t.messageId) !== String(rootMid); }),
+      result.transactions);
+    if (gated.ask) {
+      const ask = this.deps.finance.t(gated.ask.key, gated.ask.params);
+      this.deps.telegram.send(msg.chat.id, ask, { parse_mode: 'HTML' });
+      this.deps.log.info('HOLD_GATE', 'edit refused: ' + gated.ask.key, { updateId: msg.message_id });
+      return true;   // the ask was answered; the old rows stay exactly as they are
+    }
+    result.transactions = gated.rows;
     this.deps.txRepo.deleteRows(
       this.deps.txRepo.findByMessageId(rootMid)
         .concat(this.deps.txRepo.findVoidRows(rootMid)));
@@ -286,6 +300,15 @@ class UpdateDispatcher {
     // 💰 v49.1: the over-envelope warning shows in the edit reply too (like a fresh save)
     if (linked.warning) text += '\n' + linked.warning;
     if (learned) text += '\n' + learned;
+    // 🤝 v71: the gate's reroutes tell their story here too - a corrected return that
+    //    found its true owner is never silent (the owner reads it before the sheet does)
+    gated.rerouted.forEach(function (r) {
+      const rest = Math.max(0, holdsLedger(this.deps.txRepo.getAll(), r.to).net[r.cur] || 0);
+      text += '\n' + this.deps.finance.t('holdsReturnRerouted', {
+        name: TextUtils.esc(r.from), holder: TextUtils.esc(r.to),
+        reason: TextUtils.esc(r.reason), v: TextUtils.fmt(r.v),
+        rest: TextUtils.fmt(rest) + ' ' + r.cur });
+    }, this);
     // v53.3: no trailing runway line after an edit (owner request)
     // 💬 v69: the edit card is itself a reply target (another fix by replying on it)
     const cardMid = this.deps.telegram.send(msg.chat.id, text, { parse_mode: 'HTML' });
@@ -601,6 +624,11 @@ class UpdateDispatcher {
     const base = CONFIG.BASE_CURRENCY || 'EGP';
     const parsed = parseHoldsBoardReply(msg.text);
 
+    // 🔗 v71: the reason-link verbs take their own door before anything else
+    //    (a hint is about reasons, never about people)
+    if (parsed.action === 'link' || parsed.action === 'unlink')
+      return this.handleHoldLinkReply(msg, boardType, parsed);
+
     // 🤔 nothing understood → the precise usage card, never a nod
     if (parsed.action === 'unknown') {
       d.log.info('HOLDS_REPLY', 'unparsed: ' + String(msg.text).slice(0, 40),
@@ -620,9 +648,20 @@ class UpdateDispatcher {
               '• (' + I18n.t('noData', lang) + ')' }), HTML);
     };
     let person = null;
+    let rerouted = null;   // 🤝 v71: the typed name was the money's RECIPIENT («لعبد الرحمن»)
     if (parsed.person) {
       const hit = resolveHoldPerson(hb, parsed.person);
       person = hit.person;
+      // 🤝 v71: a typed name that holds NOTHING but rides inside someone's hold reason
+      //    («سلمت لعبد الرحمن» on the board = «تيتة»'s hold for «عبد الرحمن»): the unique
+      //    owner resolves BEFORE the who-ask - the same truth as the save-gate
+      if (!person && parsed.action === 'gave') {
+        const tgt = findHoldReturnTarget(d.txRepo.getAll(), parsed.person, base);
+        if (tgt.holders.length === 1) {
+          person = tgt.holders[0];
+          rerouted = { from: parsed.person, to: tgt.holders[0], reason: tgt.note, matched: tgt.sum };
+        }
+      }
       // 🧹 a person whose holds were just voided is no longer in the live book: the void
       //    action still recognizes him from the raw ledger (you cannot ask «who?» about
       //    someone you cancelled a minute ago)
@@ -686,16 +725,31 @@ class UpdateDispatcher {
     if (parsed.action === 'gave') {
       if (!hasHold)
         return d.telegram.send(msg.chat.id, I18n.t('holdsLedgerClosed', lang), HTML);
-      const plan = amountPlan();
+      let plan = amountPlan();
+      // 🤝 v71: the recipient's name rerouted to the owner - a bare «سلمت لعبد الرحمن»
+      //    closes the holds FOR «عبد الرحمن» whole (the matched money), never the owner's
+      //    whole ledger, and the row keeps the story in its note
+      if (rerouted && parsed.amount === null) {
+        plan = { rows: [{ cur: base, v: rerouted.matched }], full: true };
+      }
       if (plan.ask) return d.telegram.send(msg.chat.id, plan.ask, HTML);
       rows = plan.rows.map(function (r) {
         return new Transaction({ date: DateUtils.today(), amount: r.v, kind: 'hold_out',
-          category: person, currency: r.cur, rawText: msg.text, messageId: msg.message_id });
+          category: person, currency: r.cur,
+          note: rerouted ? ('رد أمانة ' + rerouted.reason) : undefined,
+          rawText: msg.text, messageId: msg.message_id });
       });
       const sum = plan.rows.reduce(function (s, r) { return s + r.v; }, 0);
-      cardText = I18n.t(plan.full ? 'holdsGaveFull' : 'holdsGave', lang, {
+      // 🤝 v71: a rerouted full return closes the MATCHED money (the holds FOR «عبد الرحمن»),
+      //    not the owner's whole ledger - the «closed» wording would contradict the
+      //    remaining balance printed right under it
+      cardText = I18n.t(plan.full && !rerouted ? 'holdsGaveFull' : 'holdsGave', lang, {
         v: fmt(sum), name: TextUtils.esc(person),
         rest: fmt(Math.max(0, (bal[base] || 0) - (plan.rows.filter(function (r) { return r.cur === base; })[0] || { v: 0 }).v)) });
+      if (rerouted) cardText += '\n' + I18n.t('holdsReturnRerouted', lang, {
+        name: TextUtils.esc(rerouted.from), holder: TextUtils.esc(rerouted.to),
+        reason: TextUtils.esc(rerouted.reason), v: fmt(sum),
+        rest: fmt(Math.max(0, (bal[base] || 0) - sum)) + ' ' + base });
     }
 
     else if (parsed.action === 'took') {
@@ -753,6 +807,49 @@ class UpdateDispatcher {
     this.refreshRunwayAmount();
   }
 
+  // 🔗 v71: the reason-link verbs have their own door on the card - a hint becomes a
+  //    saved truth BEFORE any person resolution (the link is about REASONS, not people).
+  //    «جمعية هي نفس جمعية معايا» → saved; «امسح ربط جمعية» → removed. The card's own
+  //    person and the hold-context words are cleaned off the sides first.
+  handleHoldLinkReply(msg, boardType, parsed) {
+    const d = this.deps, lang = d.lang.get();
+    const HTML = { parse_mode: 'HTML' };
+    const fromCard = String(boardType || '').indexOf('holds:') === 0 ?
+      String(boardType).slice('holds:'.length) : null;
+    const stripSide = function (side) {
+      return String(side || '').split(' ')
+        .filter(function (w) {
+          if (!w) return false;
+          if (['في', 'امانات', 'امانه', 'امانتها', 'وديعه', 'الوديعه'].indexOf(w) !== -1) return false;
+          if (fromCard && normBoardText(w).replace(/\s/g, '') ===
+              normBoardText(fromCard).replace(/\s/g, '')) return false;
+          return true;
+        }).join(' ').trim();
+    };
+    if (parsed.action === 'unlink') {
+      const word = parsed.reasons.join(' ').trim();
+      const n = removeHoldReasonLink(word);
+      d.log.info('HOLD_LINK', (n ? 'removed ' + n : 'nothing matched') + ' · ' + word,
+        { updateId: msg.message_id, lang: lang });
+      return d.telegram.send(msg.chat.id, n
+        ? I18n.t('holdsLinkRemoved', lang, { a: TextUtils.esc(word) })
+        : I18n.t('holdsLinkNone', lang, { a: TextUtils.esc(word) }), HTML);
+    }
+    const a = stripSide(parsed.reasons[0]), b = stripSide(parsed.reasons[1]);
+    if (!a || !b || a === b)
+      return d.telegram.send(msg.chat.id, I18n.t('holdsLinkAsk', lang), HTML);
+    if (!saveHoldReasonLink(a, b))
+      return d.telegram.send(msg.chat.id, I18n.t('holdsLinkAsk', lang), HTML);
+    d.log.info('HOLD_LINK', 'linked: ' + a + ' = ' + b, { updateId: msg.message_id, lang: lang });
+    let text = '🔗 ' + I18n.t('holdsLinkSaved', lang, { a: TextUtils.esc(a), b: TextUtils.esc(b) });
+    // the card's own person: show the merged line right away (the proof, not a promise)
+    if (fromCard) {
+      const lines = holdLedgerLines(holdsLedger(d.txRepo.getAll(), fromCard).rows, lang);
+      if (lines.length) text += '\n\n' + lines.slice(-4).join('\n');
+    }
+    return d.telegram.send(msg.chat.id, text, HTML);
+  }
+
   // 🛡️ will this message go to the AI? (voice/photo/text the local brain does not understand)
   //    the polling engine asks before processing so it can reserve the message in the retry queue
   //    before the call; if execution is killed at the ~6 minute limit it cannot be lost
@@ -783,6 +880,25 @@ class UpdateDispatcher {
     catch (e) { this.deps.log.warn('BACKUP', 'flush failed: ' + e); }
   }
 
+  // 🔗 v71: the AI may return hold_links (the reason-link hint «جمعية هي نفس جمعية معايا»)
+  //    with or without rows - absorb them into HOLD_REASON_LINKS and return the
+  //    confirmation line. Idempotent: saving the same pair twice is one link.
+  absorbHoldLinks(msg, result) {
+    if (!result || !result.holdLinks || !result.holdLinks.length) return '';
+    const lang = this.deps.lang.get();
+    const lines = [];
+    result.holdLinks.forEach(function (pair) {
+      if (saveHoldReasonLink(pair[0], pair[1]))
+        lines.push('🔗 ' + I18n.t('holdsLinkSaved', lang, {
+          a: TextUtils.esc(pair[0]), b: TextUtils.esc(pair[1]) }));
+    });
+    if (lines.length)
+      this.deps.log.info('HOLD_LINK', 'from AI: ' + result.holdLinks
+        .map(function (p) { return p[0] + '=' + p[1]; }).join(' · '),
+        { updateId: msg.message_id, lang: lang });
+    return lines.join('\n');
+  }
+
   // 💬 v48: an extra note after the save text (the import hint for example)
   persistAndReply(msg, result, extraNote) {
     const mid = msg.message_id;
@@ -796,6 +912,9 @@ class UpdateDispatcher {
     }
 
     let text = this.deps.finance.save(result.transactions);
+    // 🔗 v71: a hint may ride along the rows («جمعيتها هي نفس جمعية معايا وسلمتها ٣٠٠»)
+    const linkNote = this.absorbHoldLinks(msg, result);
+    if (linkNote) text += '\n\n' + linkNote;
     if (result.runwayUntil) {                    // ✈️ a runway arrived with an income transaction
       const end = DateUtils.normalizeIso(result.runwayUntil);
       const start = result.transactions.length ? result.transactions[0].date : DateUtils.today();
@@ -862,7 +981,12 @@ class UpdateDispatcher {
       this.deps.telegram.send(msg.chat.id, '✈️ ' + I18n.t('runwaySet', this.deps.lang.get(), { end: DateUtils.shortDate(end) }));
       return;
     }
-    this.deps.telegram.send(msg.chat.id, result.reply || I18n.t('fallbackReply', this.deps.lang.get()));
+    // 🔗 v71: a pure hint message (no rows) may still carry hold_links - the link must
+    //    be saved BEFORE the nod is sent, or it dies as «تمام، فهمت» (the 02:04 hint)
+    const linkNote = this.absorbHoldLinks(msg, result);
+    this.deps.telegram.send(msg.chat.id,
+      (result.reply || I18n.t('fallbackReply', this.deps.lang.get())) +
+      (linkNote ? '\n\n' + linkNote : ''), { parse_mode: 'HTML' });
     this.deps.log.info('AI_ANSWER', '', { updateId: msg.message_id, lang: this.deps.lang.get() });
   }
 
@@ -872,7 +996,11 @@ class UpdateDispatcher {
     msg.text = out.transcript || '[voice]';
     if (out.result.isTransaction && out.result.transactions.length) return this.persistAndReply(msg, out.result);
     if (!out.transcript) throw new BotError('EMPTY_AUDIO', 'لم أستطع قراءة الصوت / Could not read the voice.');
-    this.deps.telegram.send(msg.chat.id, out.result.reply || I18n.t('fallbackReply', this.deps.lang.get()));
+    // 🔗 v71: a spoken hint may carry hold_links too
+    const linkNote = this.absorbHoldLinks(msg, out.result);
+    this.deps.telegram.send(msg.chat.id,
+      (out.result.reply || I18n.t('fallbackReply', this.deps.lang.get())) +
+      (linkNote ? '\n\n' + linkNote : ''));
   }
 
   handlePhoto(msg) {

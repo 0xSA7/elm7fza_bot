@@ -618,6 +618,121 @@ const SELFTEST_SAMPLES = [
       // an unknown name asks precisely with the list, never a coin toss
       const ask = fin.holdsLedgerReport('محمود');
       want(ask.person === null && ask.text.indexOf('محمود') !== -1, 'the ask card is off:\n' + ask.text);
+    } },
+  // 🤝 v71: the 14/12 incident itself, dry - the phantom «عبدالرحمن» return finds «تيتة»
+  { kind: 'holds', name: 'حادثة ١٤/١٢: «رديت امانات عبدالرحمن ٣٠٠٠» بتوصل لصاحبة الأمانة مش للمستلم',
+    check: function () {
+      const rows = [
+        new Transaction({ date: '2026-11-27', kind: 'hold_in', category: 'تيتة', amount: 3000,
+                         note: 'لعبد الرحمن', messageId: 1 }),
+        new Transaction({ date: '2026-11-27', kind: 'hold_in', category: 'تيتة', amount: 1000,
+                         note: 'جمعية معايا', messageId: 2 }),
+        new Transaction({ date: '2026-12-12', kind: 'hold_in', category: 'تيتة', amount: 1000,
+                         note: 'جمعية', messageId: 3 })
+      ];
+      const g = guardHoldReturns(rows, [
+        new Transaction({ date: '2026-12-14', kind: 'hold_out', category: 'عبدالرحمن',
+                         amount: 3000, messageId: 4 })
+      ]);
+      want(!g.ask, 'the reroute must not ask:\n' + JSON.stringify(g.ask));
+      want(g.rerouted.length === 1 && g.rerouted[0].to === 'تيتة' && g.rerouted[0].from === 'عبدالرحمن',
+        'the reroute story is off: ' + JSON.stringify(g.rerouted));
+      want(g.rows.length === 1 && g.rows[0].category === 'تيتة', 'the write must land on تيتة');
+      want(g.rows[0].note === 'رد أمانة لعبد الرحمن', 'the story note is off: ' + g.rows[0].note);
+      // the same gate through the save door: the card names the owner, the queue keeps only the «جمعية» money
+      const saved = [];
+      const fin = new FinanceService({
+        add: function (t) { saved.push(t); },
+        getAll: function () { return rows.concat(saved); }
+      }, { getAll: function () { return {}; } }, AppContext.lang(), null);
+      const card = fin.save([new Transaction({ date: '2026-12-14', kind: 'hold_out',
+        category: 'عبدالرحمن', amount: 3000, messageId: 5 })]);
+      want(saved.length === 1 && saved[0].category === 'تيتة', 'the write bypassed the gate');
+      want(card.indexOf('تيتة') !== -1 && card.indexOf('2,000') !== -1,
+        'the card must name the owner and the remaining 2,000:\n' + card);
+      const led = holdsLedger(rows.concat(saved), 'تيتة');
+      want((led.net.EGP || 0) === 2000, 'net=' + led.net.EGP);
+      want(led.queues.EGP.every(function (h) { return h.note !== 'لعبد الرحمن'; }),
+        'the لعبد الرحمن entry survived the reasoned return: ' + JSON.stringify(led.queues.EGP));
+      want(led.queues.EGP.length === 2, 'queue=' + JSON.stringify(led.queues.EGP));
+    } },
+  // 🤝 v71: the ask paths - no open hold, two owners, not enough matched money
+  { kind: 'holds', name: 'اللي مبيعندوش أمانة: سؤال مظبوط مش رقم وهمي في الدفتر',
+    check: function () {
+      let g = guardHoldReturns([
+        new Transaction({ date: '2026-12-01', kind: 'hold_in', category: 'تيتة', amount: 1000, messageId: 1 })
+      ], [new Transaction({ date: '2026-12-14', kind: 'hold_out', category: 'محمود', amount: 500, messageId: 2 })]);
+      want(g.ask && g.ask.key === 'holdsReturnNoOpen' && g.rows.length === 0,
+        'a name with nothing anywhere must ask and write nothing: ' + JSON.stringify(g.ask));
+      g = guardHoldReturns([
+        new Transaction({ date: '2026-12-01', kind: 'hold_in', category: 'حسن', amount: 500, note: 'لعبد الرحمن', messageId: 1 }),
+        new Transaction({ date: '2026-12-02', kind: 'hold_in', category: 'سعاد', amount: 700, note: 'لعبد الرحمن', messageId: 2 })
+      ], [new Transaction({ date: '2026-12-14', kind: 'hold_out', category: 'عبدالرحمن', amount: 300, messageId: 3 })]);
+      want(g.ask && g.ask.key === 'holdsReturnAskWho',
+        'two owners must ask WHO: ' + JSON.stringify(g.ask));
+      g = guardHoldReturns([
+        new Transaction({ date: '2026-12-01', kind: 'hold_in', category: 'تيتة', amount: 500, note: 'لعبد الرحمن', messageId: 1 })
+      ], [new Transaction({ date: '2026-12-14', kind: 'hold_out', category: 'عبدالرحمن', amount: 1000, messageId: 2 })]);
+      want(g.ask && g.ask.key === 'holdsReturnAskBig' && g.rows.length === 0,
+        'above the matched money must ask, never a phantom: ' + JSON.stringify(g.ask));
+      g = guardHoldReturns([
+        new Transaction({ date: '2026-12-01', kind: 'hold_in', category: 'تيتة', amount: 1000, messageId: 1 })
+      ], [new Transaction({ date: '2026-12-14', kind: 'hold_out', category: 'تيتة', amount: 5000, messageId: 2 })]);
+      want(g.ask && g.ask.key === 'holdsAskBig',
+        'the holder-but-too-big path (v70 wording) must stay: ' + JSON.stringify(g.ask));
+    } },
+  // 🔗 v71: «جمعية هي هي نفس جمعية معايا» - the link saves, the ledger folds, the unlink undoes
+  { kind: 'holds', name: '«جمعية هي هي نفس جمعية معايا»: الربط بيتحفظ والسجل بيجمعهم في سطر',
+    check: function () {
+      try {
+        // the incident sentence verbatim - the «هي هي» cluster must fold off the left side
+        // (normBoardText spellings: «ة» becomes «ه», so «جمعية» arrives as «جمعيه»)
+        let p = parseHoldsBoardReply('جمعية هي هي نفس جمعية معايا');
+        want(p.action === 'link' && p.reasons[0] === 'جمعيه' && p.reasons[1] === 'جمعيه معايا',
+          'the incident sentence did not parse: ' + JSON.stringify(p));
+        p = parseHoldsBoardReply('امسح ربط جمعية');
+        want(p.action === 'unlink', 'the unlink verb did not parse: ' + JSON.stringify(p));
+        p = parseHoldsBoardReply('سلمتها ٥٠٠');
+        want(p.action === 'gave', 'a movement must never become a link: ' + JSON.stringify(p));
+        p = parseHoldsBoardReply('سابت عندي كمان ٣٠٠');
+        want(p.action === 'took', 'a new hold must never become a link: ' + JSON.stringify(p));
+        want(saveHoldReasonLink('جمعية معايا', 'جمعية'), 'the link did not save');
+        want(canonHoldReason('جمعية معايا') === canonHoldReason('جمعية'), 'the canon did not fold');
+        want(reasonOverlap('جمعية معايا', 'جمعية') && !reasonOverlap('جمعية', 'لعبد الرحمن') &&
+             reasonOverlap('رد أمانة لعبد الرحمن', 'لعبد الرحمن'), 'reasonOverlap is off');
+        // the folded ledger: ONE line carrying both dates
+        const rows = [
+          new Transaction({ date: '2026-11-27', kind: 'hold_in', category: 'تيتة', amount: 1000,
+                           note: 'جمعية معايا', messageId: 1 }),
+          new Transaction({ date: '2026-12-12', kind: 'hold_in', category: 'تيتة', amount: 1000,
+                           note: 'جمعية', messageId: 2 })
+        ];
+        const lines = holdLedgerLines(rows, 'ar');
+        want(lines.length === 1 && lines[0].indexOf('2,000') !== -1 &&
+             lines[0].indexOf('11-27') !== -1 && lines[0].indexOf('12-12') !== -1,
+          'the folded line is off:\n' + lines.join('\n'));
+        const fin = new FinanceService({ getAll: function () { return rows; } },
+          null, AppContext.lang(), null);
+        const ctx = fin.compactContextForAi();
+        want(ctx.indexOf('Linked hold reasons') !== -1, 'the links not in the AI context:\n' + ctx);
+        want(ctx.indexOf('1,000 11-27 + 1,000 12-12') !== -1,
+          'the grouped context line is off:\n' + ctx);
+        // a note-less hold never folds (and two of them in one message never collide)
+        const two = rows.concat([
+          new Transaction({ date: '2026-12-14', kind: 'hold_in', category: 'حسن', amount: 500, messageId: 3 }),
+          new Transaction({ date: '2026-12-14', kind: 'hold_in', category: 'حسن', amount: 300, messageId: 3 })
+        ]);
+        const ctx2 = new FinanceService({ getAll: function () { return two; } },
+          null, AppContext.lang(), null).compactContextForAi();
+        // name-agnostic on purpose: canonicalPerson may map the name to its recorded
+        // spelling on the real book («حسن» arrives as Hassan), and the sample must stay
+        // green there too - the amounts are the collision story, not the spelling
+        want(ctx2.indexOf('+500 EGP') !== -1 && ctx2.indexOf('+300 EGP') !== -1,
+          'note-less rows must each keep their line:\n' + ctx2);
+      } finally {
+        removeHoldReasonLink('جمعية');   // never leak the link into the other samples
+        __resetReasonLinksCache();
+      }
     } }
 ];
 

@@ -12,6 +12,15 @@ class FinanceService {
   t(key, params) { return I18n.t(key, this.i18n.get(), params); }
 
   save(transactions) {
+    // 🤝 v71: the hold-return gate - a hold_out only ever closes an OPEN hold, and a
+    //    return naming the money's recipient finds its true owner (the 14/12 incident:
+    //    «رديت امانات عبدالرحمن ٣٠٠٠» became a phantom -3,000 under «عبدالرحمن» while
+    //    «تيتة»'s «لعبد الرحمن» hold sat open). The ask is returned as the card text and
+    //    NOTHING is written; every door (AI, /unhold, boards, /import, /history, the
+    //    edit engine) shares this one gate. Atomic: all rows or none.
+    const gated = guardHoldReturns(this.tx.getAll(), transactions);
+    if (gated.ask) return this.t(gated.ask.key, gated.ask.params);
+    transactions = gated.rows;
     // 💰 v49: linking first · an earmarked expense draws from the envelope and generates an earmark_out row
     const linked = this.linkEarmarks(transactions);
     const rows = linked.rows.concat(linked.extra);
@@ -46,6 +55,15 @@ class FinanceService {
     // v53.3: no trailing runway line after a save (owner request). The counter lives in
     //    /runway, /cycle and the nightly digest; replies stay short.
     if (warn) text += '\n\n' + warn;
+    // 🤝 v71: the reroute story - the card NAMES the owner and the remaining balance,
+    //    so a redirect can never pass silently (the owner reads it before the sheet does)
+    gated.rerouted.forEach(function (r) {
+      const rest = Math.max(0, (holdsLedger(this.tx.getAll(), r.to).net[r.cur] || 0));
+      text += '\n' + this.t('holdsReturnRerouted', {
+        name: TextUtils.esc(r.from), holder: TextUtils.esc(r.to),
+        reason: TextUtils.esc(r.reason), v: TextUtils.fmt(r.v),
+        rest: TextUtils.fmt(rest) + ' ' + r.cur });
+    }, this);
     return text;
   }
 
@@ -498,6 +516,7 @@ class FinanceService {
   //    date and its reason («لعبد الرحمن» · «جمعية»). The truth was always in the sheet -
   //    it just had no door. Returns { text, person } so the command knows whether the name
   //    resolved (the card registers itself as that person's talking board either way).
+  //    🤝 v71: linked reasons («جمعية» = «جمعية معايا») share ONE line with every date.
   holdsLedgerReport(name) {
     const hb = this.holdsBook();
     const raw = String(name || '').trim();
@@ -515,8 +534,11 @@ class FinanceService {
     const person = hit.person;
     const led = holdsLedger(this.tx.getAll(), person);
     let text = '🤝 <b>' + this.t('holdsLedgerTitle', { name: TextUtils.esc(person) }) + '</b>\n\n';
-    text += led.rows.slice(-15).reverse().map(t => t.displayLine(this.i18n.get())).join('\n') +
-      (led.rows.length > 15 ? '\n… +' + (led.rows.length - 15) : '') + '\n\n';
+    // 🤝 v71: the rows fold into lines - linked reasons become ONE line carrying every
+    //    date («الجمعية: 1,000 من 27/11 + 1,000 من 12/12»), single rows keep their v70 line
+    const lines = holdLedgerLines(led.rows, this.i18n.get());
+    text += lines.slice(-15).reverse().join('\n') +
+      (lines.length > 15 ? '\n… +' + (lines.length - 15) : '') + '\n\n';
     // the live balance: each currency on its own, then the open count per currency
     const bal = Object.keys(led.net)
       .filter(c => led.net[c] >= 0.5)
@@ -1499,18 +1521,50 @@ class FinanceService {
     //    the rows. Every hold movement now carries its own
     //    line - date, person, signed amount, the reason as written. Oldest first, capped at
     //    12 rows (a context is a budget, /holds <name> is the full ledger).
+    //    🤝 v71: linked reasons fold into ONE line («تيتة +2,000 · «جمعية معايا»: 1,000
+    //    «من» 11-27 + 1,000 «من» 12-12» is how the owner counts it) and the learned
+    //    links ride along, so the answer to «اي هي امانات تيتة؟» finally reads like
+    //    one gam'eya, two payments.
     const holdRows = all
       .filter(t => t.kind === 'hold_in' || t.kind === 'hold_out')
       .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
       .slice(-12);
     if (holdRows.length) {
       s += '\nHolds ledger (oldest first, +received/-returned, each with its date and reason):';
-      holdRows.forEach(t => {
-        s += '\n' + t.date + ' ' + t.category + ' ' + (t.kind === 'hold_in' ? '+' : '-') +
-             TextUtils.fmt(t.amount) + ' ' + (t.currency || 'EGP') +
-             (t.note ? ' (' + t.note + ')' : '');
+      const done = {};
+      holdRows.forEach(function (t) {
+        const cur = t.currency || 'EGP';
+        // a note-less row keeps its own v70 line ALWAYS - two holds in one message
+        // («ساب ٥٠٠ و ٣٠٠ امانة») must never collide on a dedupe key and vanish
+        if (!t.note) {
+          s += '\n' + t.date + ' ' + t.category + ' ' + (t.kind === 'hold_in' ? '+' : '-') +
+               TextUtils.fmt(t.amount) + ' ' + cur;
+          return;
+        }
+        const key = t.category + '|' + canonHoldReason(t.note) + '|' + cur;
+        if (done[key]) return;
+        done[key] = true;
+        const g = holdRows.filter(function (x) {
+          return x.category === t.category && (x.currency || 'EGP') === cur && x.note &&
+            canonHoldReason(x.note) === canonHoldReason(t.note);
+        });
+        const net = g.reduce(function (sm, x) {
+          return sm + (x.kind === 'hold_in' ? x.amount : -x.amount); }, 0);
+        const parts = g.map(function (x) {
+          return (x.kind === 'hold_out' ? '-' : '') + TextUtils.fmt(x.amount) + ' ' + DateUtils.shortDate(x.date);
+        }).join(' + ');
+        s += '\n' + t.date + ' ' + t.category + ' ' + (net >= 0 ? '+' : '') + TextUtils.fmt(net) +
+             ' ' + cur + ' (' + t.note + (g.length > 1 ? ': ' + parts : '') + ')';
       });
     }
+    // 🤝 v71: the learned reason links ride along - the AI must know «جمعية» IS «جمعية معايا»
+    //    (the 02:04 hint died as «تمام، فهمت»; now it lives in the book)
+    try {
+      const lk = getHoldReasonLinks();
+      const lkList = Object.keys(lk).slice(0, 10)
+        .map(function (k) { return k + ' = ' + lk[k]; }).join(', ');
+      if (lkList) s += '\nLinked hold reasons (the same thing, use them as one): ' + lkList;
+    } catch (e) { /* the links are a bonus, never a blocker */ }
 
     return s + '.';
   }
@@ -2043,21 +2097,33 @@ function boardOpenRows(all) {
 // closes the OLDEST hold first (a partial return shrinks it), so «3 أمانات» means three
 // movements with dates still open, and «since» is the oldest of them. Pure: rows in,
 // numbers out, so /selftest exercises it dry.
+// 🤝 v71: the queue entries carry their NOTE, and a return whose note names the reason
+//    consumes THOSE holds first (the 14/12 incident: «رد أمانة لعبد الرحمن» must close
+//    the hold FOR Abdelrahman, not the oldest gam'eya that happens to sit before it) -
+//    plain note-less returns (the board's «سلمتها ٥٠٠») keep the pure FIFO of v70.
 function holdsLedger(all, person) {
   const rows = (all || [])
     .filter(t => (t.kind === 'hold_in' || t.kind === 'hold_out') && t.category === person)
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  const net = {}, queues = {};   // queues: per currency, the FIFO of open holds {v, d}
+  const net = {}, queues = {};   // queues: per currency, the FIFO of open holds {v, d, note}
   rows.forEach(function (t) {
     const cur = t.currency || 'EGP';
     net[cur] = (net[cur] || 0) + (t.kind === 'hold_in' ? t.amount : -t.amount);
     const q = queues[cur] = queues[cur] || [];
-    if (t.kind === 'hold_in') q.push({ v: t.amount, d: t.date });
+    if (t.kind === 'hold_in') q.push({ v: t.amount, d: t.date, note: t.note || '' });
     else {
       let back = t.amount;
-      while (back > 0.005 && q.length) {
-        if (q[0].v <= back) { back = Math.round((back - q[0].v) * 100) / 100; q.shift(); }
-        else { q[0].v = Math.round((q[0].v - back) * 100) / 100; back = 0; }
+      // a reasoned return: the entries sharing its reason die first, then the rest FIFO
+      if (t.note) {
+        for (let i = 0; i < q.length && back > 0.005; i++) {
+          if (!q[i].note || !reasonOverlap(q[i].note, t.note)) continue;
+          if (q[i].v <= back) { back = Math.round((back - q[i].v) * 100) / 100; q.splice(i, 1); i--; }
+          else { q[i].v = Math.round((q[i].v - back) * 100) / 100; back = 0; }
+        }
+      }
+      for (let i = 0; i < q.length && back > 0.005; i++) {
+        if (q[i].v <= back) { back = Math.round((back - q[i].v) * 100) / 100; q.splice(i, 1); i--; }
+        else { q[i].v = Math.round((q[i].v - back) * 100) / 100; back = 0; }
       }
     }
   });
@@ -2067,7 +2133,177 @@ function holdsLedger(all, person) {
     if (!q.length) return;
     open[cur] = { n: q.length, since: q[0].d };
   });
-  return { rows: rows, net: net, open: open };
+  // 🤝 v71: the live queues ride along (the return-target search reads them): each entry
+  //    is the STILL-OPEN remainder of one hold, with its date and its reason
+  return { rows: rows, net: net, open: open, queues: queues };
+}
+
+// reasonOverlap(a, b): do two hold reasons tell the same story? True when the linked
+// reasons match (a learned link), or one text contains the other, or they share a word
+// of 4+ letters - «رد أمانة لعبد الرحمن» overlaps «لعبد الرحمن» (containment) and
+// «جمعية معايا» overlaps «جمعية» (the shared word), while «جمعية» never touches
+// «لعبد الرحمن». Empty reasons never overlap.
+function reasonOverlap(a, b) {
+  const na = normBoardText(a), nb = normBoardText(b);
+  if (!na || !nb) return false;
+  if (canonHoldReason(na) && canonHoldReason(na) === canonHoldReason(nb)) return true;
+  const as = na.replace(/\s/g, ''), bs = nb.replace(/\s/g, '');
+  if (as.length >= 4 && bs.indexOf(as) !== -1) return true;
+  if (bs.length >= 4 && as.indexOf(bs) !== -1) return true;
+  const aw = na.split(' '), bw = nb.split(' ');
+  for (let i = 0; i < aw.length; i++)
+    if (aw[i].length >= 4 && bw.indexOf(aw[i]) !== -1) return true;
+  return false;
+}
+
+// 🤝 v71: the 14/12 incident's second half - «جمعية هي هي نفس جمعية معايا» was answered
+// «تمام، فهمت» and the ledger kept listing the same gam'eya as two reasons.
+// holdLedgerLines(rows, lang): the display lines of one person's hold ledger. A row
+// WITHOUT a reason keeps its own line (the v70 displayLine); rows whose reasons are
+// LINKED («جمعية» = «جمعية معايا») fold into ONE line - the reason as first written, the
+// net total, and every date with its amount («2,000 EGP · جمعية معايا: 1,000 من 11-27 + 1,000 من 12-12»), so
+// «الجمعية اللي معايا» finally reads as one story. The order follows
+function holdLedgerLines(rows, lang) {
+  const groups = {}, seen = {}, lines = [];
+  (rows || []).forEach(function (t) {
+    if (!t.note) return;
+    const key = canonHoldReason(t.note) + '|' + (t.currency || 'EGP');
+    groups[key] = groups[key] || { reason: t.note, cur: t.currency || 'EGP', txs: [] };
+    groups[key].txs.push(t);
+  });
+  (rows || []).forEach(function (t) {
+    if (!t.note) { lines.push(t.displayLine(lang)); return; }
+    const key = canonHoldReason(t.note) + '|' + (t.currency || 'EGP');
+    if (seen[key]) return;   // a group is emitted once, at its first member's position
+    seen[key] = true;
+    const g = groups[key];
+    if (g.txs.length === 1) { lines.push(t.displayLine(lang)); return; }
+    const net = g.txs.reduce(function (s, x) {
+      return s + (x.kind === 'hold_in' ? x.amount : -x.amount); }, 0);
+    const parts = g.txs.map(function (x) {
+      return (x.kind === 'hold_out' ? '-' : '') + TextUtils.fmt(x.amount) +
+             ' من ' + DateUtils.shortDate(x.date);
+    }).join(' + ');
+    lines.push(I18n.t('holdsReasonGroup', lang, {
+      v: TextUtils.fmt(net), cur: TextUtils.esc(g.cur),
+      reason: TextUtils.esc(g.reason), parts: parts }));
+  });
+  return lines;
+}
+
+// findHoldReturnTarget(all, name, currency): the 14/12 incident's core question - the
+// user says «رديت امانات عبدالرحمن» while «عبدالرحمن» holds NOTHING; the money he named
+// rides inside someone ELSE'S open hold, named in its reason («تيتة - لعبد الرحمن»).
+// Walks every OTHER holder's open queue in that currency and collects the entries whose
+// reason mentions the name (a link counts too: «جمعية» = «جمعية معايا»). Returns
+// { holders: [person...], sum, note } - the unique holders found, the FIRST holder's
+// matched open total and its reason as written. Pure: the save-gate and the board ask
+// the same question of the same book, so the answer can never fork.
+function findHoldReturnTarget(all, name, currency) {
+  const want = normBoardText(name).replace(/\s/g, '');
+  if (!want || want.length < 3) return { holders: [], sum: 0, note: '' };
+  const perHolder = {};   // person -> { sum, note }
+  const persons = [];
+  (all || []).forEach(function (t) {
+    if ((t.kind === 'hold_in' || t.kind === 'hold_out') &&
+        (t.currency || 'EGP') === currency && persons.indexOf(t.category) === -1)
+      persons.push(t.category);
+  });
+  persons.forEach(function (p) {
+    if (normBoardText(p).replace(/\s/g, '') === want) return;   // his own ledger is never a candidate
+    const led = holdsLedger(all, p);
+    const q = led.queues[currency] || [];
+    const hits = q.filter(function (h) {
+      return h.note && reasonOverlap(h.note, name);
+    });
+    if (!hits.length) return;
+    perHolder[p] = {
+      sum: hits.reduce(function (s, h) { return s + h.v; }, 0),
+      note: hits[0].note
+    };
+  });
+  const holders = Object.keys(perHolder);
+  return {
+    holders: holders,
+    sum: holders.length ? perHolder[holders[0]].sum : 0,
+    note: holders.length ? perHolder[holders[0]].note : ''
+  };
+}
+
+// guardHoldReturns(all, rows): the save-gate EVERY door shares - persistAndReply (the AI
+// text/voice/photo/CSV), /unhold, the boards, /import and /history all write through
+// finance.save, and the edit engine calls this gate directly - so a hold_out can never
+// lie again (the 14/12 incident: «رديت امانات عبدالرحمن ٣٠٠٠» wrote a phantom -3,000
+// under «عبدالرحمن» while «تيتة»'s «لعبد الرحمن» hold sat open, and the board kept saying
+// 5,000). The rules, in order, per hold_out row:
+//   1. the named person's OPEN balance covers the amount → the write passes as-is
+//   2. a holder, but not enough → the precise ask (holdsAskBig), never a phantom negative
+//   3. no open hold under the name → findHoldReturnTarget: a UNIQUE other holder whose
+//      open holds mention the name in their reason, with enough matched money → the row
+//      is REROUTED to that owner (category = the owner, note = «رد أمانة <reason>») and
+//      the caller tells the story in the card
+//   4. more than one candidate, or not enough matched money, or nothing anywhere → ONE
+//      precise ask, and NOTHING of the batch is written (atomic: all rows or none)
+// Pure: rows in, rows (or an ask) out - /selftest runs the incident itself dry.
+function guardHoldReturns(all, rows) {
+  const out = { rows: [], rerouted: [], ask: null };
+  const book = (all || []).slice();   // the virtual book: accepted rows join it as we go
+  const openHoldersList = function () {
+    const per = {};
+    book.forEach(function (t) {
+      if (t.kind !== 'hold_in' && t.kind !== 'hold_out') return;
+      const cur = t.currency || 'EGP';
+      per[t.category] = per[t.category] || {};
+      per[t.category][cur] = (per[t.category][cur] || 0) +
+        (t.kind === 'hold_in' ? t.amount : -t.amount);
+    });
+    return Object.keys(per)
+      .filter(function (p) { return Object.keys(per[p]).some(function (c) { return per[p][c] >= 0.5; }); })
+      .map(function (p) { return '• ' + TextUtils.esc(p) + ': ' +
+        Object.keys(per[p]).filter(function (c) { return per[p][c] >= 0.5; })
+          .map(function (c) { return TextUtils.fmt(per[p][c]) + ' ' + c; }).join(' + '); })
+      .join('\n') || '• -';
+  };
+  for (let i = 0; i < (rows || []).length; i++) {
+    const t = rows[i];
+    if (t.kind !== 'hold_out') { out.rows.push(t); book.push(t); continue; }
+    const cur = t.currency || 'EGP';
+    const led = holdsLedger(book, t.category);
+    const bal = led.net[cur] || 0;
+    if (bal >= t.amount - 0.005) { out.rows.push(t); book.push(t); continue; }
+    if (bal >= 0.5) {   // rule 2: a holder, but the amount is above the open balance
+      out.ask = { key: 'holdsAskBig',
+        params: { name: TextUtils.esc(t.category), bal: TextUtils.fmt(bal) } };
+      return out;
+    }
+    const hit = findHoldReturnTarget(book, t.category, cur);
+    if (hit.holders.length === 1 && hit.sum >= t.amount - 0.005) {   // rule 3: the reroute
+      const from = t.category;
+      t.category = hit.holders[0];
+      t.note = 'رد أمانة ' + hit.note;   // the ledger line tells the story by itself
+      out.rows.push(t); book.push(t);
+      out.rerouted.push({ from: from, to: t.category,
+        v: t.amount, cur: cur, reason: hit.note });
+      continue;
+    }
+    if (hit.holders.length === 1) {   // unique owner, not enough matched money
+      out.ask = { key: 'holdsReturnAskBig',
+        params: { name: TextUtils.esc(hit.holders[0]), reason: TextUtils.esc(hit.note),
+                  bal: TextUtils.fmt(hit.sum) } };
+      return out;
+    }
+    if (hit.holders.length > 1) {   // the name rides inside more than one person's holds
+      out.ask = { key: 'holdsReturnAskWho', params: { name: TextUtils.esc(t.category),
+        list: hit.holders.map(function (p) {
+          return '• ' + TextUtils.esc(p) + ' (' + TextUtils.esc(hit.note) + ')';
+        }).join('\n') } };
+      return out;
+    }
+    out.ask = { key: 'holdsReturnNoOpen', params: { name: TextUtils.esc(t.category),
+      list: openHoldersList() } };   // rule 4: nothing anywhere - the honest ask
+    return out;
+  }
+  return out;
 }
 
 // resolveHoldPerson(hb, raw): the holds book's name resolver · the same honest matching
@@ -2107,10 +2343,49 @@ const HOLDS_BOARD_ACTIONS = [
 // holds-specific filler words (names never live here): «كمان» is «more», grammar not identity
 const HOLDS_BOARD_FILLER = ['كمان', 'عندي', 'امانتها', 'حاجتها', 'معايا', 'معاي'];
 
+// 🔗 v71: the reason-link verb of the holds board - «جمعية هي نفس جمعية معايا» is a
+//    LEARNED truth, not small talk (the 02:04 hint got a bare «تمام، فهمت» and died).
+//    Returns { action: 'link'|'unlink', person: '', amount: null, reasons: [a, b] } or
+//    null when the reply is not a link sentence.
+//    link: two letter-only sides (1-6 tokens) split by the first connector «نفس/زي/هي»,
+//    the trailing «هي هي» cluster folds away; a digit or a movement verb («سلمت/سابت/امسح»)
+//    disqualifies the sentence - a real movement always wins over a reading of it.
+//    unlink: a delete word + «ربط» → the reason after «ربط» dies (parsed.reasons[0]).
+function parseHoldReasonLink(t, toks) {
+  const del = ['امسح', 'امسحي', 'احذف', 'احذفي', 'الغي', 'اسحب', 'كان غلط', 'غلطان', 'cancel', 'delete'];
+  const at = toks.indexOf('ربط');
+  if (at !== -1 && del.some(function (w) { return t.indexOf(normBoardText(w)) !== -1; })) {
+    const rest = toks.slice(at + 1).filter(Boolean).join(' ').trim();
+    return { action: 'unlink', person: '', amount: null, reasons: [rest, ''] };
+  }
+  const MOVE_WORDS = ['سلمت', 'سلمتها', 'ساب', 'سيب', 'سابت', 'خدت', 'ردت', 'رددت',
+    'رجعت', 'امسح', 'احذف', 'الغي', 'handed', 'returned', 'left'];
+  if (MOVE_WORDS.some(function (w) { return t.indexOf(w) !== -1; })) return null;
+  const conns = ['نفس', 'زي', 'هي'];
+  let at2 = -1;
+  // the LAST connector wins: the incident's own sentence «جمعية هي هي نفس جمعية معايا»
+  // splits at «نفس» - splitting at the first «هي» would leave the right side carrying
+  // «هي نفس», while the last connector leaves a clean pair and the «هي هي» cluster
+  // folds off the left side below
+  for (let i = 0; i < toks.length; i++) {
+    if (conns.indexOf(toks[i]) !== -1) at2 = i;
+  }
+  if (at2 < 1 || at2 >= toks.length - 1) return null;
+  let left = toks.slice(0, at2);
+  while (left.length && left[left.length - 1] === 'هي') left.pop();   // «هي هي نفس»
+  const right = toks.slice(at2 + 1);
+  if (!left.length || !right.length || left.length > 6 || right.length > 6) return null;
+  if (/[0-9]/.test(t)) return null;   // a digit → a movement, never a link
+  return { action: 'link', person: '', amount: null,
+    reasons: [left.join(' '), right.join(' ')] };
+}
+
 // parseHoldsBoardReply(text): the pure parser of a reply on a HOLDS card.
-//   { action: 'gave'|'took'|'void'|'unknown', person: the raw name typed ('' when absent),
-//     amount: number | null (the full open balance) | 'half' }
+//   { action: 'gave'|'took'|'void'|'link'|'unlink'|'unknown', person: the raw name typed
+//     ('' when absent), amount: number | null (the full open balance) | 'half',
+//     reasons: [a, b] (the link verbs only) }
 // «سلمتها ٥٠٠» → gave 500 · «سلمتها كلها» → gave full · «سابت عندي كمان ٣٠٠» → took 300.
+// 🔗 v71: «جمعية هي نفس جمعية معايا» → link · «امسح ربط جمعية» → unlink.
 function parseHoldsBoardReply(text) {
   const t = normBoardText(text);
   if (!t) return { action: 'unknown', person: '', amount: null };
@@ -2120,6 +2395,9 @@ function parseHoldsBoardReply(text) {
         return /[\u0600-\u06FF]/.test(n) ? t.indexOf(n) !== -1 : toks.indexOf(n) !== -1;
       }))
     return { action: 'unknown', person: '', amount: null };
+  // 🔗 v71: the reason-link verbs are checked before the movement actions
+  const link = parseHoldReasonLink(t, toks);
+  if (link) return link;
   let action = 'unknown';
   for (let i = 0; i < HOLDS_BOARD_ACTIONS.length; i++) {
     if (HOLDS_BOARD_ACTIONS[i].words.some(function (w) { return t.indexOf(normBoardText(w)) !== -1; })) {

@@ -433,6 +433,22 @@ function doctor() {
       throw new Error('قواعد v69 (honesty) مش في البرومبت، شغّل migrateToV69');
     if (AppContext.ai().buildPrompt('test').indexOf('holdquestions') === -1)
       throw new Error('قواعد v70 (holdquestions) مش في البرومبت، شغّل migrateToV70');
+    // 🤝 v71: the hold-return gate + the reason links - the 14/12 incident's fix
+    //    («رديت امانات عبدالرحمن ٣٠٠٠» wrote a phantom under «عبدالرحمن» while «تيتة»'s
+    //    «لعبد الرحمن» hold sat open; «جمعية هي نفس جمعية معايا» died as a nod)
+    if (typeof guardHoldReturns !== 'function' || typeof findHoldReturnTarget !== 'function' ||
+        typeof reasonOverlap !== 'function' || typeof canonHoldReason !== 'function' ||
+        typeof holdLedgerLines !== 'function' || typeof mentionsHolds !== 'function')
+      throw new Error('بوابة أمانة v71 ناقصة، شغّل آخر نسخة من الكود');
+    if (typeof saveHoldReasonLink !== 'function' || typeof removeHoldReasonLink !== 'function' ||
+        typeof getHoldReasonLinks !== 'function' || typeof parseHoldReasonLink !== 'function')
+      throw new Error('ربط أسباب الأمانة v71 ناقص، شغّل آخر نسخة من الكود');
+    if (AppContext.ai().buildPrompt('test').indexOf('holdreturn') === -1)
+      throw new Error('قواعد v71 (holdreturn) مش في البرومبت، شغّل migrateToV71');
+    if (typeof AppContext.dispatcher().absorbHoldLinks !== 'function')
+      throw new Error('مقبض ربط الأسباب من الـ AI ناقص، شغّل آخر نسخة من الكود');
+    if (typeof migrateToV71 !== 'function')
+      throw new Error('الميجرشن ناقصة، شغّل آخر نسخة من الكود');
     if (CONFIG.FEATURES.OPTIONAL.status_board.soon)
       throw new Error('فيتشر كارت الحالة لسه معلّم قريب، راجع FEATURES');
     if (typeof migrateToV69 !== 'function' || typeof migrateToV70 !== 'function')

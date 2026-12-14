@@ -102,6 +102,14 @@ class ExtractionResult {
     this.runwayUntil = parsed.runway_until || null;   // ✈️ "لحد آخر الشهر الجاي"
     // 🗑️ v51: a free-text delete request that reached the AI from the correction path → the same cancellation engine
     this.delete = !!parsed.delete;
+    // 🔗 v71: the reason-link hint - «جمعية هي نفس جمعية معايا» rides as pairs of the
+    //    reasons AS WRITTEN (the 02:04 hint died as «تمام، فهمت» while nothing was saved);
+    //    the dispatcher absorbs them into HOLD_REASON_LINKS, rows or no rows
+    this.holdLinks = (parsed.hold_links || [])
+      .filter(function (p) { return Array.isArray(p) && typeof p[0] === 'string' &&
+        typeof p[1] === 'string' && p[0].trim() && p[1].trim(); })
+      .map(function (p) { return [p[0].trim().slice(0, 40), p[1].trim().slice(0, 40)]; })
+      .slice(0, 5);
     this.transactions = (parsed.transactions || [])
       .filter(t => t && Number(t.amount) > 0)
       .map(t => Transaction.fromGemini(t, rawText, messageId));

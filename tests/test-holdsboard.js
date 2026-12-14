@@ -362,5 +362,5 @@ test('v70: البرومبت بقى فيه قواعد أسئلة الأمانات
 
 test('v70: migrateToV70 موجودة والدكتور بيبص عليها', function () {
   expect(typeof migrateToV70).toBe('function');
-  expect(CONFIG.VERSION).toBe(70);
+  expect(CONFIG.VERSION).toBe(71);   // v71: البوابة والربط - رقم الإصدار بيتابع آخر نسخة
 });

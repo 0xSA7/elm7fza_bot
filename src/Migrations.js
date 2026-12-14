@@ -524,6 +524,34 @@ function migrateToV70() {
   return cleared;
 }
 
+// 🤝 v71: one-time prompt reset · the holdreturn rule (a hold return's person is the
+//    hold's OWNER, never the money's recipient; when no open hold matches, the AI asks
+//    «مين صاحب الأمانة؟» instead of guessing) and the holdreasonlink rule (a
+//    «جمعية هي نفس جمعية معايا» hint returns hold_links pairs the dispatcher saves) both live in
+//    the template, but the Prompts tab still carries the v70 stored prompt. Clearing the
+//    row makes the next message regenerate it - the same v51/v67/v69/v70 move.
+//    /doctor's board check watches for the 'holdreturn' marker and names this function.
+function migrateToV71() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const pr = ss.getSheetByName('Prompts');
+  let cleared = false;
+  if (pr && pr.getLastRow() >= 2) {
+    const data = pr.getRange(2, 1, pr.getLastRow() - 1, 2).getValues();
+    for (let i = 0; i < data.length; i++) {
+      if (String(data[i][0]).trim() === CONFIG.PROMPT_KEY) { pr.deleteRow(i + 2); cleared = true; break; }
+    }
+  }
+  AppContext.logRepo().info('MIGRATION', 'v71: prompt cleared for the holdreturn + holdreasonlink rules');
+  Logger.log('V71 done: البرومبت هيتجدد مع أول رسالة ✅');
+  AppContext.telegram().send(AppContext.secrets().chatId,
+    '🤝 <b>v71 جاهزة</b>\n' +
+    'رد الأمانة بيقفل أمانة مفتوحة بس: الاسم اللي مبيعندوش أمانة بيدور على صاحب الأمانة الحقيقي ولو مش متأكد بيسأل\n' +
+    '«جمعية هي نفس جمعية معايا» بتتحفظ ربط والسجل بيجمعهم في سطر واحد\n' +
+    'قفلت اللي حصل امبارح: ابعت الرسالة تاني والدفتر يتظبط',
+    { parse_mode: 'HTML' });
+  return cleared;
+}
+
 // 🔐 v53.1: one-time scrub of bot tokens that already sit in the Log tab. The v53 audit
 //    found rows older than TOKEN_SCRUB (POLL errors carried the full getUpdates URL).
 //    Rewrites every matching cell in place with the same scrub the logger applies now,

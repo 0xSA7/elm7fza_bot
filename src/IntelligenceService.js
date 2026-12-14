@@ -31,6 +31,14 @@ class IntelligenceService {
       //    rule makes the AI READ it instead of apologizing. And the wording stays honest:
       //    a debt settlement is never called a «رد أمانة».
       'holdquestions: when he asks WHEN a hold was taken, WHY it is held or WHO it belongs to (امتى خدت امانة تيتة / الأمانة دي عمال اي / مين صاحبها), read the "Holds ledger" lines in the Context and answer with the REAL dates, amounts and reasons from them - NEVER say the data is unclear while the ledger is in the Context. A debt settlement (سددت/قفلت دين) is repay_out, NEVER «رد أمانة»; رجّع الأمانة = hold_out only.\n' +
+      // 🤝 v71: the 14/12 incident, 01:41 - «انا برضو كنت رديت امانات عبدالرحمن الي هما 3000»
+      //    wrote hold_out «عبدالرحمن» (he holds NOTHING) while «تيتة»'s «لعبد الرحمن» 3,000 sat
+      //    open. The person of a hold return is the hold's OWNER, never the money's
+      //    recipient - and when in doubt the AI asks, it never guesses.
+      'holdreturn: hold_out\'s person is the hold\'s OWNER (the one who LEFT the money with him), NEVER the money\'s recipient: when the sentence names someone who is not an open holder in the Holds ledger, look for an open hold whose REASON mentions that name (تيتة +3,000 لعبد الرحمن = the money is تيتة\'s, given FOR عبد الرحمن) and return hold_out with تيتة as the person and the reason in the note (رد أمانة لعبد الرحمن). When no open hold\'s reason mentions the name → return is_transaction=false, transactions=[] and reply=ONE short precise question (مين صاحب الأمانة؟).\n' +
+      // 🔗 v71: the 02:04 hint - «جمعية هي هي نفس جمعية معايا» - must become a saved
+      //    link, not a nod. The AI returns the pair and the dispatcher stores it.
+      'holdreasonlink: when he says two hold REASONS are the same thing (جمعية هي نفس جمعية معايا / الجمعية دي هي نفس اللي معايا), add root "hold_links":[["جمعية","جمعية معايا"]] with both reasons as written, keep the reply a one-line confirmation, and still record any transactions the message carries.\n' +
       'holdcategory: hold kinds→the person\'s name as written | earmark kinds→the purpose word as written (موبايل، العيادة). These never count as income, debt, or spending\n' +
       // 💳 v68 / 💰 v69: the card and investment kinds · STRICT on purpose: a debit purchase is
       //    a normal expense, and a gift of gold is Gifts - only the explicit words below qualify
@@ -44,6 +52,7 @@ class IntelligenceService {
       'runway: if the user says this money must last until a date ("لازم يكفيني/دي لحد" + "آخر/أول الشهر الجاي" or explicit date) → root "runway_until":"YYYY-MM-DD" (آخر الشهر الجاي = last day of NEXT month). Otherwise null\n' +
       'ex: "كان معايا فلوس قديمة ومنها سلفت صاحبي ٢٠٠ يوم ٢٨ أغسطس" → loan_out_off, category صاحبي, correct past date\n' +
       'ex: "حسن ساب عندي ٥٠٠ج امانة" → hold_in, category حسن | "سلمت حسن الأمانة ٥٠٠" → hold_out, category حسن | "خصصت ١٠٠٠ للموبايل" → earmark, category موبايل\n' +
+      'ex: "رديت أمانة عبد الرحمن الـ٣٠٠٠" with تيتة +3,000 (لعبد الرحمن) in the ledger → hold_out, category تيتة, note رد أمانة لعبد الرحمن\n' +
       'if no transaction (question/chat): transactions=[] and reply=answer from the Context above. For questions about specific spending (what did I spend on X, when did I buy Y), quote the actual transactions from Context with dates and notes. If data is insufficient, say so briefly and suggest /search or /last.\n';
     return this._tpl;
   }
@@ -77,9 +86,14 @@ class IntelligenceService {
   // voice is pre-emptied → the context is always present
   // 🧑‍🤝‍🧑 the people list must ride along in both cases; without it the AI
   //    spells your friend's name in English while you recorded it in Arabic, and it becomes a new person
+  // 🤝 v71: a hold movement is the exception - «رديت امانات عبدالرحمن ٣٠٠٠» carried digits
+  //    (3000) so the whole context was dropped, the AI never saw the Holds ledger, and
+  //    the return landed on the recipient («عبدالرحمن», who holds nothing) instead of the
+  //    owner («تيتة», whose reason says «لعبد الرحمن»). Hold words keep the ledger riding:
+  //    a hold row's person can only be named honestly against the book.
   contextLine(text, isVoice) {
     const people = this.knownPeopleLine();
-    if (!isVoice && text && /[0-9٠-٩]/.test(text))
+    if (!isVoice && text && /[0-9٠-٩]/.test(text) && !mentionsHolds(text))
       return 'Context: (transaction expected; no data context needed)' + people;
     return 'Context: ' + this.finance.compactContextForAi() + people;
   }
@@ -198,4 +212,12 @@ class IntelligenceService {
     ], { context: caption || '[Receipt]' });
     return new ExtractionResult(parsed, caption || '[receipt photo]', messageId);
   }
+}
+
+// 🤝 v71: does the sentence talk about holds? («امانة/امانات/وديعة» - normalized, so
+//    «أمانة/امانة/الأمانة» all match). A hold return carries digits AND these words - the
+//    digits alone used to drop the whole AI context and the return landed on the money's
+//    recipient instead of its owner (the 14/12 incident). One regex, zero tokens.
+function mentionsHolds(text) {
+  return /امانه|امانات|وديعه/.test(normBoardText(String(text || '')));
 }

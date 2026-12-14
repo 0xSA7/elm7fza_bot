@@ -293,6 +293,28 @@ person ± amount + reason) in its context, so «امتى خدت امانة تي�
 «الأمانة دي كانت عمال اي؟» are answered from the real rows — and a debt
 settlement (سددت دين) is never called a «رد أمانة» again.
 
+**A return only closes an OPEN hold (v71).** The 14/12 log, 01:41: «انا
+برضو كنت رديت امانات عبدالرحمن الي هما 3000» used to write a phantom
+hold_out under عبدالرحمن (who holds nothing) while تيتة's 3,000
+«لعبد الرحمن» sat open. Now every door (messages, the boards, `/import`,
+`/history`, even the reply-edit engine) shares one gate: a `hold_out` may
+only close an open hold. When the name you typed holds nothing but the
+money rides inside someone else's hold (the reason mentions the name), the
+return finds its true owner — it is recorded under تيتة with «رد أمانة
+لعبد الرحمن» in the note, and the card tells the story with the remaining
+balance. Two candidate owners, not enough matched money, or nothing
+anywhere: ONE precise question («مين صاحب الأمانة؟» with the open-holders
+list) and nothing is written. On تيتة's card you can also say «سلمت لعبد
+الرحمن» — the holds FOR عبد الرحمن close whole, and a reasoned return
+consumes the matching holds first (not the oldest gam'eya).
+
+**Two reasons, one line (v71).** The 02:04 hint «جمعية هي هي نفس جمعية
+معايا» used to die as a nod. Now it is a learned truth: reply with it on
+the holds card (or just say it in chat) and the two spellings become ONE
+reason everywhere — the ledger folds them into a single line carrying
+every date («2,000 EGP · جمعية معايا: 1,000 من 11-27 + 1,000 من 12-12»),
+and the AI counts them as one gam'eya. Remove it with «امسح ربط جمعية».
+
 ## The salary runway and the spending plan (v47)
 
 When income lands and no runway is active (or the old one expired), a fresh

@@ -318,6 +318,83 @@ function clearCategoryHints() {
   __resetHintsCache();
 }
 
+// ═══ 🔗 v71: the hold reason links (HOLD_REASON_LINKS in Script Properties) ═══
+// the 14/12 incident's second half: «جمعية هي هي نفس جمعية معايا» got a bare «تمام، فهمت»
+// and the ledger kept listing the SAME gam'eya as two different reasons. A link is a
+// learned truth: two spellings, one reason - saved on the holds card reply
+// («جمعية هي نفس جمعية معايا») or from the AI (root hold_links), stored alias→canonical,
+// read-only over the sheet (the rows keep their original notes, only the DISPLAY groups).
+// The same inspectable pattern as CATEGORY_HINTS: capped, cached, removable.
+let _reasonLinksCache = { raw: null, map: null };
+function __resetReasonLinksCache() { _reasonLinksCache = { raw: null, map: null }; }
+
+function getHoldReasonLinks() {
+  if (_reasonLinksCache.raw !== null) return _reasonLinksCache.map;
+  let raw = '';
+  try {
+    raw = String(PropertiesService.getScriptProperties().getProperty('HOLD_REASON_LINKS') || '');
+  } catch (e) { raw = ''; }
+  const parsed = raw ? TextUtils.safeJson(raw) : {};
+  const map = {};
+  Object.keys(parsed || {}).forEach(function (k) {
+    const v = parsed[k];
+    if (typeof v === 'string' && v.trim() && k.trim()) map[k.trim()] = v.trim();
+  });
+  _reasonLinksCache.raw = raw;
+  _reasonLinksCache.map = map;
+  return map;
+}
+
+const REASON_LINKS_MAX = 40;
+// saveHoldReasonLink(a, b): the SHORTER spelling becomes the canonical (deterministic),
+// the longer becomes its alias; an alias re-linked later points at the newest canonical.
+function saveHoldReasonLink(a, b) {
+  const na = normBoardText(a).replace(/\s/g, ''), nb = normBoardText(b).replace(/\s/g, '');
+  if (!na || !nb || na === nb) return false;
+  const canonical = na.length <= nb.length ? na : nb;
+  const alias = na.length <= nb.length ? nb : na;
+  const map = getHoldReasonLinks();
+  map[alias] = canonical;
+  const keys = Object.keys(map);
+  while (keys.length > REASON_LINKS_MAX) { delete map[keys.shift()]; }
+  try {
+    PropertiesService.getScriptProperties().setProperty('HOLD_REASON_LINKS', JSON.stringify(map));
+    __resetReasonLinksCache();
+  } catch (e) { return false; }
+  return true;
+}
+
+// removeHoldReasonLink(word): every link whose alias or canonical carries the word dies.
+// Returns how many went, so the card can say the truth («اتشال الربط» / «مكانش في ربط»).
+function removeHoldReasonLink(word) {
+  const w = normBoardText(word).replace(/\s/g, '');
+  if (!w) return 0;
+  const map = getHoldReasonLinks();
+  const gone = Object.keys(map).filter(function (k) {
+    return k.indexOf(w) !== -1 || String(map[k]).indexOf(w) !== -1;
+  });
+  gone.forEach(function (k) { delete map[k]; });
+  if (!gone.length) return 0;
+  try {
+    PropertiesService.getScriptProperties().setProperty('HOLD_REASON_LINKS', JSON.stringify(map));
+    __resetReasonLinksCache();
+  } catch (e) { return gone.length; }
+  return gone.length;
+}
+
+// canonHoldReason(note): the reason's canonical spelling - normalize, then follow the
+// link chain (max 5 hops, a cycle can never loop). Two rows whose canon matches are
+// ONE reason everywhere: the ledger groups them, the AI context shows them merged,
+// and a return whose note names the reason closes those holds first.
+function canonHoldReason(note) {
+  const n = normBoardText(note).replace(/\s/g, '');
+  if (!n) return '';
+  const links = getHoldReasonLinks();
+  let cur = n, guard = 0;
+  while (links[cur] && guard++ < 5) cur = links[cur];
+  return cur;
+}
+
 // ═══ 🔍 v64: the audit reply-links registry ═══
 // /audit re-sends each suspicious group as its own card message; the card's bot message
 // id is linked here to the group's original message id, so a REPLY to the card reaches
